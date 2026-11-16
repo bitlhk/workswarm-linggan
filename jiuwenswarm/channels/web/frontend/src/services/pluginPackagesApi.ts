@@ -171,9 +171,13 @@ export const pluginPackagesApi = {
   // 位，CreatePluginPage.tsx 选的 mcpIds 提交时一直没带上，现在补齐。
   create: (params: { id: string; name: string; description: string; skills: string[]; mcps: string[] }) =>
     webRequest<void>('plugin_packages.create', params),
-  // path 是后端本地文件系统上的绝对路径；响应为 {'id': package_id}。
+  // path 接受本地绝对路径或 npm:包名@版本。
   importLocal: (params: { path: string }) =>
-    webRequest<{ id: string }>('plugin_packages.import_local', params),
+    webRequest<{ id: string }>(
+      'plugin_packages.import_local',
+      params,
+      params.path.startsWith('npm:') ? { timeoutMs: 90000 } : undefined,
+    ),
   // v2 §1.6.3：失败且带 pending_connectors → 包成 PluginInstallPendingError，让调用方走连接
   // 续跑；不带 pending_connectors 的纯硬失败原样上抛。
   install: async (id: string, options: PluginInstallOptions = {}): Promise<void> => {

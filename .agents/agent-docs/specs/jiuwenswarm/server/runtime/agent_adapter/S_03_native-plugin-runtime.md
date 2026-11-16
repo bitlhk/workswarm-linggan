@@ -58,3 +58,7 @@ trajectory 在申请租约后才可用，prepare_plugin_context 不得请求该�
 新增插件在现有服务和生命周期契约内只需 ZIP；新宿主基础服务或新作用域仍需扩展宿主。SDK/管理器不得包含业务插件 ID、经验库 schema、专属选项或算法。
 
 当前 test_ttse_plugin_runtime.py 保留预检、租约、作用域拒绝与普通零参插件验证。依赖新版 core 文件工厂的完整装卸、TTSE/notes/audit 并存与回滚用例已暂时删除；官方锁定依赖补齐能力后需恢复，记录见 B_20261031_1048_ttse-core-dependent-ut。
+
+## npm 包导入
+
+`plugin_packages.import_local` 的 `path` 可使用本地绝对路径或 `npm:<包名>@<固定版本>`。npm 分支从灵感 registry 下载 `@linggan/` 包，其余包使用 npm 公共 registry。下载后校验 SHA-512，读取唯一常规文件 `package/workswarm.zip`，再交由原生插件导入器。包变为可选装备仍由安装流程决定。参见[插件安装说明](../../../../../../../docs/zh/PluginInstallation.md)和[实施记录](../../../../../features/F_20261116_1248_npm-plugin-import.md)。
