@@ -46,6 +46,7 @@ interface MarketplacePageProps {
   onCreateManual: () => void;
   onCreateWithSkill: () => void;
   onCreateWithUpload: () => void;
+  onInstallFromLinggan: () => void;
   onRegisterCustomMcp: () => void;
 }
 
@@ -79,6 +80,7 @@ export function MarketplacePage({
   onCreateManual,
   onCreateWithSkill,
   onCreateWithUpload,
+  onInstallFromLinggan,
   onRegisterCustomMcp,
 }: MarketplacePageProps) {
   const { t, i18n } = useTranslation();
@@ -539,6 +541,14 @@ export function MarketplacePage({
                             onCreateWithUpload();
                           }}
                         />
+                        <MenuItem
+                          label={t('connectorMarket.create.fromLinggan')}
+                          testId="connector-market-install-from-linggan"
+                          onClick={() => {
+                            setCreateMenuOpen(false);
+                            onInstallFromLinggan();
+                          }}
+                        />
                       </>
                     ) : (
                       <MenuItem
@@ -757,9 +767,9 @@ export function MarketplacePage({
   );
 }
 
-function MenuItem({ label, onClick }: { label: string; onClick: () => void }) {
+function MenuItem({ label, onClick, testId }: { label: string; onClick: () => void; testId?: string }) {
   return (
-    <button type="button" role="menuitem" onClick={onClick} className="dropdown-menu-item">
+    <button type="button" role="menuitem" onClick={onClick} className="dropdown-menu-item" data-testid={testId}>
       {label}
     </button>
   );

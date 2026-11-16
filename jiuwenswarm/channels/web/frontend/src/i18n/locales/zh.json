@@ -5264,6 +5264,7 @@
       "manual": "手动创建",
       "withSkill": "通过聊天创建",
       "withUpload": "导入插件",
+      "fromLinggan": "从灵感 npm 仓安装",
       "registerMcp": "配置连接器",
       "basicInfo": "基本信息",
       "uploadHint": "支持上传png、jpeg、gif、jpg格式图片，限200Kb内",
@@ -5434,6 +5435,9 @@
     "upload": {
       "hint": "支持.zip和.tar文件，解压后的文件夹需要至少包含 manifest.json 文件和 README.md，.json 文件需包含 packageType 声明包类型。",
       "npmPackage": "或输入 npm 包名和版本",
+      "lingganPackage": "npm 包名和固定版本",
+      "lingganHint": "包名须以 workswarm- 开头，例如 @scope/workswarm-xxx@1.0.0。",
+      "invalidLingganReference": "请输入以 workswarm- 开头的包名和固定版本，例如 @scope/workswarm-xxx@1.0.0。",
       "dropHint": "点击或拖动文件到此处",
       "webHint": "点击上传文件",
       "invalidType": "仅支持 .zip / .tar 文件",

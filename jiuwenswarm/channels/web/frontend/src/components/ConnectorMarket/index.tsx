@@ -92,7 +92,7 @@ export function ConnectorMarketPanel({
     pendingManageView = null;
     return kind;
   });
-  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [uploadMode, setUploadMode] = useState<'local' | 'linggan' | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   const loadConnectorList = useConnectorStore((s) => s.loadList);
@@ -230,7 +230,11 @@ export function ConnectorMarketPanel({
           onCreateWithSkill={onCreateViaChat ?? (() => window.alert(t('connectorMarket.create.withSkillNotWired')))}
           onCreateWithUpload={() => {
             setUploadError(null);
-            setUploadModalOpen(true);
+            setUploadMode('local');
+          }}
+          onInstallFromLinggan={() => {
+            setUploadError(null);
+            setUploadMode('linggan');
           }}
           onRegisterCustomMcp={() => setView({ name: 'register-mcp' })}
         />
@@ -309,11 +313,12 @@ export function ConnectorMarketPanel({
         />
       )}
 
-      {uploadModalOpen && (
+      {uploadMode && (
         <UploadFileCreateModal
+          mode={uploadMode}
           error={uploadError}
           onCancel={() => {
-            setUploadModalOpen(false);
+            setUploadMode(null);
             setUploadError(null);
           }}
           onConfirm={async (filePath) => {
@@ -323,7 +328,7 @@ export function ConnectorMarketPanel({
             setUploadError(null);
             const result = await importPluginLocal({ path: filePath });
             if (result.ok) {
-              setUploadModalOpen(false);
+              setUploadMode(null);
               setUploadError(null);
               setSuccessToast(t('connectorMarket.upload.importSuccess'));
               return;

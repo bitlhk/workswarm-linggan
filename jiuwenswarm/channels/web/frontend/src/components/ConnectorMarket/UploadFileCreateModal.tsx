@@ -13,11 +13,13 @@ import { mapLocalPackageImportError } from '../../features/agentManagement/uploa
 
 interface UploadFileCreateModalProps {
   error?: string | null;
+  mode?: 'local' | 'linggan';
   onCancel: () => void;
   onConfirm: (source: string) => void | Promise<void>;
 }
 
 const ACCEPTED_EXTENSIONS = ['.zip', '.tar'];
+const LINGGAN_NPM_REFERENCE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?workswarm-[a-z0-9._-]*@(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const DROP_ZONE_CLASS = 'plugin-upload-dropzone';
 // 跟 ChatPanel/index.tsx 的 markDesktopFileDropZoneActive 同一套节流窗口：desktop_app.py 派发
 // 的 drop 事件坐标不总是准，给命中判定留一小段宽限期。
@@ -47,10 +49,12 @@ function formatFileSize(bytes: number): string {
 //   OS 文件拖拽天然拿不到路径，这里跟 ChatPanel/InputArea.tsx 的 handleFileDragOver 同一个限制
 //   ——非桌面壳直接拒绝（dropEffect='none'），不做"能拖但拖了没用"的假交互。
 // 上一版（同日更早）用浏览器 File 对象 + 假路径糊弄 UI，这版整个换成上面这套真实基础设施。
-export function UploadFileCreateModal({ error, onCancel, onConfirm }: UploadFileCreateModalProps) {
+export function UploadFileCreateModal({ error, mode = 'local', onCancel, onConfirm }: UploadFileCreateModalProps) {
   const { t } = useTranslation();
+  const fromLinggan = mode === 'linggan';
   const [filePick, setFilePick] = useState<LocalFilePick | null>(null);
   const [npmSpec, setNpmSpec] = useState('');
+  const [invalidNpmSpec, setInvalidNpmSpec] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [browsing, setBrowsing] = useState(false);
@@ -91,7 +95,7 @@ export function UploadFileCreateModal({ error, onCancel, onConfirm }: UploadFile
   // 是 activeNav 下互斥挂载的视图，弹窗关闭时 unregister 不会顶掉一个仍在运行的 ChatPanel
   // 消费者（同一时刻只有一边真的挂载着）。
   useEffect(() => {
-    if (!desktopReady) return undefined;
+    if (fromLinggan || !desktopReady) return undefined;
     const unregister = registerDesktopLocalFilesConsumer((detail, files) => {
       if (detail?.source && detail.source !== 'drop') return;
       if (!files.length) return;
@@ -113,22 +117,28 @@ export function UploadFileCreateModal({ error, onCancel, onConfirm }: UploadFile
       acceptPick(files[0]);
     });
     return unregister;
-  }, [desktopReady]);
+  }, [desktopReady, fromLinggan]);
 
   useEffect(() => {
+    if (fromLinggan) return undefined;
     const onFileDrag = (event: Event) => {
       const active = Boolean((event as CustomEvent<{ active?: boolean }>).detail?.active);
       if (active) dropAcceptUntilRef.current = Date.now() + DROP_ACCEPT_WINDOW_MS;
     };
     window.addEventListener(DESKTOP_FILE_DRAG_EVENT, onFileDrag as EventListener);
     return () => window.removeEventListener(DESKTOP_FILE_DRAG_EVENT, onFileDrag as EventListener);
-  }, []);
+  }, [fromLinggan]);
 
   const npmReference = npmSpec.trim();
-  const importSource = npmReference ? `npm:${npmReference}` : filePick?.path;
+  const npmPrefix = fromLinggan ? 'npm:linggan:' : 'npm:';
+  const importSource = npmReference ? npmPrefix + npmReference : filePick?.path;
 
   async function handleConfirm() {
     if (!importSource || submitting) return;
+    if (fromLinggan && !LINGGAN_NPM_REFERENCE.test(npmReference)) {
+      setInvalidNpmSpec(true);
+      return;
+    }
     setSubmitting(true);
     try {
       await onConfirm(importSource);
@@ -137,13 +147,14 @@ export function UploadFileCreateModal({ error, onCancel, onConfirm }: UploadFile
     }
   }
 
-  const displayError = error
+  const serverError = error
     ? mapLocalPackageImportError(error, t, {
         readme: 'connectorMarket.upload.missingReadme',
         manifest: 'connectorMarket.upload.missingManifest',
         skillPathNotRelative: 'connectorMarket.upload.skillPathNotRelative',
       })
     : null;
+  const displayError = invalidNpmSpec ? t('connectorMarket.upload.invalidLingganReference') : serverError;
 
   // createPortal 到 document.body：统一所有连接器市场弹窗的挂载方式，避免 `fixed inset-0` 遮罩
   // 被 index.css 里 `.detail-body > * / .page-scroll > *` 的限宽规则压窄（bug 2026091001-001）。
@@ -151,7 +162,7 @@ export function UploadFileCreateModal({ error, onCancel, onConfirm }: UploadFile
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay-cron-dialog" data-testid="connector-market-upload-modal">
       <div className="relative w-[520px] rounded-2xl bg-card p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-[16px] font-semibold leading-6 text-text">{t('connectorMarket.create.withUpload')}</h2>
+          <h2 className="text-[16px] font-semibold leading-6 text-text">{t(fromLinggan ? 'connectorMarket.create.fromLinggan' : 'connectorMarket.create.withUpload')}</h2>
           <button type="button" onClick={onCancel} className="text-text-muted hover:text-text" data-testid="connector-market-upload-modal-close">
             <X size={18} />
           </button>
@@ -159,85 +170,88 @@ export function UploadFileCreateModal({ error, onCancel, onConfirm }: UploadFile
 
         <div className="mb-4 flex gap-2 rounded-lg bg-accent-subtle px-3 py-2.5 text-[12px] leading-[18px] text-text" data-testid="connector-market-upload-modal-hint">
           <Info size={14} className="mt-0.5 shrink-0 text-[color:var(--color-chat-accent)]" />
-          <span>{t('connectorMarket.upload.hint')}</span>
+          <span>{t(fromLinggan ? 'connectorMarket.upload.lingganHint' : 'connectorMarket.upload.hint')}</span>
         </div>
 
-        <div
-          onDragOver={(event) => {
-            if (!Array.from(event.dataTransfer.types).includes('Files')) return;
-            event.preventDefault();
-            if (!desktopReady) {
-              event.dataTransfer.dropEffect = 'none';
-              return;
-            }
-            event.dataTransfer.dropEffect = 'copy';
-            setDragActive(true);
-          }}
-          onDragLeave={() => setDragActive(false)}
-          onDrop={(event) => {
-            if (!Array.from(event.dataTransfer.types).includes('Files')) return;
-            event.preventDefault();
-            setDragActive(false);
-            // 真正带 path 的文件经桌面桥接的 registerDesktopLocalFilesConsumer 异步到达，这里
-            // 只负责吃掉浏览器原生 drop 事件，避免触发系统默认的"在新标签页打开文件"行为。
-          }}
-          onClick={handleBrowse}
-          data-testid="connector-market-upload-dropzone"
-          className={`${DROP_ZONE_CLASS} flex h-40 flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-bg text-text-muted transition-colors ${
-            filePick ? 'cursor-default' : 'cursor-pointer'
-          } ${
-            invalid
-              ? 'border-danger'
-              : dragActive
-                ? 'border-[color:var(--color-chat-accent)]'
-                : 'border-border-strong hover:border-border-hover'
-          }`}
-        >
-          {filePick ? (
-            <div className="flex w-full items-center gap-2.5 px-5" data-testid="connector-market-upload-selected-file">
-              <FileArchive size={22} className="shrink-0 text-text-muted" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] text-text" title={filePick.filename}>{filePick.filename}</p>
-                <p className="text-[11px] text-text-muted">{formatFileSize(filePick.size)}</p>
+        {!fromLinggan && (
+          <div
+            onDragOver={(event) => {
+              if (!Array.from(event.dataTransfer.types).includes('Files')) return;
+              event.preventDefault();
+              if (!desktopReady) {
+                event.dataTransfer.dropEffect = 'none';
+                return;
+              }
+              event.dataTransfer.dropEffect = 'copy';
+              setDragActive(true);
+            }}
+            onDragLeave={() => setDragActive(false)}
+            onDrop={(event) => {
+              if (!Array.from(event.dataTransfer.types).includes('Files')) return;
+              event.preventDefault();
+              setDragActive(false);
+              // 真正带 path 的文件经桌面桥接的 registerDesktopLocalFilesConsumer 异步到达，这里
+              // 只负责吃掉浏览器原生 drop 事件，避免触发系统默认的"在新标签页打开文件"行为。
+            }}
+            onClick={handleBrowse}
+            data-testid="connector-market-upload-dropzone"
+            className={`${DROP_ZONE_CLASS} flex h-40 flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-bg text-text-muted transition-colors ${
+              filePick ? 'cursor-default' : 'cursor-pointer'
+            } ${
+              invalid
+                ? 'border-danger'
+                : dragActive
+                  ? 'border-[color:var(--color-chat-accent)]'
+                  : 'border-border-strong hover:border-border-hover'
+            }`}
+          >
+            {filePick ? (
+              <div className="flex w-full items-center gap-2.5 px-5" data-testid="connector-market-upload-selected-file">
+                <FileArchive size={22} className="shrink-0 text-text-muted" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] text-text" title={filePick.filename}>{filePick.filename}</p>
+                  <p className="text-[11px] text-text-muted">{formatFileSize(filePick.size)}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    handleRemove();
+                  }}
+                  className="shrink-0 text-text-muted hover:text-text"
+                  data-testid="connector-market-upload-remove-file"
+                >
+                  <X size={16} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  handleRemove();
-                }}
-                className="shrink-0 text-text-muted hover:text-text"
-                data-testid="connector-market-upload-remove-file"
-              >
-                <X size={16} />
-              </button>
-            </div>
-          ) : browsing ? (
-            <Loader2 size={22} className="animate-spin" data-testid="connector-market-upload-browsing" />
-          ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-2">
-              <UploadCloud size={22} />
-              <span className="text-[13px]" data-testid="connector-market-upload-placeholder">
-                {t(desktopReady ? 'connectorMarket.upload.dropHint' : 'connectorMarket.upload.webHint')}
-              </span>
-            </div>
-          )}
-        </div>
+            ) : browsing ? (
+              <Loader2 size={22} className="animate-spin" data-testid="connector-market-upload-browsing" />
+            ) : (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-2">
+                <UploadCloud size={22} />
+                <span className="text-[13px]" data-testid="connector-market-upload-placeholder">
+                  {t(desktopReady ? 'connectorMarket.upload.dropHint' : 'connectorMarket.upload.webHint')}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
         {invalid && <p className="mt-1.5 text-[11px] text-danger" data-testid="connector-market-upload-invalid">{t('connectorMarket.upload.invalidType')}</p>}
         <label className="mt-4 block text-[13px] text-text">
-          {t('connectorMarket.upload.npmPackage')}
+          {t(fromLinggan ? 'connectorMarket.upload.lingganPackage' : 'connectorMarket.upload.npmPackage')}
           <input
             type="text"
             value={npmSpec}
             onChange={(event) => {
               setNpmSpec(event.target.value);
+              setInvalidNpmSpec(false);
               handleRemove();
             }}
             autoComplete="off"
             spellCheck={false}
             maxLength={320}
             disabled={submitting}
-            placeholder="@scope/package@1.0.0"
+            placeholder={fromLinggan ? '@scope/workswarm-xxx@1.0.0' : '@scope/package@1.0.0'}
             className="mt-1.5 block w-full rounded-lg border border-border bg-bg px-3 py-2 text-text"
             data-testid="connector-market-upload-npm-package"
           />

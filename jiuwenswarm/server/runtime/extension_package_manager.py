@@ -4583,6 +4583,7 @@ def import_plugin_package(params: dict) -> dict:
 async def import_plugin_package_from_source(params: dict) -> dict:
     """Accept a local path or a pinned npm reference on the plugin import RPC."""
     from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import (
+        LINGGAN_NPM_IMPORT_PREFIX,
         NPM_IMPORT_PREFIX,
         download_workswarm_zip,
     )
@@ -4592,7 +4593,9 @@ async def import_plugin_package_from_source(params: dict) -> dict:
         return import_plugin_package(params)
     with tempfile.TemporaryDirectory(prefix="jiuwenswarm_npm_plugin_") as tmp:
         archive = Path(tmp) / "workswarm.zip"
-        await download_workswarm_zip(source.removeprefix(NPM_IMPORT_PREFIX), archive)
+        linggan = source.startswith(LINGGAN_NPM_IMPORT_PREFIX)
+        prefix = LINGGAN_NPM_IMPORT_PREFIX if linggan else NPM_IMPORT_PREFIX
+        await download_workswarm_zip(source.removeprefix(prefix), archive, linggan=linggan)
         return import_plugin_package({"path": str(archive)})
 
 

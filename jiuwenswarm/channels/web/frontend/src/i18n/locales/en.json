@@ -5267,6 +5267,7 @@
       "manual": "Create manually",
       "withSkill": "Create via chat",
       "withUpload": "Import plugin",
+      "fromLinggan": "Install from Linggan npm registry",
       "registerMcp": "Configure connector",
       "basicInfo": "Basic info",
       "uploadHint": "Supports png, jpeg, gif, jpg, up to 200Kb",
@@ -5437,6 +5438,9 @@
     "upload": {
       "hint": "Supports .zip and .tar files; once extracted, the folder must include manifest.json and README.md, and the .json file must declare packageType.",
       "npmPackage": "Or enter the npm package name and version",
+      "lingganPackage": "npm package name and exact version",
+      "lingganHint": "The package name must start with workswarm-, for example @scope/workswarm-xxx@1.0.0.",
+      "invalidLingganReference": "Enter a package name starting with workswarm- and an exact version, for example @scope/workswarm-xxx@1.0.0.",
       "dropHint": "Click or drag a file here",
       "webHint": "Click to upload a file",
       "invalidType": "Only .zip / .tar files are supported",
