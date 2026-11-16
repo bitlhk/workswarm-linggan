@@ -2,6 +2,8 @@
 
 ## 从 npm 导入插件
 
+从「扩展 → 我的扩展 → 插件 → 创建」选择「从灵感 npm 仓安装」。填写固定版本的完整包名，例如 `@linggan-studio-872/workswarm-wealth-assistant@0.1.0`。此入口统一从灵感仓下载，接受任意 scope 或无 scope 的包。包名主体必须以 `workswarm-` 开头。
+
 在插件市场选择「导入插件」，输入公开 npm 包的完整包名和固定版本，例如 `@linggan/workswarm-wealth-assistant@0.1.0`，然后确认。导入后，界面继续运行现有安装流程。安装完成后，可在智能体设置中选择该插件。
 
 发布方将 WorkSwarm 原生插件打为 `workswarm.zip`，放在 npm 包根目录并随包发布。用户可在原入口直接导入原生 ZIP。WorkSwarm 从灵感 registry 下载 `@linggan/` 包，其余包使用 npm 公共 registry。下载时校验 SHA-512 完整性信息并读出原生 ZIP。相同插件 ID 遵循现有导入冲突规则。

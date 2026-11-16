@@ -61,4 +61,4 @@ trajectory 在申请租约后才可用，prepare_plugin_context 不得请求该�
 
 ## npm 包导入
 
-`plugin_packages.import_local` 的 `path` 可使用本地绝对路径或 `npm:<包名>@<固定版本>`。npm 分支从灵感 registry 下载 `@linggan/` 包，其余包使用 npm 公共 registry。下载后校验 SHA-512，读取唯一常规文件 `package/workswarm.zip`，再交由原生插件导入器。包变为可选装备仍由安装流程决定。参见[插件安装说明](../../../../../../../docs/zh/PluginInstallation.md)和[实施记录](../../../../../features/F_20261116_1248_npm-plugin-import.md)。
+`plugin_packages.import_local` 的 `path` 可使用本地绝对路径或 `npm:<包名>@<固定版本>`。「从灵感 npm 仓安装」使用 `npm:linggan:<包名>@<固定版本>`，始终访问灵感仓，允许任意 scope 或无 scope，并要求包名主体以 `workswarm-` 开头。通用 `npm:` 入口沿用原先的仓库选择规则。下载后校验 SHA-512，读取唯一常规文件 `package/workswarm.zip`，再交由原生插件导入器。包变为可选装备仍由安装流程决定。参见[插件安装说明](../../../../../../../docs/zh/PluginInstallation.md)和[实施记录](../../../../../features/F_20261116_1248_npm-plugin-import.md)。

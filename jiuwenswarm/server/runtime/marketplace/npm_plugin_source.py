@@ -21,6 +21,7 @@ import httpx
 REGISTRY = "https://registry.npmjs.org"
 _LINGGAN_REGISTRY = "https://registry.linggan.top"
 NPM_IMPORT_PREFIX = "npm:"
+LINGGAN_NPM_IMPORT_PREFIX = "npm:linggan:"
 _REQUEST_LIMIT = 60
 _METADATA_LIMIT = 1024 * 1024
 _TARBALL_LIMIT = 32 * 1024 * 1024
@@ -64,13 +65,15 @@ def _extract_zip(tarball: bytes) -> bytes:
         raise ValueError("Invalid npm plugin archive.") from exc
 
 
-async def download_workswarm_zip(spec: str, destination: Path) -> None:
+async def download_workswarm_zip(spec: str, destination: Path, *, linggan: bool = False) -> None:
     """Download npm name@version and write just the verified native ZIP."""
     match = _PACKAGE_SPEC.fullmatch(spec) if len(spec) <= 320 else None
     if match is None:
         raise ValueError("Enter an npm package name and exact version, e.g. @scope/package@1.0.0.")
     name, version = match.group("name", "version")
-    registry = _LINGGAN_REGISTRY if name.startswith("@linggan/") else REGISTRY
+    if linggan and not name.rsplit("/", 1)[-1].startswith("workswarm-"):
+        raise ValueError("The npm package basename must start with workswarm-.")
+    registry = _LINGGAN_REGISTRY if linggan or name.startswith("@linggan/") else REGISTRY
     try:
         async with asyncio.timeout(_REQUEST_LIMIT):
             async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
