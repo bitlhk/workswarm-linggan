@@ -5263,7 +5263,7 @@
       "menuLabel": "创建",
       "manual": "手动创建",
       "withSkill": "通过聊天创建",
-      "withUpload": "上传文件创建",
+      "withUpload": "导入插件",
       "registerMcp": "配置连接器",
       "basicInfo": "基本信息",
       "uploadHint": "支持上传png、jpeg、gif、jpg格式图片，限200Kb内",
@@ -5433,6 +5433,7 @@
     },
     "upload": {
       "hint": "支持.zip和.tar文件，解压后的文件夹需要至少包含 manifest.json 文件和 README.md，.json 文件需包含 packageType 声明包类型。",
+      "npmPackage": "或输入 npm 包名和版本",
       "dropHint": "点击或拖动文件到此处",
       "webHint": "点击上传文件",
       "invalidType": "仅支持 .zip / .tar 文件",

@@ -1,0 +1,101 @@
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+
+"""Fetch a pinned WorkSwarm plugin ZIP from an npm registry."""
+
+import asyncio
+import gzip
+import hashlib
+import hmac
+import io
+import json
+import re
+import tarfile
+import zlib
+from base64 import b64encode
+from pathlib import Path
+from urllib.parse import quote
+
+import httpx
+
+
+REGISTRY = "https://registry.npmjs.org"
+_LINGGAN_REGISTRY = "https://registry.linggan.top"
+NPM_IMPORT_PREFIX = "npm:"
+_REQUEST_LIMIT = 60
+_METADATA_LIMIT = 1024 * 1024
+_TARBALL_LIMIT = 32 * 1024 * 1024
+_TAR_LIMIT = 64 * 1024 * 1024
+_ZIP_MEMBER = "package/workswarm.zip"
+_NAME = r"[a-z0-9][a-z0-9._-]*"
+_NUMBER = r"(?:0|[1-9][0-9]*)"
+_VERSION = rf"{_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+_PACKAGE_SPEC = re.compile(rf"(?P<name>(?:@{_NAME}/)?{_NAME})@(?P<version>{_VERSION})")
+
+
+async def _read_response(client: httpx.AsyncClient, url: str, limit: int) -> bytes:
+    async with client.stream("GET", url, headers={"Accept-Encoding": "identity"}) as response:
+        response.raise_for_status()
+        if response.headers.get("content-encoding", "identity").lower() != "identity":
+            raise ValueError("Unexpected content encoding from npm registry.")
+        body = bytearray()
+        async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+            if len(body) + len(chunk) > limit:
+                raise ValueError("npm plugin download exceeds the size limit.")
+            body.extend(chunk)
+        return bytes(body)
+
+
+def _extract_zip(tarball: bytes) -> bytes:
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(tarball)) as compressed:
+            expanded = compressed.read(_TAR_LIMIT + 1)
+        if len(expanded) > _TAR_LIMIT:
+            raise ValueError("Expanded npm plugin archive exceeds the size limit.")
+        with tarfile.open(fileobj=io.BytesIO(expanded), mode="r:") as archive:
+            members = [member for member in archive if member.name == _ZIP_MEMBER]
+            if len(members) != 1 or members[0].type not in (tarfile.REGTYPE, tarfile.AREGTYPE):
+                raise ValueError("The npm package must contain one regular package/workswarm.zip file.")
+            source = archive.extractfile(members[0])
+            if source is None:
+                raise ValueError("The npm package contains an unreadable workswarm.zip.")
+            with source:
+                return source.read()
+    except (EOFError, gzip.BadGzipFile, tarfile.TarError, zlib.error) as exc:
+        raise ValueError("Invalid npm plugin archive.") from exc
+
+
+async def download_workswarm_zip(spec: str, destination: Path) -> None:
+    """Download npm name@version and write just the verified native ZIP."""
+    match = _PACKAGE_SPEC.fullmatch(spec) if len(spec) <= 320 else None
+    if match is None:
+        raise ValueError("Enter an npm package name and exact version, e.g. @scope/package@1.0.0.")
+    name, version = match.group("name", "version")
+    registry = _LINGGAN_REGISTRY if name.startswith("@linggan/") else REGISTRY
+    try:
+        async with asyncio.timeout(_REQUEST_LIMIT):
+            async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
+                metadata_url = f"{registry}/{quote(name, safe='')}/{quote(version, safe='')}"
+                metadata = json.loads(await _read_response(client, metadata_url, _METADATA_LIMIT))
+                if not isinstance(metadata, dict) or metadata.get("name") != name or metadata.get("version") != version:
+                    raise ValueError("npm registry metadata does not match the requested package and version.")
+                dist = metadata.get("dist")
+                if not isinstance(dist, dict):
+                    raise ValueError("npm registry metadata is missing distribution information.")
+                tarball_url = dist.get("tarball")
+                integrity = dist.get("integrity")
+                if not isinstance(tarball_url, str) or not tarball_url.startswith(registry + "/"):
+                    raise ValueError("The npm plugin tarball must be served by the selected npm registry.")
+                if not isinstance(integrity, str) or not integrity.isascii():
+                    raise ValueError("npm registry metadata is missing a valid integrity digest.")
+                tarball = await _read_response(client, tarball_url, _TARBALL_LIMIT)
+            digest = "sha512-" + b64encode(hashlib.sha512(tarball).digest()).decode("ascii")
+            if not hmac.compare_digest(digest, integrity):
+                raise ValueError("npm plugin integrity verification failed.")
+            archive = await asyncio.to_thread(_extract_zip, tarball)
+        destination.write_bytes(archive)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404:
+            raise ValueError("The npm package or version was not found.") from exc
+        raise ValueError(f"npm registry returned HTTP {exc.response.status_code}.") from exc
+    except (httpx.RequestError, TimeoutError) as exc:
+        raise ValueError("Could not download the npm plugin from the registry.") from exc

@@ -14,7 +14,7 @@ import { mapLocalPackageImportError } from '../../features/agentManagement/uploa
 interface UploadFileCreateModalProps {
   error?: string | null;
   onCancel: () => void;
-  onConfirm: (filePath: string) => void | Promise<void>;
+  onConfirm: (source: string) => void | Promise<void>;
 }
 
 const ACCEPTED_EXTENSIONS = ['.zip', '.tar'];
@@ -50,6 +50,7 @@ function formatFileSize(bytes: number): string {
 export function UploadFileCreateModal({ error, onCancel, onConfirm }: UploadFileCreateModalProps) {
   const { t } = useTranslation();
   const [filePick, setFilePick] = useState<LocalFilePick | null>(null);
+  const [npmSpec, setNpmSpec] = useState('');
   const [invalid, setInvalid] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [browsing, setBrowsing] = useState(false);
@@ -60,6 +61,7 @@ export function UploadFileCreateModal({ error, onCancel, onConfirm }: UploadFile
 
   function acceptPick(pick: LocalFilePick | undefined) {
     if (!pick) return;
+    setNpmSpec('');
     if (!isAcceptedFilename(pick.filename)) {
       setInvalid(true);
       setFilePick(null);
@@ -122,11 +124,14 @@ export function UploadFileCreateModal({ error, onCancel, onConfirm }: UploadFile
     return () => window.removeEventListener(DESKTOP_FILE_DRAG_EVENT, onFileDrag as EventListener);
   }, []);
 
+  const npmReference = npmSpec.trim();
+  const importSource = npmReference ? `npm:${npmReference}` : filePick?.path;
+
   async function handleConfirm() {
-    if (!filePick || submitting) return;
+    if (!importSource || submitting) return;
     setSubmitting(true);
     try {
-      await onConfirm(filePick.path);
+      await onConfirm(importSource);
     } finally {
       setSubmitting(false);
     }
@@ -219,6 +224,24 @@ export function UploadFileCreateModal({ error, onCancel, onConfirm }: UploadFile
           )}
         </div>
         {invalid && <p className="mt-1.5 text-[11px] text-danger" data-testid="connector-market-upload-invalid">{t('connectorMarket.upload.invalidType')}</p>}
+        <label className="mt-4 block text-[13px] text-text">
+          {t('connectorMarket.upload.npmPackage')}
+          <input
+            type="text"
+            value={npmSpec}
+            onChange={(event) => {
+              setNpmSpec(event.target.value);
+              handleRemove();
+            }}
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={320}
+            disabled={submitting}
+            placeholder="@scope/package@1.0.0"
+            className="mt-1.5 block w-full rounded-lg border border-border bg-bg px-3 py-2 text-text"
+            data-testid="connector-market-upload-npm-package"
+          />
+        </label>
         {displayError ? (
           <p className="mt-1.5 text-[11px] text-danger" role="alert" data-testid="connector-market-upload-error">
             {displayError}
@@ -232,7 +255,7 @@ export function UploadFileCreateModal({ error, onCancel, onConfirm }: UploadFile
           <button
             type="button"
             onClick={handleConfirm}
-            disabled={!filePick || submitting}
+            disabled={!importSource || submitting}
             className="rounded-lg bg-text px-4 py-1.5 text-[13px] text-text-inverse disabled:opacity-60"
             data-testid="connector-market-upload-confirm"
           >

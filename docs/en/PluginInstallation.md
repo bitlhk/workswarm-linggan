@@ -1,4 +1,12 @@
-# Replacing a local plugin with a marketplace plugin
+# Plugin installation
+
+## Importing a plugin from npm
+
+In the plugin marketplace, select **Import plugin**, enter a public npm package name and an exact version such as `@linggan/workswarm-wealth-assistant@0.1.0`, and confirm. WorkSwarm continues through the existing installation flow. Once installed, the plugin can be selected in agent settings.
+
+Publishers include the native WorkSwarm plugin archive as `workswarm.zip` at the npm package root. Users can also import that ZIP directly. WorkSwarm fetches `@linggan/` packages from the Linggan registry and all other packages from the public npm registry. It checks the selected registry's SHA-512 integrity value and extracts only that ZIP from the npm tarball. Existing import conflict rules apply when the plugin ID already exists.
+
+## Replacing a local plugin with a marketplace plugin
 
 When a marketplace package has the same plugin ID as an existing local package, installation first asks for confirmation. Cancel preserves the local package. Replace local version overwrites it with the marketplace package, including local edits, regardless of version ordering.
 
