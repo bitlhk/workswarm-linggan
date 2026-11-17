@@ -102,3 +102,45 @@ async def download_workswarm_zip(spec: str, destination: Path, *, linggan: bool 
         raise ValueError(f"npm registry returned HTTP {exc.response.status_code}.") from exc
     except (httpx.RequestError, TimeoutError) as exc:
         raise ValueError("Could not download the npm plugin from the registry.") from exc
+
+
+async def list_linggan_plugins() -> list[dict[str, str]]:
+    """List pinned WorkSwarm packages across all registry search pages."""
+    packages: dict[str, dict[str, str]] = {}
+    offset = 0
+    page_size = 250
+    async with asyncio.timeout(_REQUEST_LIMIT):
+        async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
+            while True:
+                url = f"{_LINGGAN_REGISTRY}/-/v1/search?text=workswarm&size={page_size}&from={offset}"
+                result = json.loads(await _read_response(client, url, 4 * _METADATA_LIMIT))
+                if not isinstance(result, dict) or not isinstance(result.get("objects"), list):
+                    raise ValueError("Invalid Linggan registry search response.")
+                total = result.get("total")
+                if type(total) is not int or total < 0:
+                    raise ValueError("Invalid Linggan registry search total.")
+                objects = result["objects"]
+                for item in objects:
+                    package = item.get("package") if isinstance(item, dict) else None
+                    if not isinstance(package, dict):
+                        continue
+                    name, version = package.get("name"), package.get("version")
+                    if not isinstance(name, str) or not isinstance(version, str):
+                        continue
+                    if not name.rsplit("/", 1)[-1].startswith("workswarm-"):
+                        continue
+                    reference = f"{name}@{version}"
+                    if len(reference) > 320 or not _PACKAGE_SPEC.fullmatch(reference):
+                        continue
+                    description = package.get("description")
+                    packages[name] = {
+                        "name": name,
+                        "version": version,
+                        "description": description if isinstance(description, str) else "",
+                    }
+                offset += len(objects)
+                if offset >= total:
+                    break
+                if not objects or offset >= 10000:
+                    raise ValueError("Linggan registry search is incomplete; please retry later.")
+    return sorted(packages.values(), key=lambda package: package["name"])

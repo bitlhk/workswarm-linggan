@@ -150,7 +150,19 @@ function extractPendingConnectors(error: unknown): string[] | undefined {
   return Array.isArray(pending) && pending.length > 0 ? (pending as string[]) : undefined;
 }
 
+export interface LingganPlugin {
+  name: string;
+  version: string;
+  description: string;
+}
+
 export const pluginPackagesApi = {
+  listLinggan: async (): Promise<LingganPlugin[]> => {
+    const payload = await webRequest<{ packages: LingganPlugin[] }>(
+      'plugin_packages.list', { source: 'linggan' }, { timeoutMs: 90000 },
+    );
+    return payload.packages;
+  },
   // v2 §3.1：filter 值跟 mcp.list 保持一致用无连字符的 'builtin'（不是文档原文的 'built-in'，
   // 见文件头注释）；缺省/非法值后端按全量处理。
   list: async (filter?: 'builtin+hub' | 'mine', query = ''): Promise<CatalogItems<PluginPackageSummary>> => {

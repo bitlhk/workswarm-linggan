@@ -1,5 +1,9 @@
 # Plugin installation
 
+## Linggan Square
+
+Open **Extensions → Linggan Square** to browse registry packages whose basename starts with `workswarm-`, with or without a scope. Cards show the registry version and description. Search by name or description, then select **Install** to download and install that exact version. Complete connector authorization if required; installed plugins are available in **My extensions**. Registry failures are shown explicitly; select **Refresh** to retry. Manual installation of a specific version remains available.
+
 ## Importing a plugin from npm
 
 In **Extensions → My Extensions → Plugins → Create**, choose **Install from Linggan npm registry**. Enter a package and exact version, such as `@linggan-studio-872/workswarm-wealth-assistant@0.1.0`. This entry always fetches from the Linggan registry. It accepts any scope or an unscoped package whose basename starts with `workswarm-`.

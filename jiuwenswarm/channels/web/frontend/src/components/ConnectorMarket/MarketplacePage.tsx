@@ -11,6 +11,7 @@ import { usePluginPackageStore } from '../../stores/pluginPackageStore';
 import { connectorApi } from '../../services/connectorApi';
 import { pluginPackagesApi } from '../../services/pluginPackagesApi';
 import { localizedText, type PluginPackageSummary } from '../../types/pluginPackage';
+import { LingganSquare } from './LingganSquare';
 import { MarketCard } from './MarketCard';
 import { MyMarketCard } from './MyMarketCard';
 import { ConnectTokenModal } from './ConnectTokenModal';
@@ -27,7 +28,7 @@ import { usePendingConnectorFlow, PendingConnectorModals } from './usePendingCon
 import { PageToolbarSearch, PageHeader, CategoryTabs, Tabs, EmptyState } from '../ui';
 
 export type MarketKind = 'plugin' | 'mcp';
-export type TopTab = MarketKind | 'my';
+export type TopTab = MarketKind | 'my' | 'linggan';
 // 状态筛选：'pending' 对应不可用态（插件未安装或MCP未连接/绑定MCP未连接），'available' 对应
 // 可用态。2026-08-15 去除全局启用/禁用后不再有第三个"disabled"筛选项，见
 // state-model-rectification-v2-remove-global-toggle.md。
@@ -468,8 +469,8 @@ export function MarketplacePage({
           subtitleTestId="connector-market-marketplace-subtitle"
         />
 
-        <div className="page-toolbar" data-testid="page-toolbar">
-          <div className="flex min-h-[34px] items-stretch">
+        <div className="page-toolbar flex-wrap" data-testid="page-toolbar">
+          <div className="flex min-h-[34px] max-w-full items-stretch overflow-x-auto">
             <Tabs
               role="tablist"
               wrapperTestId="connector-market-tabs"
@@ -478,7 +479,7 @@ export function MarketplacePage({
               value={topTab}
               onChange={onTopTabChange}
               items={[
-                ...(['plugin', 'mcp', 'my'] as const).map((tab) => ({
+                ...(['plugin', 'linggan', 'mcp', 'my'] as const).map((tab) => ({
                   value: tab,
                   label: t(tab === 'my' ? 'connectorMarket.tabs.my' : `connectorMarket.tabs.${tab}Market`),
                 })),
@@ -487,7 +488,7 @@ export function MarketplacePage({
           </div>
 
           <div className="flex items-center gap-3">
-            <InstallationFilterSelect value={installationFilter} onChange={setInstallationFilter} />
+            {topTab !== 'linggan' && <InstallationFilterSelect value={installationFilter} onChange={setInstallationFilter} />}
             <PageToolbarSearch
               wrapperTestId="connector-market-search"
               inputTestId="connector-market-search-input"
@@ -607,6 +608,7 @@ export function MarketplacePage({
         </div>
       )}
 
+          {topTab === 'linggan' ? <LingganSquare query={query} onOpenPluginDetail={onOpenPluginDetail} /> : <>
           <CatalogCacheNotice cache={catalogCacheOf(topTab === 'my' ? (myKind === 'mcp' ? myConnectors : localPackages) : topTab === 'mcp' ? builtinConnectors : packages)} />
           <div ref={scrollRef} className="page-scroll min-h-0 flex-1 overflow-y-auto" onScroll={handleListScroll}>
             <div className="card-grid-auto" data-testid="connector-market-card-list">
@@ -741,6 +743,8 @@ export function MarketplacePage({
         ) : null}
         </div>
       </div>
+
+      </>}
 
       {tokenTarget && (
         <ConnectTokenModal

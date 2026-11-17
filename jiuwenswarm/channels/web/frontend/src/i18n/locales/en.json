@@ -5229,7 +5229,8 @@
       "mcp": "Connector",
       "pluginMarket": "Plugin Marketplace",
       "mcpMarket": "Connector Marketplace",
-      "my": "My Extensions"
+      "my": "My Extensions",
+      "lingganMarket": "Linggan Square"
     },
     "categories": {
       "all": "All",
@@ -5255,7 +5256,8 @@
     "search": {
       "plugin": "Search plugins",
       "mcp": "Search connectors",
-      "my": "Search my extensions"
+      "my": "Search my extensions",
+      "linggan": "Search Linggan plugins"
     },
     "statusFilter": {
       "all": "All",
@@ -5457,6 +5459,18 @@
       "noResult": "No matches found",
       "noDescription": "No description",
       "loadFailed": "Failed to load details. Please try again."
+    },
+    "linggan": {
+      "description": "Discover WorkSwarm plugins from Linggan and install them in one click.",
+      "refresh": "Refresh",
+      "loading": "Loading Linggan Square…",
+      "loadFailed": "Unable to load Linggan Square. Refresh to retry.",
+      "installFailed": "Installation did not complete. Please retry.",
+      "noDescription": "No description available",
+      "install": "Install",
+      "installing": "Installing…",
+      "installed": "Installed · View",
+      "empty": "No matching WorkSwarm plugins found."
     }
   },
   "auth": {

@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { build } from 'esbuild';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { JSDOM } from 'jsdom';
+const dom = new JSDOM('<div id="root"></div>');
+globalThis.window = dom.window;
+globalThis.document = dom.window.document;
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.squareTranslate = (key) => key;
+await build({
+  entryPoints: ['src/components/ConnectorMarket/LingganSquare.tsx'],
+  outfile: 'node_modules/.cache/linggan-square-test.mjs',
+  bundle: true, platform: 'node', format: 'esm', packages: 'external', jsx: 'automatic', loader: {'.css': 'empty'},
+  plugins: [{ name: 'square-boundaries', setup(builder) {
+    const mocks = {
+      '../../services/pluginPackagesApi': 'export const pluginPackagesApi = globalThis.squareApi;',
+      '../../stores/pluginPackageStore': `import {create} from 'zustand';
+        export const usePluginPackageStore = create(() => globalThis.squareState);
+        globalThis.squareStore = usePluginPackageStore;`,
+      'react-i18next': 'export const useTranslation = () => ({t: globalThis.squareTranslate});',
+    };
+    builder.onResolve({filter: /.*/}, (args) => mocks[args.path] ? {path: args.path, namespace:'mock'} : undefined);
+    builder.onLoad({filter: /.*/, namespace:'mock'}, (args) => ({contents:mocks[args.path], loader:'js', resolveDir:process.cwd()}));
+  }}],
+});
+const pkg = {name:'@studio/workswarm-wealth',version:'1.2.3',description:'Wealth assistant'};
+let calls = [];
+let loadFails = false;
+let installFails = false;
+let holdImport;
+globalThis.squareApi = {
+  listLinggan: async () => { if (loadFails) throw new Error('offline'); return [pkg]; },
+  importLocal: async (params) => { calls.push(params); if (holdImport) await holdImport; return {id:'wealth'}; },
+};
+globalThis.squareState = {
+  installed:{}, installingIds:{}, installPendingMap:{}, replacement:null, error:null,
+  install: async (id) => {
+    calls.push({install:id});
+    if (installFails) globalThis.squareStore.setState({error:'Installation failed'});
+    else globalThis.squareStore.setState({installed:{[id]:true}});
+  },
+  loadList: async () => {},
+};
+const {LingganSquare} = await import('../node_modules/.cache/linggan-square-test.mjs');
+let root;
+async function mount(query = '') {
+  calls=[];
+  globalThis.squareStore.setState({installed:{},error:null});
+  root=createRoot(document.getElementById('root'));
+  await act(async () => root.render(createElement(LingganSquare,{query,onOpenPluginDetail:()=>{}})));
+}
+const button = () => document.querySelector('[data-testid="connector-market-linggan-install"]');
+test('displays metadata and installs the exact displayed version', async () => {
+  await mount();
+  assert.match(document.body.textContent, /Wealth assistant/);
+  await act(async () => button().click());
+  assert.deepEqual(calls,[{path:'npm:linggan:@studio/workswarm-wealth@1.2.3'},{install:'wealth'}]);
+  assert.match(button().textContent,/installed/);
+  await act(async () => root.unmount());
+});
+test('failed install stays retryable without reimporting', async () => {
+  installFails=true;
+  await mount();
+  await act(async () => button().click());
+  assert.match(document.querySelector('[role="alert"]').textContent,/Installation failed/);
+  assert.doesNotMatch(button().textContent,/installed/);
+  installFails=false;
+  await act(async () => button().click());
+  assert.equal(calls.filter((item)=>item.path).length,1);
+  assert.match(button().textContent,/installed/);
+  await act(async () => root.unmount());
+});
+test('registry failure is distinct from empty results and refresh retries', async () => {
+  loadFails=true;
+  await mount();
+  assert.match(document.querySelector('[role="alert"]').textContent,/loadFailed/);
+  assert.equal(document.querySelector('[data-testid="connector-market-linggan-empty"]'),null);
+  loadFails=false;
+  await act(async () => document.querySelector('[data-testid="connector-market-linggan-refresh"]').click());
+  assert.ok(button());
+  await act(async () => root.unmount());
+});
+test('search filters without downloading', async () => {
+  await mount('absent');
+  assert.ok(document.querySelector('[data-testid="connector-market-linggan-empty"]'));
+  assert.deepEqual(calls,[]);
+  await act(async () => root.unmount());
+});
+test('repeated clicks cannot start duplicate downloads', async () => {
+  let release;
+  holdImport=new Promise((resolve)=>{release=resolve;});
+  await mount();
+  await act(async () => {button().click();button().click();});
+  assert.equal(calls.length,1);
+  assert.equal(button().disabled,true);
+  await act(async () => {release();await holdImport;});
+  holdImport=undefined;
+  await act(async () => root.unmount());
+});

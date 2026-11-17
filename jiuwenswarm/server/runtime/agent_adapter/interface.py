@@ -3223,10 +3223,17 @@ class JiuWenSwarm:
                     str(name or ""), str(params.get("path", ""))
                 )
             elif method == ReqMethod.PLUGIN_PACKAGES_LIST:
-                cards = await package_manager.list_plugin_packages_with_hub(params)
-                payload = {"packages": cards}
-                if hasattr(cards, "cache"):
-                    payload["cache"] = cards.cache
+                if params.get("source") == "linggan":
+                    from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import (
+                        list_linggan_plugins,
+                    )
+
+                    payload = {"packages": await list_linggan_plugins()}
+                else:
+                    cards = await package_manager.list_plugin_packages_with_hub(params)
+                    payload = {"packages": cards}
+                    if hasattr(cards, "cache"):
+                        payload["cache"] = cards.cache
             elif method == ReqMethod.PLUGIN_PACKAGES_SHOW:
                 card = await package_manager.show_plugin_package_with_hub(
                     str(name or "")
