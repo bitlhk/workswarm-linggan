@@ -87,7 +87,7 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
 |---|---|---|---|---|---|---|
 | [F_20261029_1757_mcp-app-agent-stack-refresh](F_20261029_1757_mcp-app-agent-stack-refresh.md) | F | MCP App 到 Agent 的 stacked PR 更新 | LI Jinyang | jiuwenswarm/channels/web/frontend, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/channels/web/frontend/src/features/mcpApps/mcpAppContext.ts, jiuwenswarm/channels/web/frontend/src/components/ChatPanel/McpAppView.tsx, jiuwenswarm/channels/web/frontend/src/App.tsx, jiuwenswarm/channels/web/frontend/src/hooks/useWebSocket.ts, jiuwenswarm/server/runtime/agent_adapter/user_turn.py | 无独立 D：本次迁移已有 follow-up 实现，不新建方案；需求依据为主仓库 issue 4944 和原 MR !1。 |
-| [F_20261116_1248_npm-plugin-import](F_20261116_1248_npm-plugin-import.md) | F | 从 npm 导入 WorkSwarm 插件 | 待确认 | jiuwenswarm/server/runtime, jiuwenswarm/channels/web/frontend | jiuwenswarm/server/runtime/marketplace/npm_plugin_source.py, jiuwenswarm/server/runtime/extension_package_manager.py, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/UploadFileCreateModal.tsx | 待核实 |
+| [F_20261116_1248_npm-plugin-import](F_20261116_1248_npm-plugin-import.md) | F | 从 npm 导入 WorkSwarm 插件 | EagleZhou | jiuwenswarm/server/runtime, jiuwenswarm/channels/web/frontend | jiuwenswarm/server/runtime/marketplace/npm_plugin_source.py, jiuwenswarm/server/runtime/extension_package_manager.py, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/UploadFileCreateModal.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/LingganSquare.tsx, jiuwenswarm/server/runtime/agent_adapter/interface.py | 无独立 D：按用户明确的 npm 导入及灵感广场开发需求实施，无独立 D 文档。 |
 
 <a id="module-8"></a>
 
@@ -127,7 +127,7 @@ generated: true
 
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
 |---|---|---|---|---|---|---|
-| [F_20261116_1248_npm-plugin-import](F_20261116_1248_npm-plugin-import.md) | F | 从 npm 导入 WorkSwarm 插件 | 待确认 | jiuwenswarm/server/runtime, jiuwenswarm/channels/web/frontend | jiuwenswarm/server/runtime/marketplace/npm_plugin_source.py, jiuwenswarm/server/runtime/extension_package_manager.py, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/UploadFileCreateModal.tsx | 待核实 |
+| [F_20261116_1248_npm-plugin-import](F_20261116_1248_npm-plugin-import.md) | F | 从 npm 导入 WorkSwarm 插件 | EagleZhou | jiuwenswarm/server/runtime, jiuwenswarm/channels/web/frontend | jiuwenswarm/server/runtime/marketplace/npm_plugin_source.py, jiuwenswarm/server/runtime/extension_package_manager.py, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/UploadFileCreateModal.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/LingganSquare.tsx, jiuwenswarm/server/runtime/agent_adapter/interface.py | 无独立 D：按用户明确的 npm 导入及灵感广场开发需求实施，无独立 D 文档。 |
 
 <a id="module-13"></a>
 

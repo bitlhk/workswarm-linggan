@@ -143,3 +143,55 @@ async def test_invalid_linggan_reference_fails_before_fetch(monkeypatch, tmp_pat
     monkeypatch.setattr(httpx, "AsyncClient", unexpected_client)
     with pytest.raises(ValueError, match=message):
         await npm_plugin_source.download_workswarm_zip(spec, tmp_path / "workswarm.zip", linggan=True)
+
+
+@pytest.mark.asyncio
+async def test_linggan_catalog_reads_all_pages_and_filters_package_basename(monkeypatch):
+    pages = [
+        {"objects": [
+            {"package": {"name": "@workswarm/not-a-plugin", "version": "1.0.0"}},
+            {"package": {"name": "@studio/workswarm-first", "version": "1.2.0", "description": "First"}},
+        ], "total": 4},
+        {"objects": [
+            {"package": {"name": "workswarm-second", "version": "2.0.0"}},
+            {"package": {"name": "workswarm-invalid", "version": "latest"}},
+        ], "total": 4},
+    ]
+    offsets = []
+
+    def registry(request):
+        assert request.url.host == "registry.linggan.top"
+        offsets.append(request.url.params["from"])
+        return httpx.Response(200, json=pages.pop(0))
+
+    factory = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **options: factory(
+        transport=httpx.MockTransport(registry), **options
+    ))
+    result = await npm_plugin_source.list_linggan_plugins()
+    assert offsets == ["0", "2"]
+    assert result == [
+        {"name": "@studio/workswarm-first", "version": "1.2.0", "description": "First"},
+        {"name": "workswarm-second", "version": "2.0.0", "description": ""},
+    ]
+
+
+@pytest.mark.parametrize("payload", [{}, {"objects": [], "total": 1}, {"objects": [], "total": "2"}])
+@pytest.mark.asyncio
+async def test_linggan_catalog_does_not_report_failed_or_partial_search_as_empty(monkeypatch, payload):
+    factory = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **options: factory(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload)), **options
+    ))
+    with pytest.raises(ValueError, match="registry search"):
+        await npm_plugin_source.list_linggan_plugins()
+
+
+@pytest.mark.asyncio
+async def test_linggan_catalog_propagates_registry_failure(monkeypatch):
+    factory = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **options: factory(
+        transport=httpx.MockTransport(lambda request: httpx.Response(503)), **options
+    ))
+    with pytest.raises(httpx.HTTPStatusError):
+        await npm_plugin_source.list_linggan_plugins()

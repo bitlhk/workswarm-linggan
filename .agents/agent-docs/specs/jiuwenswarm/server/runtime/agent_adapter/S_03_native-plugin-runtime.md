@@ -62,3 +62,10 @@ trajectory 在申请租约后才可用，prepare_plugin_context 不得请求该�
 ## npm 包导入
 
 `plugin_packages.import_local` 的 `path` 可使用本地绝对路径或 `npm:<包名>@<固定版本>`。「从灵感 npm 仓安装」使用 `npm:linggan:<包名>@<固定版本>`，始终访问灵感仓，允许任意 scope 或无 scope，并要求包名主体以 `workswarm-` 开头。通用 `npm:` 入口沿用原先的仓库选择规则。下载后校验 SHA-512，读取唯一常规文件 `package/workswarm.zip`，再交由原生插件导入器。包变为可选装备仍由安装流程决定。参见[插件安装说明](../../../../../../../docs/zh/PluginInstallation.md)和[实施记录](../../../../../features/F_20261116_1248_npm-plugin-import.md)。
+
+
+## 灵感广场目录
+
+`plugin_packages.list` 在 `source=linggan` 时返回独立 npm 目录形状 `{packages: [{name, version, description}]}`，不混入现有 Hub 卡片或缓存；未指定该来源的请求保持既有契约。服务端从固定灵感 registry 的搜索接口分页获取 `workswarm` 结果，仅保留包名主体以 `workswarm-` 开头且版本可被原生下载器接受的记录，按完整包名去重排序。搜索失败、响应非法及未取全时返回失败，不把部分目录伪装成完整结果。目录不代表原生 ZIP 已通过验证，安装时仍执行摘要、归档和原生插件检查。
+
+Web 的「灵感广场」是扩展页顶层入口，搜索名称及简介。安装使用展示版本的 `npm:linggan:<name>@<version>` 引用，经 `plugin_packages.import_local` 后调用既有安装操作；下载、安装和依赖授权状态分别处理，仅安装状态确认成功时显示已安装。导入后的 ID 在当前广场实例内保留供失败重试；重进页面后以「我的扩展」作为已安装清单，源目录不推断 npm 包名与插件 ID 的对应关系。
