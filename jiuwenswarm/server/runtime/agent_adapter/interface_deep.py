@@ -2073,6 +2073,9 @@ class JiuWenSwarmDeepAdapter:
         # DeepAgent/TaskTool is created below.
         apply_task_tool_event_patch()
         apply_mcp_dynamic_token_patch()
+        from jiuwenswarm.common.uag_identity import apply_uag_mcp_patch
+
+        apply_uag_mcp_patch()
         self._instance: DeepAgent | None = None
         self._process_cli_run_options = None
         self._external_harness_binding: dict[str, Any] | None = None

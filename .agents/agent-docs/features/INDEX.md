@@ -21,15 +21,16 @@ generated: true
 | [jiuwenswarm/agents/harness](#module-4) |
 | [jiuwenswarm/agents/harness/common/rails](#module-5) |
 | [jiuwenswarm/agents/harness/common/tools](#module-6) |
-| [jiuwenswarm/channels/web/frontend](#module-7) |
-| [jiuwenswarm/common](#module-8) |
-| [jiuwenswarm/extensions/sdk](#module-9) |
-| [jiuwenswarm/resources](#module-10) |
-| [jiuwenswarm/resources/plugins/ttse](#module-11) |
-| [jiuwenswarm/server/runtime](#module-12) |
-| [jiuwenswarm/server/runtime/agent_adapter](#module-13) |
-| [scripts](#module-14) |
-| [tests](#module-15) |
+| [jiuwenswarm/channels/desktop](#module-7) |
+| [jiuwenswarm/channels/web/frontend](#module-8) |
+| [jiuwenswarm/common](#module-9) |
+| [jiuwenswarm/extensions/sdk](#module-10) |
+| [jiuwenswarm/resources](#module-11) |
+| [jiuwenswarm/resources/plugins/ttse](#module-12) |
+| [jiuwenswarm/server/runtime](#module-13) |
+| [jiuwenswarm/server/runtime/agent_adapter](#module-14) |
+| [scripts](#module-15) |
+| [tests](#module-16) |
 
 <a id="module-1"></a>
 
@@ -82,6 +83,14 @@ generated: true
 
 <a id="module-7"></a>
 
+## jiuwenswarm/channels/desktop
+
+| ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
+|---|---|---|---|---|---|---|
+| [F_20261123_2341_desktop-linggan-sso](F_20261123_2341_desktop-linggan-sso.md) | F | 桌面灵感登录及 UAG 定向身份透传第一版 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/common, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py, jiuwenswarm/common/utils.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py | 无独立 D：用户在会话中明确授权第一版直接透传登录凭据，并限定 UAG 域名，不另建独立设计。 |
+
+<a id="module-8"></a>
+
 ## jiuwenswarm/channels/web/frontend
 
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
@@ -89,15 +98,16 @@ generated: true
 | [F_20261029_1757_mcp-app-agent-stack-refresh](F_20261029_1757_mcp-app-agent-stack-refresh.md) | F | MCP App 到 Agent 的 stacked PR 更新 | LI Jinyang | jiuwenswarm/channels/web/frontend, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/channels/web/frontend/src/features/mcpApps/mcpAppContext.ts, jiuwenswarm/channels/web/frontend/src/components/ChatPanel/McpAppView.tsx, jiuwenswarm/channels/web/frontend/src/App.tsx, jiuwenswarm/channels/web/frontend/src/hooks/useWebSocket.ts, jiuwenswarm/server/runtime/agent_adapter/user_turn.py | 无独立 D：本次迁移已有 follow-up 实现，不新建方案；需求依据为主仓库 issue 4944 和原 MR !1。 |
 | [F_20261116_1248_npm-plugin-import](F_20261116_1248_npm-plugin-import.md) | F | 从 npm 导入 WorkSwarm 插件 | EagleZhou | jiuwenswarm/server/runtime, jiuwenswarm/channels/web/frontend | jiuwenswarm/server/runtime/marketplace/npm_plugin_source.py, jiuwenswarm/server/runtime/extension_package_manager.py, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/UploadFileCreateModal.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/LingganSquare.tsx, jiuwenswarm/server/runtime/agent_adapter/interface.py | 无独立 D：按用户明确的 npm 导入及灵感广场开发需求实施，无独立 D 文档。 |
 
-<a id="module-8"></a>
+<a id="module-9"></a>
 
 ## jiuwenswarm/common
 
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
 |---|---|---|---|---|---|---|
 | [F_20261111_1528_unified-observability-config](F_20261111_1528_unified-observability-config.md) | F | Team 与单 Agent 可观测性配置统一为 observability 段 | alan_cheng | jiuwenswarm/common, jiuwenswarm/agents/harness, jiuwenswarm/resources, deploy/yuanrong, scripts | jiuwenswarm/common/observability_config.py, jiuwenswarm/common/config.py, jiuwenswarm/agents/harness/agent_observability.py, jiuwenswarm/agents/harness/team/team_manager.py, jiuwenswarm/resources/config.yaml, deploy/yuanrong/conf/gateway-config-yuanrong.template.yaml, scripts/reset_trajectory_data.py, tests/unit_tests/common/test_observability_config.py, tests/unit_tests/agentserver/test_trajectory_runtime_wiring.py | 无独立 D：用户在会话中确认的配置收敛改动，无独立设计编号。 |
+| [F_20261123_2341_desktop-linggan-sso](F_20261123_2341_desktop-linggan-sso.md) | F | 桌面灵感登录及 UAG 定向身份透传第一版 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/common, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py, jiuwenswarm/common/utils.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py | 无独立 D：用户在会话中明确授权第一版直接透传登录凭据，并限定 UAG 域名，不另建独立设计。 |
 
-<a id="module-9"></a>
+<a id="module-10"></a>
 
 ## jiuwenswarm/extensions/sdk
 
@@ -105,7 +115,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [F_20261027_1843_ttse-plugin-rail](F_20261027_1843_ttse-plugin-rail.md) | F | TTSE 以插件 Rail 接入主 Coding Agent | xinyang_bali | jiuwenswarm/server/runtime/agent_adapter, jiuwenswarm/agents/harness, jiuwenswarm/extensions/sdk, jiuwenswarm/resources/plugins/ttse | jiuwenswarm/server/runtime/agent_adapter/plugin_runtime.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, jiuwenswarm/server/runtime/agent_adapter/interface_code.py, jiuwenswarm/extensions/sdk/plugin_runtime.py, jiuwenswarm/agents/harness/agent_observability.py, jiuwenswarm/resources/plugins/ttse/manifest.json, scripts/package_ttse_plugin.py | 无独立 D：用户确认执行 D:/files/自演进/方案/ttse适配code agent 中的外部适配方案，该资料没有仓内 D 标识。 |
 
-<a id="module-10"></a>
+<a id="module-11"></a>
 
 ## jiuwenswarm/resources
 
@@ -113,7 +123,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [F_20261111_1528_unified-observability-config](F_20261111_1528_unified-observability-config.md) | F | Team 与单 Agent 可观测性配置统一为 observability 段 | alan_cheng | jiuwenswarm/common, jiuwenswarm/agents/harness, jiuwenswarm/resources, deploy/yuanrong, scripts | jiuwenswarm/common/observability_config.py, jiuwenswarm/common/config.py, jiuwenswarm/agents/harness/agent_observability.py, jiuwenswarm/agents/harness/team/team_manager.py, jiuwenswarm/resources/config.yaml, deploy/yuanrong/conf/gateway-config-yuanrong.template.yaml, scripts/reset_trajectory_data.py, tests/unit_tests/common/test_observability_config.py, tests/unit_tests/agentserver/test_trajectory_runtime_wiring.py | 无独立 D：用户在会话中确认的配置收敛改动，无独立设计编号。 |
 
-<a id="module-11"></a>
+<a id="module-12"></a>
 
 ## jiuwenswarm/resources/plugins/ttse
 
@@ -121,7 +131,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [F_20261027_1843_ttse-plugin-rail](F_20261027_1843_ttse-plugin-rail.md) | F | TTSE 以插件 Rail 接入主 Coding Agent | xinyang_bali | jiuwenswarm/server/runtime/agent_adapter, jiuwenswarm/agents/harness, jiuwenswarm/extensions/sdk, jiuwenswarm/resources/plugins/ttse | jiuwenswarm/server/runtime/agent_adapter/plugin_runtime.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, jiuwenswarm/server/runtime/agent_adapter/interface_code.py, jiuwenswarm/extensions/sdk/plugin_runtime.py, jiuwenswarm/agents/harness/agent_observability.py, jiuwenswarm/resources/plugins/ttse/manifest.json, scripts/package_ttse_plugin.py | 无独立 D：用户确认执行 D:/files/自演进/方案/ttse适配code agent 中的外部适配方案，该资料没有仓内 D 标识。 |
 
-<a id="module-12"></a>
+<a id="module-13"></a>
 
 ## jiuwenswarm/server/runtime
 
@@ -129,7 +139,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [F_20261116_1248_npm-plugin-import](F_20261116_1248_npm-plugin-import.md) | F | 从 npm 导入 WorkSwarm 插件 | EagleZhou | jiuwenswarm/server/runtime, jiuwenswarm/channels/web/frontend | jiuwenswarm/server/runtime/marketplace/npm_plugin_source.py, jiuwenswarm/server/runtime/extension_package_manager.py, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/UploadFileCreateModal.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/LingganSquare.tsx, jiuwenswarm/server/runtime/agent_adapter/interface.py | 无独立 D：按用户明确的 npm 导入及灵感广场开发需求实施，无独立 D 文档。 |
 
-<a id="module-13"></a>
+<a id="module-14"></a>
 
 ## jiuwenswarm/server/runtime/agent_adapter
 
@@ -138,8 +148,9 @@ generated: true
 | [F_20261027_1843_ttse-plugin-rail](F_20261027_1843_ttse-plugin-rail.md) | F | TTSE 以插件 Rail 接入主 Coding Agent | xinyang_bali | jiuwenswarm/server/runtime/agent_adapter, jiuwenswarm/agents/harness, jiuwenswarm/extensions/sdk, jiuwenswarm/resources/plugins/ttse | jiuwenswarm/server/runtime/agent_adapter/plugin_runtime.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, jiuwenswarm/server/runtime/agent_adapter/interface_code.py, jiuwenswarm/extensions/sdk/plugin_runtime.py, jiuwenswarm/agents/harness/agent_observability.py, jiuwenswarm/resources/plugins/ttse/manifest.json, scripts/package_ttse_plugin.py | 无独立 D：用户确认执行 D:/files/自演进/方案/ttse适配code agent 中的外部适配方案，该资料没有仓内 D 标识。 |
 | [F_20261027_2015_bilingual-progressive-tool-discovery](jiuwenswarm/agents/harness/common/tools/F_20261027_2015_bilingual-progressive-tool-discovery.md) | F | 中英文渐进式工具发现 | MengHan18 | jiuwenswarm/agents/harness/common/tools, jiuwenswarm/agents/harness/common/rails, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/agents/harness/common/tools/tool_discovery_catalog.py, jiuwenswarm/agents/harness/common/tools/tool_retrieval_toolkits.py, jiuwenswarm/agents/harness/common/rails/tool_retrieval_prompt_rail.py, jiuwenswarm/agents/harness/code/rails/heartbeat_rail.py, jiuwenswarm/agents/harness/team/rails/team_member_skill_toolkit_rail.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, jiuwenswarm/server/runtime/agent_adapter/interface_code.py, tests/unit_tests/agentserver/test_tool_discovery_language.py | 无独立 D：针对 Issue 5615 后续扩展的已确认实现，未建立独立仓内设计编号 |
 | [F_20261029_1757_mcp-app-agent-stack-refresh](F_20261029_1757_mcp-app-agent-stack-refresh.md) | F | MCP App 到 Agent 的 stacked PR 更新 | LI Jinyang | jiuwenswarm/channels/web/frontend, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/channels/web/frontend/src/features/mcpApps/mcpAppContext.ts, jiuwenswarm/channels/web/frontend/src/components/ChatPanel/McpAppView.tsx, jiuwenswarm/channels/web/frontend/src/App.tsx, jiuwenswarm/channels/web/frontend/src/hooks/useWebSocket.ts, jiuwenswarm/server/runtime/agent_adapter/user_turn.py | 无独立 D：本次迁移已有 follow-up 实现，不新建方案；需求依据为主仓库 issue 4944 和原 MR !1。 |
+| [F_20261123_2341_desktop-linggan-sso](F_20261123_2341_desktop-linggan-sso.md) | F | 桌面灵感登录及 UAG 定向身份透传第一版 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/common, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py, jiuwenswarm/common/utils.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py | 无独立 D：用户在会话中明确授权第一版直接透传登录凭据，并限定 UAG 域名，不另建独立设计。 |
 
-<a id="module-14"></a>
+<a id="module-15"></a>
 
 ## scripts
 
@@ -147,7 +158,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [F_20261111_1528_unified-observability-config](F_20261111_1528_unified-observability-config.md) | F | Team 与单 Agent 可观测性配置统一为 observability 段 | alan_cheng | jiuwenswarm/common, jiuwenswarm/agents/harness, jiuwenswarm/resources, deploy/yuanrong, scripts | jiuwenswarm/common/observability_config.py, jiuwenswarm/common/config.py, jiuwenswarm/agents/harness/agent_observability.py, jiuwenswarm/agents/harness/team/team_manager.py, jiuwenswarm/resources/config.yaml, deploy/yuanrong/conf/gateway-config-yuanrong.template.yaml, scripts/reset_trajectory_data.py, tests/unit_tests/common/test_observability_config.py, tests/unit_tests/agentserver/test_trajectory_runtime_wiring.py | 无独立 D：用户在会话中确认的配置收敛改动，无独立设计编号。 |
 
-<a id="module-15"></a>
+<a id="module-16"></a>
 
 ## tests
 

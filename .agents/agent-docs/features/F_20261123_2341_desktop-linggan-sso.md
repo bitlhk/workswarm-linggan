@@ -1,0 +1,52 @@
+---
+id: F_20261123_2341_desktop-linggan-sso
+title: 桌面灵感登录及 UAG 定向身份透传第一版
+type: F
+author: EagleZhou
+author_email: zhousai5@huawei.com
+modules:
+  - jiuwenswarm/channels/desktop
+  - jiuwenswarm/common
+  - jiuwenswarm/server/runtime/agent_adapter
+files:
+  - jiuwenswarm/channels/desktop/electron/linggan_sso.cjs
+  - jiuwenswarm/channels/desktop/electron/main.cjs
+  - jiuwenswarm/common/uag_identity.py
+  - jiuwenswarm/common/mcp_config.py
+  - jiuwenswarm/common/utils.py
+  - jiuwenswarm/server/runtime/agent_adapter/interface_deep.py
+designs: []
+design_note: 用户在会话中明确授权第一版直接透传登录凭据，并限定 UAG 域名，不另建独立设计。
+---
+
+# 实施记录
+
+用户确认登录站点 www.linggan.top、UAG gateway.linggan.top 与身份头
+X-UAG-USER-IDENTITY。使用现有 app_session_id，不增加 UAG 业务 token 授权流程。
+本记录新增，不改变原 npm 插件安装功能的决定。
+
+Electron 使用独立内存登录会话，以固定 issuer 校验 Cookie，再通过认证的本地
+桥接交给后端。MCP 的实际 HTTP 请求钩子检查目标及重定向，避免静态配置泄露。
+自定义 Python 工具提供显式客户端入口，不全局劫持 HTTP 库。新增身份头和 Cookie
+字段脱敏。当前契约见 specs/jiuwenswarm/channels/desktop/S_01_linggan-sso.md。
+
+第一版选择重启重新登录，避免保存原始凭据。WebUI 没有新增登录回调；当前主机无
+图形会话，打开灵感网站仅可测网站登录，不等于桌面端到端测试通过。
+
+## 验证证据（2026-11-23，提交前工作区）
+
+- Python 3.12 环境 /tmp/finance-swarm-plugin-check：
+  `python -m pytest -o addopts='' tests/unit_tests/common/test_uag_identity.py tests/unit_tests/common/test_mcp_dynamic_token_patch.py tests/unit_tests/agentserver/mcp/test_mcp_config_placeholder.py tests/unit_tests/test_desktop_electron_contract.py -q`
+  185 passed。覆盖目标伪装、端口、HTTPS、重定向去头、凭据轮换、失败阻断、
+  SDK 包装入口、脱敏以及已有动态认证/桌面契约回归。SDK 入口测试使用模拟传输。
+- `node --test tests/electron/linggan_sso.test.cjs`：4 passed。
+  模拟 Electron 窗口/issuer，实际 loopback HTTP 验证桥接认证、每次校验、退出和取消。
+- 无 Cookie GET 灵感 /api/embed/auth-check 返回 401，仅证明未登录响应可达。
+- 未运行格式化或静态检查。未完成真实 MCP 服务端、账号、UAG、打包与图形 UI 联调，
+  未制作真实截图。虚拟桌面仅讨论，未安装。生产可用性不由上述单元证据保证。
+
+## 交接
+
+使用方式同步中英文 docs/*/desktop-sso.md。用户授权本次提交并推送现有功能分支。
+后续需在有图形桌面的完整 Electron 环境登录，再使用已部署身份验证的 UAG MCP
+检查接收凭据、授权、失效和长连接撤销；当前不能据此宣称生产验收完成。
