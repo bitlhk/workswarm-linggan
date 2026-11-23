@@ -55,8 +55,17 @@ export interface ElectronBubbleAnchorRect {
   height: number;
 }
 
+export interface ElectronLingganAccount {
+  signedIn: boolean;
+  displayName: string | null;
+}
+
 export interface JiuwenElectronDesktopApi {
   readonly isElectron: true;
+  getLingganAccount?: () => Promise<ElectronLingganAccount | null>;
+  signInLinggan?: () => Promise<void>;
+  signOutLinggan?: () => Promise<void>;
+  onLingganAccountChange?: (callback: (account: ElectronLingganAccount) => void) => () => void;
   readonly apiBase?: string;
   readonly wsBase?: string;
   minimizeWindow: () => Promise<boolean>;

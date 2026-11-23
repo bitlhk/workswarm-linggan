@@ -78,6 +78,11 @@
     "unsupportedProtocol": "Unsupported A2UI protocol version: {{version}}"
   },
   "nav": {
+    "lingganAccount": "Linggan account",
+    "lingganSignIn": "Sign in to Linggan",
+    "lingganRelogin": "Sign in again",
+    "lingganSignOut": "Sign out",
+    "lingganAccountActionFailed": "Action incomplete. Please try again.",
     "chat": "Chat",
     "work": "Tasks",
     "agent": "Experts",

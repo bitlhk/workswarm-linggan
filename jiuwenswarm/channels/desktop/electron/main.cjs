@@ -2545,6 +2545,18 @@ async function fetchImplicitAuthorizeUrl(docPage, successOrigin) {
 }
 
 function registerIpcHandlers() {
+  const registerAccountHandler = (channel, handler) => {
+    ipcMain.handle(channel, event => {
+      if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents
+        || event.senderFrame !== mainWindow.webContents.mainFrame) {
+        throw new Error('Untrusted account IPC sender');
+      }
+      return handler();
+    });
+  };
+  registerAccountHandler('desktop:linggan-account', () => desktopSso?.getAccount() ?? null);
+  registerAccountHandler('desktop:linggan-sign-in', () => desktopSso?.relogin());
+  registerAccountHandler('desktop:linggan-sign-out', () => desktopSso?.logout());
   ipcMain.on('desktop:is-frontend-only', event => {
     if (mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents) {
       event.returnValue = isFrontendOnly;
@@ -3091,9 +3103,17 @@ async function createMainWindow() {
   const ssoConfig = readSsoConfig(process.env);
   if (ssoConfig) {
     if (isFrontendOnly) throw new Error('Desktop SSO requires the desktop-managed backend');
-    desktopSso = await createLingganSso({ BrowserWindow, session, config: ssoConfig });
+    desktopSso = await createLingganSso({
+      BrowserWindow, session, config: ssoConfig,
+      icon: resolveIconPath(),
+      onAccountChange: account => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('desktop:linggan-account-changed', account);
+        }
+      },
+    });
     await desktopSso.login();
-    const signIn = () => desktopSso.login().catch(() => {
+    const signIn = () => desktopSso.relogin().catch(() => {
       dialog.showMessageBox(mainWindow, { type: 'info', message: '登录未完成，请重试 / Sign in was not completed' });
     });
     Menu.setApplicationMenu(Menu.buildFromTemplate([

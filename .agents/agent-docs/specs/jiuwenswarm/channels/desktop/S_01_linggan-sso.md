@@ -10,6 +10,8 @@ modules:
 files:
   - jiuwenswarm/channels/desktop/electron/linggan_sso.cjs
   - jiuwenswarm/channels/desktop/electron/main.cjs
+  - jiuwenswarm/channels/desktop/electron/preload.cjs
+  - jiuwenswarm/channels/web/frontend/src/components/SessionSidebar/LingganAccount.tsx
   - jiuwenswarm/common/uag_identity.py
   - jiuwenswarm/common/mcp_config.py
 ---
@@ -18,6 +20,7 @@ files:
 
 - 显式启用时桌面启动先登录；默认禁用。仅支持 Electron 管理的后端。
 - 独立内存 partition 保存安全、HttpOnly 的 app_session_id，不写入前端存储。
+- 官方灵感登录与校验 origin 下，主进程在登录后向固定的 auth.me 读取显示名；查询失败不阻断启动。渲染层只接收登录状态和显示名，退出清除姓名。
 - 主进程提供随机认证密钥保护的 IPv4 loopback GET /credential；拒绝带 Origin
   的请求。每次取凭据向固定 HTTPS 校验端点发送 Cookie，要求 204，拒绝跳转。
 - 仅 agent/gateway 子服务获桥接连接配置；SSO 原始凭据不作为环境变量传入。

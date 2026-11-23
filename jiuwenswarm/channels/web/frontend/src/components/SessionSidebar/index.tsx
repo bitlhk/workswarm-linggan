@@ -21,6 +21,7 @@ import type {
   ApplicationPluginNavKey,
 } from '../../applicationPlugins/types';
 import { EnterpriseContextSwitcher } from './EnterpriseContextSwitcher';
+import { LingganAccount } from './LingganAccount';
 import { JiuwenMateModeSwitch } from '../../features/jiuwenmate/components/JiuwenMateModeSwitch';
 
 type MainNavKey = SidebarNavKey | 'connectorMarket' | ApplicationPluginNavKey;
@@ -189,6 +190,7 @@ export function SessionSidebar({
         />
       ) : null}
       <EnterpriseContextSwitcher />
+      <LingganAccount />
     </aside>
   );
 }
