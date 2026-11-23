@@ -1,0 +1,112 @@
+"""Destination and credential boundaries for desktop UAG identity."""
+
+from contextlib import asynccontextmanager
+
+import httpx
+import pytest
+
+from jiuwenswarm.common import uag_identity as uag
+
+
+@pytest.mark.parametrize("url,expected", [
+    ("https://uag.example/mcp", True),
+    ("https://UAG.EXAMPLE:443/mcp?x=1", True),
+    ("https://uag.example:8443/mcp", False),
+    ("http://uag.example/mcp", False),
+    ("https://uag.example.evil.test/mcp", False),
+    ("https://evil-uag.example/mcp", False),
+    ("https://sub.uag.example/mcp", False),
+    ("https://uag.example@evil.test/mcp", False),
+    ("https://user@uag.example/mcp", False),
+    ("https://uag.example./mcp", False),
+    ("https://evil.test/mcp?next=https://uag.example", False),
+])
+def test_exact_origin(monkeypatch, url, expected):
+    monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://uag.example")
+    assert uag.is_uag_url(httpx.URL(url)) is expected
+
+
+@pytest.mark.parametrize("value", ["http://uag.example", "https://*.example", "https://uag.example/path", "https://uag.example?q=1", "https://user@uag.example"])
+def test_invalid_allowlist_fails_closed(monkeypatch, value):
+    monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", value)
+    with pytest.raises(ValueError):
+        uag.trusted_origins()
+
+
+@pytest.mark.asyncio
+async def test_redirect_refresh_and_existing_auth(monkeypatch):
+    monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://uag.example")
+    credentials = iter(["session-one", "session-two"])
+    async def credential():
+        return next(credentials)
+    monkeypatch.setattr(uag, "_credential", credential)
+    received = []
+    def handler(request):
+        received.append((str(request.url), dict(request.headers)))
+        if request.url.path == "/start":
+            return httpx.Response(307, headers={"location": "/next"})
+        if request.url.path == "/next":
+            return httpx.Response(307, headers={"location": "https://other.example/end"})
+        return httpx.Response(200)
+    async with uag.protect_client(httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), follow_redirects=True,
+        headers={"Authorization": "Bearer existing", uag.IDENTITY_HEADER: "stale"},
+    )) as client:
+        await client.post("https://uag.example/start", json={"method": "tools/call"})
+    assert received[0][1]["x-uag-user-identity"] == "session-one"
+    assert received[1][1]["x-uag-user-identity"] == "session-two"
+    assert received[0][1]["authorization"] == "Bearer existing"
+    assert "x-uag-user-identity" not in received[2][1]
+
+
+@pytest.mark.asyncio
+async def test_non_uag_never_reads_credential_and_logout_blocks_send(monkeypatch):
+    monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://uag.example")
+    async def unavailable():
+        raise RuntimeError("Sign in required")
+    monkeypatch.setattr(uag, "_credential", unavailable)
+    sent = []
+    def handler(request):
+        sent.append(request)
+        return httpx.Response(200)
+    async with uag.protect_client(httpx.AsyncClient(transport=httpx.MockTransport(handler))) as client:
+        await client.get("https://other.example", headers={uag.IDENTITY_HEADER: "stale"})
+        with pytest.raises(RuntimeError, match="Sign in required"):
+            await client.get("https://uag.example")
+    assert len(sent) == 1
+    assert uag.IDENTITY_HEADER not in sent[0].headers
+
+
+@pytest.mark.asyncio
+async def test_actual_mcp_entrypoints_install_hooks(monkeypatch):
+    from mcp.client import sse, streamable_http
+    monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://uag.example")
+    monkeypatch.setattr(uag, "_PATCHED", False)
+    seen = []
+    @asynccontextmanager
+    async def fake_sse(url, headers, timeout, sse_read_timeout, httpx_client_factory, auth):
+        async with httpx_client_factory(headers=headers, timeout=httpx.Timeout(1), auth=auth) as client:
+            seen.append(client.event_hooks["request"])
+            yield ("reader", "writer")
+    @asynccontextmanager
+    async def fake_http(url, *, http_client, terminate_on_close):
+        seen.append(http_client.event_hooks["request"])
+        yield ("reader", "writer", "session")
+    monkeypatch.setattr(sse, "sse_client", fake_sse)
+    monkeypatch.setattr(streamable_http, "streamable_http_client", fake_http)
+    uag.apply_uag_mcp_patch()
+    async with sse.sse_client("https://uag.example/sse"):
+        pass
+    async with streamable_http.streamable_http_client("https://uag.example/mcp"):
+        pass
+    with pytest.warns(DeprecationWarning):
+        async with streamable_http.streamablehttp_client("https://uag.example/mcp"):
+            pass
+    assert len(seen) == 3
+    assert all(hooks.count(uag.inject_uag_identity) == 1 for hooks in seen)
+
+
+def test_reserved_identity_redaction():
+    from jiuwenswarm.common.utils import mask_sensitive
+    for text in ['X-UAG-USER-IDENTITY: super-sensitive-value', '{"X-UAG-USER-IDENTITY": "super-sensitive-value"}', 'app_session_id=super-sensitive-value']:
+        assert "super-sensitive-value" not in mask_sensitive(text)

@@ -17,6 +17,8 @@ const { SHARED_BROWSER_PARTITION, panelIdentity, hasLiveLease, evictionCandidate
 const { createBrowserDownloadService } = require('./browser_downloads.cjs');
 const { createDownloadBubbleController } = require('./browser_download_bubble.cjs');
 const { createShutdownReceipt, completeShutdownReceipt, recordShutdownOutcome } = require('./update_shutdown.cjs');
+const { readConfig: readSsoConfig, createLingganSso } = require('./linggan_sso.cjs');
+let desktopSso = null;
 let macUpdateInProgress = false;
 let updateShutdownReceipt = null;
 
@@ -265,6 +267,7 @@ function spawnService(name, ports, extraArgs = []) {
     ...process.env,
     JIUWENSWARM_DESKTOP: '1',
     JIUWENSWARM_ELECTRON: '1',
+    ...((name === 'agent' || name === 'gateway') ? desktopSso?.environment : {}),
   };
   if (hasCdp && browserTargetResolver && !forceManagedBrowser) {
     const targetMcpDiagnosticLog = path.join(
@@ -3085,6 +3088,23 @@ async function createMainWindow() {
       sandbox: true,
     },
   });
+  const ssoConfig = readSsoConfig(process.env);
+  if (ssoConfig) {
+    if (isFrontendOnly) throw new Error('Desktop SSO requires the desktop-managed backend');
+    desktopSso = await createLingganSso({ BrowserWindow, session, config: ssoConfig });
+    await desktopSso.login();
+    const signIn = () => desktopSso.login().catch(() => {
+      dialog.showMessageBox(mainWindow, { type: 'info', message: '登录未完成，请重试 / Sign in was not completed' });
+    });
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+      { label: '灵感账号 / Linggan account', submenu: [
+        { label: '重新登录 / Sign in', click: signIn },
+        { label: '退出登录 / Sign out', click: () => desktopSso.logout().catch(() => {}) },
+      ] },
+    ]));
+    mainWindow.setMenuBarVisibility(true);
+  }
   mainWindow.once('ready-to-show', () => {
     if (!quitRequested) mainWindow.show();
   });
@@ -3282,7 +3302,7 @@ app.on('before-quit', event => {
   saveSessionLastUrls();
   // 冲刷下载历史，保证重启后下载记录完整。
   saveStoredDownloads();
-  finalShutdownPromise = recordShutdownOutcome(updateShutdownReceipt, () => Promise.all([abortAllBlobSaves(), stopServices()]))
+  finalShutdownPromise = recordShutdownOutcome(updateShutdownReceipt, () => Promise.all([abortAllBlobSaves(), stopServices(), desktopSso?.close()]))
     .catch(error => {
       requestedExitCode = Math.max(1, requestedExitCode);
       console.error('[electron] final shutdown incomplete; update is blocked', error);

@@ -1,0 +1,29 @@
+---
+id: S_01_linggan-sso
+title: 桌面灵感 SSO 与 UAG 身份透传
+type: S
+author: EagleZhou
+author_email: zhousai5@huawei.com
+modules:
+  - jiuwenswarm/channels/desktop
+  - jiuwenswarm/common
+files:
+  - jiuwenswarm/channels/desktop/electron/linggan_sso.cjs
+  - jiuwenswarm/channels/desktop/electron/main.cjs
+  - jiuwenswarm/common/uag_identity.py
+  - jiuwenswarm/common/mcp_config.py
+---
+
+# 当前契约
+
+- 显式启用时桌面启动先登录；默认禁用。仅支持 Electron 管理的后端。
+- 独立内存 partition 保存安全、HttpOnly 的 app_session_id，不写入前端存储。
+- 主进程提供随机认证密钥保护的 IPv4 loopback GET /credential；拒绝带 Origin
+  的请求。每次取凭据向固定 HTTPS 校验端点发送 Cookie，要求 204，拒绝跳转。
+- 仅 agent/gateway 子服务获桥接连接配置；SSO 原始凭据不作为环境变量传入。
+- MCP SSE、Streamable HTTP、预检与显式使用 create_uag_http_client 的自定义
+  Python 工具在实际发送前精确匹配 HTTPS 域名及端口。非目标移除保留身份头。
+- X-UAG-USER-IDENTITY 使用原始 Cookie 值，无 Bearer 前缀；其他认证不变。
+- 凭据不可取时目标请求失败；登出清理内存会话；重启要求重新登录。
+- 配置与操作方式见 docs/zh/desktop-sso.md。UAG 验证、长连接撤销属于接收端契约，
+  本实现不将未验证身份当作授权；纯 WebUI 与任意外部工具自动注入不在支持范围内。

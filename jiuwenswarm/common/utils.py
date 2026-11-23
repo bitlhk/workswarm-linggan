@@ -2845,7 +2845,7 @@ _KV_SENSITIVE_PATTERN = re.compile(
     r"(?i)(?<![A-Za-z0-9])"
     r"(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|"
     r"secret[_-]?key|access[_-]?token|refresh[_-]?token|authorization|"
-    r"auth[_-]?code|auth[_-]?token|"
+    r"auth[_-]?code|auth[_-]?token|x-uag-user-identity|app_session_id|"
     r"user[_-]?id|userid|project[_-]?id|"
     r"amap[_-]?key|map[_-]?ak)"
     r"(?![A-Za-z0-9])(\s*[:=]\s*)([\"']?)([^,\s\"'\]\}]+)([\"']?)"
@@ -2866,7 +2866,7 @@ _NAMED_QUOTED_KV_START_PATTERN = re.compile(
 _NAMED_SENSITIVE_KEY_PATTERN = re.compile(
     r"(?i)(?:token|secret|password|passwd|pwd|api[_-]?key|access[_-]?key|"
     r"secret[_-]?key|authorization|auth[_-]?code|auth[_-]?token|"
-    r"credential|private[_-]?key|user[_-]?id|userid|project[_-]?id|"
+    r"credential|x-uag-user-identity|app_session_id|private[_-]?key|user[_-]?id|userid|project[_-]?id|"
     r"amap[_-]?key|map[_-]?ak)"
 )
 # 匹配 Authorization Bearer 令牌，保留 "Bearer " 前缀，仅掩码后面的令牌值。
