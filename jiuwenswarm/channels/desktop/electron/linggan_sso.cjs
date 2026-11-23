@@ -28,7 +28,7 @@ function validCookie(cookie) {
     && (!cookie.expirationDate || cookie.expirationDate > Date.now() / 1000);
 }
 
-async function createLingganSso({ BrowserWindow, session, config, fetchImpl = fetch }) {
+async function createLingganSso({ BrowserWindow, session, config, icon, fetchImpl = fetch, onAccountChange = () => {} }) {
   // Memory-only partition: no raw credential is persisted to disk.
   const loginSession = session.fromPartition(`linggan-sso-${randomBytes(16).toString('hex')}`);
   loginSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
@@ -37,6 +37,33 @@ async function createLingganSso({ BrowserWindow, session, config, fetchImpl = fe
   let pendingLogin = null;
   let enabled = false;
   let closed = false;
+  let account = { signedIn: false, displayName: null };
+  let accountRevision = 0;
+  let pendingRelogin = null;
+
+  function updateAccount(signedIn, displayName = null) {
+    account = { signedIn, displayName };
+    onAccountChange(account);
+  }
+
+  async function loadAccountName(cookie, revision) {
+    const origin = 'https://www.linggan.top';
+    if (new URL(config.login).origin !== origin || new URL(config.check).origin !== origin) return;
+    try {
+      const response = await fetchImpl(`${origin}/api/trpc/auth.me`, {
+        headers: { Cookie: `app_session_id=${cookie}` },
+        redirect: 'error', signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) return;
+      const payload = await response.json();
+      const name = payload?.result?.data?.json?.name;
+      if (revision === accountRevision && typeof name === 'string' && name.trim()) {
+        updateAccount(true, name.trim().slice(0, 120));
+      }
+    } catch {
+      // Profile lookup is optional and does not gate a validated login.
+    }
+  }
 
   async function credential() {
     if (!enabled || closed) throw new Error('Sign in required');
@@ -64,9 +91,10 @@ async function createLingganSso({ BrowserWindow, session, config, fetchImpl = fe
     }
     pendingLogin = new Promise((resolve, reject) => {
       loginWindow = new BrowserWindow({
-        width: 520, height: 720, title: '灵感登录 / Linggan sign in',
+        width: 520, height: 720, title: '登录灵感 · WorkSwarm', icon,
         webPreferences: { session: loginSession, nodeIntegration: false, contextIsolation: true, sandbox: true, devTools: false },
       });
+      loginWindow.on('page-title-updated', event => event.preventDefault());
       loginWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       loginWindow.webContents.on('will-navigate', (event, value) => {
         try { if (new URL(value).protocol !== 'https:') event.preventDefault(); }
@@ -79,10 +107,13 @@ async function createLingganSso({ BrowserWindow, session, config, fetchImpl = fe
         checking = true;
         enabled = true;
         try {
-          await credential();
+          const cookie = await credential();
           finished = true;
           cleanup();
           loginWindow.close();
+          const revision = ++accountRevision;
+          updateAccount(true);
+          void loadAccountName(cookie, revision);
           resolve();
         } catch {
           enabled = false;
@@ -109,8 +140,18 @@ async function createLingganSso({ BrowserWindow, session, config, fetchImpl = fe
 
   async function logout() {
     enabled = false;
+    accountRevision += 1;
+    updateAccount(false);
     loginWindow?.close();
     await loginSession.clearStorageData();
+  }
+
+  function relogin() {
+    if (pendingLogin) return login();
+    if (!pendingRelogin) {
+      pendingRelogin = logout().then(login).finally(() => { pendingRelogin = null; });
+    }
+    return pendingRelogin;
   }
 
   const secret = randomBytes(32).toString('hex');
@@ -136,7 +177,8 @@ async function createLingganSso({ BrowserWindow, session, config, fetchImpl = fe
     server.listen(0, '127.0.0.1', resolve);
   });
   return {
-    login, logout,
+    login, logout, relogin,
+    getAccount: () => account,
     environment: {
       JIUWENSWARM_SSO_BRIDGE_URL: `http://127.0.0.1:${server.address().port}/credential`,
       JIUWENSWARM_SSO_BRIDGE_TOKEN: secret,

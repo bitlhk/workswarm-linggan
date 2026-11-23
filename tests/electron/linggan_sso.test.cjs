@@ -29,7 +29,7 @@ test('accept only live secure HttpOnly cookie values', () => {
   ]) assert.ok(!validCookie(cookie));
 });
 
-async function fixture() {
+async function fixture({ config: activeConfig = config, profile } = {}) {
   let cookies = [];
   let issuerStatus = 204;
   let latestWindow;
@@ -37,7 +37,7 @@ async function fixture() {
   const issuerCalls = [];
   const loginSession = new EventEmitter();
   loginSession.cookies = { get: async options => {
-    assert.deepEqual(options, { url: config.check, name: 'app_session_id' });
+    assert.deepEqual(options, { url: activeConfig.check, name: 'app_session_id' });
     cookieReads += 1;
     return cookies;
   } };
@@ -53,17 +53,21 @@ async function fixture() {
       this.webContents = new EventEmitter();
       this.webContents.setWindowOpenHandler = handler => assert.deepEqual(handler(), { action: 'deny' });
     }
-    async loadURL(url) { assert.equal(url, config.login); }
+    async loadURL(url) { assert.equal(url, activeConfig.login); }
     close() { this.emit('closed'); }
     focus() {}
   }
   const controller = await createLingganSso({
     BrowserWindow: FakeWindow,
     session: { fromPartition: name => { assert.ok(!name.startsWith('persist:')); return loginSession; } },
-    config,
+    config: activeConfig,
     fetchImpl: async (url, options) => {
-      assert.equal(url, config.check);
       assert.equal(options.redirect, 'error');
+      if (url === 'https://www.linggan.top/api/trpc/auth.me' && profile) {
+        assert.equal(options.headers.Cookie, 'app_session_id=synthetic-session');
+        return profile;
+      }
+      assert.equal(url, activeConfig.check);
       issuerCalls.push(options.headers.Cookie);
       return { status: issuerStatus };
     },
@@ -90,6 +94,7 @@ test('real loopback bridge authenticates callers, validates issuer every time, a
     assert.equal((await f.get()).status, 401);
     f.setCookies([goodCookie]);
     await f.controller.login();
+    assert.deepEqual(f.controller.getAccount(), { signedIn: true, displayName: null });
     const response = await f.get();
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await response.json(), { credential: goodCookie.value });
@@ -99,6 +104,23 @@ test('real loopback bridge authenticates callers, validates issuer every time, a
     assert.equal((await f.get()).status, 401);
     await f.controller.logout();
     assert.equal((await f.get()).status, 401);
+  } finally {
+    await f.controller.close();
+  }
+});
+
+test('official issuer exposes only the display name and clears it on sign out', async () => {
+  const f = await fixture({
+    config: readConfig({ JIUWENSWARM_SSO_ENABLED: '1' }),
+    profile: { ok: true, json: async () => ({ result: { data: { json: { name: ' 张三 ', email: 'private@example.test' } } } }) },
+  });
+  try {
+    f.setCookies([goodCookie]);
+    await f.controller.login();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(f.controller.getAccount(), { signedIn: true, displayName: '张三' });
+    await f.controller.logout();
+    assert.deepEqual(f.controller.getAccount(), { signedIn: false, displayName: null });
   } finally {
     await f.controller.close();
   }

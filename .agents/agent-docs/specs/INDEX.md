@@ -47,7 +47,7 @@ generated: true
 
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
 |---|---|---|---|---|---|---|
-| [S_01_linggan-sso](jiuwenswarm/channels/desktop/S_01_linggan-sso.md) | S | 桌面灵感 SSO 与 UAG 身份透传 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/common | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py | — |
+| [S_01_linggan-sso](jiuwenswarm/channels/desktop/S_01_linggan-sso.md) | S | 桌面灵感 SSO 与 UAG 身份透传 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/common | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/channels/desktop/electron/preload.cjs, jiuwenswarm/channels/web/frontend/src/components/SessionSidebar/LingganAccount.tsx, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py | — |
 
 <a id="module-4"></a>
 
@@ -63,7 +63,7 @@ generated: true
 
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
 |---|---|---|---|---|---|---|
-| [S_01_linggan-sso](jiuwenswarm/channels/desktop/S_01_linggan-sso.md) | S | 桌面灵感 SSO 与 UAG 身份透传 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/common | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py | — |
+| [S_01_linggan-sso](jiuwenswarm/channels/desktop/S_01_linggan-sso.md) | S | 桌面灵感 SSO 与 UAG 身份透传 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/common | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/channels/desktop/electron/preload.cjs, jiuwenswarm/channels/web/frontend/src/components/SessionSidebar/LingganAccount.tsx, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py | — |
 
 <a id="module-6"></a>
 

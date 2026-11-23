@@ -17,6 +17,11 @@ wildcards and implicit subdomains are not allowed. An explicitly empty UAG
 allowlist disables injection.
 
 An isolated, memory-only Electron session holds the `app_session_id` cookie.
+The sign-in window uses the WorkSwarm icon and the title “登录灵感 · WorkSwarm”.
+With desktop SSO enabled, the Linggan account control at the bottom of the left
+navigation provides sign-in and sign-out actions. With the official Linggan
+login and validation origins, Electron tries to load the display name after
+sign-in. The control falls back to “Linggan account” and clears the name on sign-out.
 Every credential retrieval requires a 204 response from the fixed issuer
 validation URL; validation redirects are rejected. Restarting requires a new
 login. The account menu supports sign-in and sign-out. Invalid credentials

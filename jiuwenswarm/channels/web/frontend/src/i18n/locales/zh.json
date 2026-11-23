@@ -93,6 +93,11 @@
     "unsupportedProtocol": "不支持的 A2UI 协议版本：{{version}}"
   },
   "nav": {
+    "lingganAccount": "灵感账号",
+    "lingganSignIn": "登录灵感",
+    "lingganRelogin": "重新登录",
+    "lingganSignOut": "退出登录",
+    "lingganAccountActionFailed": "操作未完成，请重试",
     "chat": "对话",
     "work": "任务",
     "agent": "专家",
