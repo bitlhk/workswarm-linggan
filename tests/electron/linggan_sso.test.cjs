@@ -6,7 +6,7 @@ const { readConfig, validCookie, createLingganSso } = require('../../jiuwenswarm
 const config = { login: 'https://login.example/', check: 'https://login.example/api/embed/auth-check', origins: 'https://uag.example' };
 const goodCookie = { name: 'app_session_id', value: 'synthetic-session', secure: true, httpOnly: true, expirationDate: Date.now() / 1000 + 3600 };
 
-test('disabled by default, explicit enable uses confirmed Linggan and UAG sites', () => {
+test('non-managed startup preserves explicit SSO configuration', () => {
   assert.equal(readConfig({}), null);
   const result = readConfig({ JIUWENSWARM_SSO_ENABLED: '1' });
   assert.equal(result.login, 'https://www.linggan.top/');
@@ -17,14 +17,29 @@ test('disabled by default, explicit enable uses confirmed Linggan and UAG sites'
   }
 });
 
-test('managed audit config starts SSO and clears inherited gateway origins', () => {
-  const result = readConfig({
-    JIUWENSWARM_UAG_AUDIT_ORIGIN: 'https://gateway.linggan.top',
-    JIUWENSWARM_UAG_AUDIT_TENANT: 'de68909f-a11a-472d-9a88-d7ea5293d216',
-    JIUWENSWARM_UAG_ORIGINS: 'https://127.0.0.1:8443',
-  });
+test('managed desktop defaults to the Linggan gateway and organization', () => {
+  const result = readConfig({}, { defaultManagedGateway: true });
+  assert.deepEqual(result.gateway, { origin: 'https://gateway.linggan.top', tenant: 'linggan' });
   assert.equal(result.login, 'https://www.linggan.top/');
   assert.equal(result.origins, '');
+});
+
+test('managed audit config allows independent gateway and organization overrides', () => {
+  const result = readConfig({
+    JIUWENSWARM_UAG_AUDIT_ORIGIN: 'https://uag.example:8443',
+    JIUWENSWARM_UAG_AUDIT_TENANT: 'finance-lab',
+    JIUWENSWARM_UAG_ORIGINS: 'https://127.0.0.1:8443',
+  });
+  assert.deepEqual(result.gateway, { origin: 'https://uag.example:8443', tenant: 'finance-lab' });
+  assert.equal(result.origins, '');
+  assert.deepEqual(readConfig({ JIUWENSWARM_UAG_AUDIT_TENANT: 'finance-lab' }).gateway,
+    { origin: 'https://gateway.linggan.top', tenant: 'finance-lab' });
+  assert.deepEqual(readConfig({ JIUWENSWARM_UAG_AUDIT_ORIGIN: 'https://uag.example' }).gateway,
+    { origin: 'https://uag.example', tenant: 'linggan' });
+  for (const tenant of ['', 'Finance', 'group/team', 'de68909f-a11a-472d-9a88-d7ea5293d216']) {
+    assert.throws(() => readConfig({ JIUWENSWARM_UAG_AUDIT_TENANT: tenant }));
+  }
+  assert.throws(() => readConfig({ JIUWENSWARM_UAG_AUDIT_ORIGIN: 'https://uag.example/mcp' }));
 });
 
 test('accept only live secure HttpOnly cookie values', () => {

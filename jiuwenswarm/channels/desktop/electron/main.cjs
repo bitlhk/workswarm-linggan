@@ -268,8 +268,8 @@ function spawnService(name, ports, extraArgs = []) {
     JIUWENSWARM_DESKTOP: '1',
     JIUWENSWARM_ELECTRON: '1',
     ...((name === 'agent' || name === 'gateway'
-      || (name === 'web' && process.env.JIUWENSWARM_UAG_AUDIT_ORIGIN?.trim()
-        && process.env.JIUWENSWARM_UAG_AUDIT_TENANT?.trim())) ? desktopSso?.environment : {}),
+      || (name === 'web' && !VITE_DEV_MODE && desktopSso?.environment.JIUWENSWARM_UAG_AUDIT_ORIGIN))
+      ? desktopSso?.environment : {}),
   };
   if (hasCdp && browserTargetResolver && !forceManagedBrowser) {
     const targetMcpDiagnosticLog = path.join(
@@ -3094,7 +3094,7 @@ async function createMainWindow() {
       sandbox: true,
     },
   });
-  const ssoConfig = readSsoConfig(process.env);
+  const ssoConfig = readSsoConfig(process.env, { defaultManagedGateway: !isFrontendOnly && !VITE_DEV_MODE });
   if (ssoConfig) {
     if (isFrontendOnly) throw new Error('Desktop SSO requires the desktop-managed backend');
     desktopSso = await createLingganSso({

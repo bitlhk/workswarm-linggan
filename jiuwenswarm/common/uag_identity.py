@@ -95,6 +95,15 @@ async def _credential() -> str:
 async def inject_uag_identity(request: httpx.Request) -> None:
     """Run after auth and on every redirect, stripping stale reserved headers."""
     request.headers.pop(IDENTITY_HEADER, None)
+    if "X-UAG-APP-ID" in request.headers:
+        from jiuwenswarm.common.uag_audit import audit_binding
+
+        binding = audit_binding()
+        if binding is not None and not binding.owns(request.url):
+            raise httpx.RequestError(
+                "UAG application request must use the configured gateway and organization",
+                request=request,
+            )
     if is_uag_url(request.url):
         request.headers[IDENTITY_HEADER] = await _credential()
         if _offers_uat_mcp_version(request.url) and request.method == "POST":
@@ -109,11 +118,6 @@ async def inject_uag_identity(request: httpx.Request) -> None:
                     params.get("protocolVersion"), sorted(params),
                     sorted(params.get("capabilities") or {}), sorted(params.get("clientInfo") or {}),
                 )
-    elif "X-UAG-APP-ID" in request.headers:
-        from jiuwenswarm.common.uag_audit import audit_binding
-
-        if audit_binding() is not None:
-            raise httpx.RequestError("UAG application request must use the configured gateway", request=request)
 
 
 def protect_client(client: httpx.AsyncClient) -> httpx.AsyncClient:

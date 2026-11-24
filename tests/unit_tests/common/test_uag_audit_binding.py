@@ -10,7 +10,7 @@ from jiuwenswarm.common.uag_audit import audit_binding
 from jiuwenswarm.common.uag_identity import _offers_uat_mcp_version
 
 
-TENANT = "de68909f-a11a-472d-9a88-d7ea5293d216"
+TENANT = "finance-lab"
 
 
 @pytest.fixture
@@ -18,7 +18,7 @@ def configured(monkeypatch):
     monkeypatch.delenv("JIUWENSWARM_WORKSWARM_UAT_AUDIT", raising=False)
     monkeypatch.delenv("JIUWENSWARM_UAG_ORIGINS", raising=False)
     monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_ORIGIN", "https://gateway.example.test")
-    monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_TENANT", TENANT.upper())
+    monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_TENANT", TENANT)
 
 
 def test_receipts_use_the_configured_origin_and_tenant(configured):
@@ -29,6 +29,7 @@ def test_receipts_use_the_configured_origin_and_tenant(configured):
     assert binding.owns(httpx.URL(f"https://gateway.example.test/gateway/{TENANT}/customers/mcp"))
     assert not binding.owns(httpx.URL(f"https://other.example.test/gateway/{TENANT}/customers/mcp"))
     assert not binding.owns(httpx.URL(f"https://gateway.example.test/gateway/{TENANT}0/customers/mcp"))
+    assert not binding.owns(httpx.URL("https://gateway.example.test/gateway/linggan/customers/mcp"))
     assert not binding.owns(httpx.URL(f"https://gateway.example.test:8443/gateway/{TENANT}/customers/mcp"))
 
 
@@ -43,7 +44,7 @@ def test_bad_reader_origin_does_not_enable_audit(configured, monkeypatch, origin
     assert not uag_identity.trusted_origins()
 
 
-@pytest.mark.parametrize("tenant", ["", "bad-uuid", "00000000-0000-0000-0000-000000000000"])
+@pytest.mark.parametrize("tenant", ["", "bad/code", "Finance", "de68909f-a11a-472d-9a88-d7ea5293d216"])
 def test_missing_or_invalid_tenant_does_not_trust_audit_origin(configured, monkeypatch, tenant):
     monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_TENANT", tenant)
     monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://another.example.test")
@@ -81,7 +82,9 @@ def test_managed_gateway_ignores_old_origins_and_blocks_misconfigured_app_calls(
             headers = {"X-UAG-APP-ID": "test-app"}
             with pytest.raises(httpx.RequestError, match="must use the configured gateway"):
                 await client.post("https://127.0.0.1:8443/mcp", headers=headers, json={})
-            await client.post("https://gateway.linggan.top/gateway/lookup", headers=headers, json={})
+            with pytest.raises(httpx.RequestError, match="must use the configured gateway and organization"):
+                await client.post("https://gateway.linggan.top/gateway/another-team/lookup", headers=headers, json={})
+            await client.post(f"https://gateway.linggan.top/gateway/{TENANT}/lookup", headers=headers, json={})
             await client.get("https://127.0.0.1:8443/independent-tool")
 
     asyncio.run(exercise())
