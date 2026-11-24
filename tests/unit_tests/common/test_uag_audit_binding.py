@@ -29,7 +29,7 @@ def test_receipts_use_the_configured_origin_and_tenant(configured):
     assert binding.owns(httpx.URL(f"https://gateway.example.test/gateway/{TENANT}/customers/mcp"))
     assert not binding.owns(httpx.URL(f"https://other.example.test/gateway/{TENANT}/customers/mcp"))
     assert not binding.owns(httpx.URL(f"https://gateway.example.test/gateway/{TENANT}0/customers/mcp"))
-    assert not binding.owns(httpx.URL(f"https://gateway.example.test:24443/gateway/{TENANT}/customers/mcp"))
+    assert not binding.owns(httpx.URL(f"https://gateway.example.test:8443/gateway/{TENANT}/customers/mcp"))
 
 
 @pytest.mark.parametrize("origin", [
@@ -74,7 +74,8 @@ async def check_conversation_receipts(monkeypatch, tmp_path):
     url = f"https://gateway.example.test/gateway/{TENANT}/same-package/mcp"
     for session, call in ((session_a, call_a), (session_b, call_b)):
         request = httpx.Request("POST", url, json={"method": "tools/call"}, extensions={
-            "workswarm_audit_session": session,
+            uag_audit.MCP_REQUEST_EXTENSION: True,
+            uag_audit.MCP_SESSION_EXTENSION: session,
         })
         await uag_audit.observe(httpx.Response(200, request=request, headers={"x-uag-call-id": call}))
 
@@ -96,3 +97,31 @@ async def check_conversation_receipts(monkeypatch, tmp_path):
     assert await uag_audit.read_conversation(session_a) == [{"callId": call_a, "appId": "same-package"}]
     assert await uag_audit.read_conversation(session_b) == [{"callId": call_b, "appId": "same-package"}]
     assert await uag_audit.read_conversation("web_session_c") == []
+
+
+def test_custom_http_get_and_post_capture_receipts_without_mcp_lifecycle(configured, monkeypatch, tmp_path):
+    database = tmp_path / "custom-http.sqlite3"
+    monkeypatch.setattr(uag_audit, "_database", lambda binding: sqlite3.connect(database))
+    session = "web_custom_api"
+    url = f"https://gateway.example.test/gateway/{TENANT}/same-package/lookup"
+
+    async def exercise():
+        with uag_audit.bind_conversation(session):
+            for sequence, method in enumerate(("GET", "POST", "POST", "GET"), 1):
+                call = f"037ac42e-0ac1-4048-9a81-{sequence:012}"
+                if sequence in (3, 4):
+                    # Neither tools/list nor Streamable HTTP event streams belong in the sidebar.
+                    request = httpx.Request(method, url, json={"method": "tools/list"},
+                        extensions={uag_audit.MCP_REQUEST_EXTENSION: True})
+                elif method == "POST":
+                    request = httpx.Request(method, url, json={"method": "lookup", "params": {"code": "sample"}})
+                else:
+                    request = httpx.Request(method, url)
+                await uag_audit.observe(httpx.Response(200, request=request, headers={"x-uag-call-id": call}))
+
+    asyncio.run(exercise())
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT session, call FROM receipts ORDER BY call").fetchall() == [
+            (session, "037ac42e-0ac1-4048-9a81-000000000001"),
+            (session, "037ac42e-0ac1-4048-9a81-000000000002"),
+        ]

@@ -26,8 +26,6 @@ def _offers_uat_mcp_version(url: httpx.URL) -> bool:
         return False
     if not is_uag_url(url):
         return False
-    if url.host == "localhost" and url.port == 24443:
-        return True
     from jiuwenswarm.common.uag_audit import audit_binding
 
     binding = audit_binding()
@@ -152,7 +150,10 @@ def apply_uag_mcp_patch() -> None:
     from mcp.client import sse, streamable_http
     from mcp.shared._httpx_utils import create_mcp_http_client
     from mcp.shared.message import SessionMessage
-    from jiuwenswarm.common.uag_audit import audit_binding, bind_sdk_tool_execution, current_conversation
+    from jiuwenswarm.common.uag_audit import (
+        MCP_REQUEST_EXTENSION, MCP_SESSION_EXTENSION, audit_binding,
+        bind_sdk_tool_execution, current_conversation,
+    )
 
     if audit_binding() is not None:
         bind_sdk_tool_execution()
@@ -260,7 +261,10 @@ def apply_uag_mcp_patch() -> None:
             sessions = {}
 
             async def bind_call(request):
-                if request.method != "POST" or request.url != exact_url:
+                if request.url != exact_url:
+                    return
+                request.extensions[MCP_REQUEST_EXTENSION] = True
+                if request.method != "POST":
                     return
                 try:
                     payload = json.loads(request.content)
@@ -273,7 +277,7 @@ def apply_uag_mcp_patch() -> None:
                     return
                 session = sessions.pop(message_id, "")
                 if session:
-                    request.extensions["workswarm_audit_session"] = session
+                    request.extensions[MCP_SESSION_EXTENSION] = session
 
             hooks = client.event_hooks["request"]
             if capture:

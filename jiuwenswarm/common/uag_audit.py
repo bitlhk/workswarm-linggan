@@ -4,7 +4,6 @@ from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from hashlib import sha256
-import json
 import logging
 import os
 from pathlib import Path
@@ -19,6 +18,8 @@ _SESSION = ContextVar("uag_audit_session", default="")
 _SESSION_ID = re.compile(r"web_[a-zA-Z0-9_]{8,96}")
 _CALL_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _AUDIT_PATH = "/workswarm/audit/receipts"
+MCP_REQUEST_EXTENSION = "workswarm_audit_mcp"
+MCP_SESSION_EXTENSION = "workswarm_audit_session"
 _TTL_SECONDS = 1800
 _LOGGER = logging.getLogger(__name__)
 
@@ -91,19 +92,18 @@ def _database(binding: AuditBinding):
 
 async def observe(response: httpx.Response) -> None:
     request = response.request
-    session = request.extensions.get("workswarm_audit_session", "") if request.method == "POST" else _SESSION.get()
     call_id = response.headers.get("x-uag-call-id", "")
     binding = audit_binding()
     if binding is None or not _CALL_ID.fullmatch(call_id) or not binding.owns(request.url):
         return
-    if request.method == "POST":
-        try:
-            payload = json.loads(request.content)
-        except (ValueError, httpx.RequestNotRead):
+    if request.extensions.get(MCP_REQUEST_EXTENSION) or request.url.path.endswith("/mcp"):
+        # Only the Streamable HTTP tools/call hook provides a conversation.
+        session = request.extensions.get(MCP_SESSION_EXTENSION, "")
+        if request.method != "POST" or not session:
             return
-        if not isinstance(payload, dict) or payload.get("method") != "tools/call":
-            return
-    elif request.method != "GET" or request.url.path.endswith("/mcp"):
+    elif request.method in {"GET", "POST"}:
+        session = current_conversation()
+    else:
         return
     if not session:
         _LOGGER.warning("Gateway tool receipt could not be associated with the active WorkSwarm conversation")
