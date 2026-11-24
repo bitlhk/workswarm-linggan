@@ -8,6 +8,6 @@ Zip this directory and install it through WorkSwarm’s Extensions import flow. 
 
 The package declares the host-provided audit panel. Receipt retrieval requires a WorkSwarm host and a UAG deployment configured for authorized audit reads.
 
-当前仅在隔离联验中启用。宿主需要设置 `JIUWENSWARM_WORKSWARM_UAT_AUDIT=1`，将 `https://localhost:24443` 加入 `JIUWENSWARM_UAG_ORIGINS`，并在独立配置目录提供隔离网关的公开证书 `workswarm-uat-ca.pem`。网关须启用审计读取接口。查看器包无需保存凭据。
+在 WorkSwarm 宿主配置中启用 `JIUWENSWARM_WORKSWARM_UAT_AUDIT=1`。将网关的 HTTPS origin 加入 `JIUWENSWARM_UAG_ORIGINS`，设置 `JIUWENSWARM_UAG_AUDIT_ORIGIN` 为同一个 origin，并将 `JIUWENSWARM_UAG_AUDIT_TENANT` 设置为网关租户 UUID。审计读取接口和被观察的 Streamable HTTP MCP 调用使用同一个网关。使用私有 CA 的联验环境可设置 `JIUWENSWARM_UAG_AUDIT_CA_FILE`，证书文件须放在 WorkSwarm 数据目录内。查看器包无需保存凭据。
 
-The initial adapter is opt-in for isolated testing. Set `JIUWENSWARM_WORKSWARM_UAT_AUDIT=1`, allow `https://localhost:24443` in `JIUWENSWARM_UAG_ORIGINS`, and provide the isolated gateway’s public certificate as `workswarm-uat-ca.pem` in the separate WorkSwarm profile. The gateway must expose its authorized receipt reader. The viewer package stores no credentials.
+Set `JIUWENSWARM_WORKSWARM_UAT_AUDIT=1`, add the gateway HTTPS origin to `JIUWENSWARM_UAG_ORIGINS`, and set `JIUWENSWARM_UAG_AUDIT_ORIGIN` and `JIUWENSWARM_UAG_AUDIT_TENANT` to that origin and the gateway tenant UUID. The receipt reader and observed Streamable HTTP MCP calls use the same gateway. A private CA can be supplied with `JIUWENSWARM_UAG_AUDIT_CA_FILE` under the WorkSwarm data directory. The viewer package stores no credentials.

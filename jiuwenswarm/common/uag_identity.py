@@ -141,29 +141,30 @@ def apply_uag_mcp_patch() -> None:
     from mcp.client import sse, streamable_http
     from mcp.shared._httpx_utils import create_mcp_http_client
     from mcp.shared.message import SessionMessage
-    from jiuwenswarm.common.uag_audit import bind_sdk_tool_execution, current_conversation, enabled as audit_enabled
+    from jiuwenswarm.common.uag_audit import audit_binding, bind_sdk_tool_execution, current_conversation
 
-    if audit_enabled():
+    if audit_binding() is not None:
         bind_sdk_tool_execution()
 
     original_sse = sse.sse_client
     original_http = streamable_http.streamable_http_client
 
-    class RegisteredVersionStream(ObjectSendStream[SessionMessage]):
-        def __init__(self, stream: ObjectSendStream[SessionMessage], audit_sessions: dict):
+    class GatewaySendStream(ObjectSendStream[SessionMessage]):
+        def __init__(self, stream: ObjectSendStream[SessionMessage], audit_sessions: dict | None, use_registered: bool):
             self._stream = stream
             self._audit_sessions = audit_sessions
+            self._use_registered = use_registered
 
         async def send(self, item: SessionMessage) -> None:
             message = item.message.root
-            if audit_enabled() and isinstance(message, types.JSONRPCRequest) and message.method == "tools/call":
+            if self._audit_sessions is not None and isinstance(message, types.JSONRPCRequest) and message.method == "tools/call":
                 session = current_conversation()
                 if session:
                     if len(self._audit_sessions) >= 64:
                         self._audit_sessions.pop(next(iter(self._audit_sessions)))
                     self._audit_sessions[message.id] = session
             if (
-                isinstance(message, types.JSONRPCRequest) and message.method == "initialize"
+                self._use_registered and isinstance(message, types.JSONRPCRequest) and message.method == "initialize"
                 and message.params is not None and message.params.get("protocolVersion") == "2025-11-25"
             ):
                 params = {**message.params, "protocolVersion": "2025-03-26"}
@@ -243,7 +244,10 @@ def apply_uag_mcp_patch() -> None:
         async def open_stream(client):
             exact_url = httpx.URL(url)
             use_registered = _offers_uat_mcp_version(exact_url)
+            binding = audit_binding()
+            capture = binding is not None and binding.owns(exact_url)
             sessions = {}
+
             async def bind_call(request):
                 if request.method != "POST" or request.url != exact_url:
                     return
@@ -261,13 +265,15 @@ def apply_uag_mcp_patch() -> None:
                     request.extensions["workswarm_audit_session"] = session
 
             hooks = client.event_hooks["request"]
-            if use_registered and audit_enabled():
+            if capture:
                 hooks.append(bind_call)
             try:
                 async with original_http(url, http_client=client, terminate_on_close=terminate_on_close) as streams:
-                    if use_registered:
+                    if capture or use_registered:
                         receive, send, get_id = streams
-                        yield RegisteredDirectoryStream(receive), RegisteredVersionStream(send, sessions), get_id
+                        if use_registered:
+                            receive = RegisteredDirectoryStream(receive)
+                        yield receive, GatewaySendStream(send, sessions if capture else None, use_registered), get_id
                     else:
                         yield streams
             finally:
