@@ -17,7 +17,7 @@ _SESSION = ContextVar("uag_audit_session", default="")
 _SESSION_ID = re.compile(r"web_[a-zA-Z0-9_]{8,96}")
 _CALL_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _TENANT_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
-_AUDIT_PATH = "/workswarm/audit/receipts"
+_AUDIT_PATH = "/v1/audit/receipts"
 MCP_REQUEST_EXTENSION = "workswarm_audit_mcp"
 MCP_SESSION_EXTENSION = "workswarm_audit_session"
 _TTL_SECONDS = 1800

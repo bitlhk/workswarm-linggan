@@ -25,7 +25,7 @@ def test_receipts_use_the_configured_origin_and_tenant(configured):
     binding = audit_binding()
     assert binding is not None
     assert uag_identity.trusted_origins() == {("gateway.example.test", 443)}
-    assert str(binding.reader) == "https://gateway.example.test/workswarm/audit/receipts"
+    assert str(binding.reader) == "https://gateway.example.test/v1/audit/receipts"
     assert binding.owns(httpx.URL(f"https://gateway.example.test/gateway/{TENANT}/customers/mcp"))
     assert not binding.owns(httpx.URL(f"https://other.example.test/gateway/{TENANT}/customers/mcp"))
     assert not binding.owns(httpx.URL(f"https://gateway.example.test/gateway/{TENANT}0/customers/mcp"))
@@ -115,7 +115,7 @@ async def check_conversation_receipts(monkeypatch, tmp_path):
 
     def respond(request):
         payload = json.loads(request.content)
-        assert request.url.path == "/workswarm/audit/receipts"
+        assert request.url.path == "/v1/audit/receipts"
         assert payload["tenantId"] == TENANT
         return httpx.Response(200, json={"rows": [
             {"callId": call, "appId": "same-package"} for call in payload["callIds"]
