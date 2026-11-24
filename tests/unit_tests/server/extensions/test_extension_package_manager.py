@@ -44,103 +44,29 @@ def _run(coro):
     return _asyncio.run(coro)
 
 
-def test_audit_viewer_contributes_panel_only_while_installed(extension_workspace, tmp_path, monkeypatch):
-    monkeypatch.setattr(catalog, "get_equipment_resources_plugin_packages_dir", lambda: None)
-    repo = Path(__file__).resolve().parents[4]
-    package_dir = repo / "jiuwenswarm/resources/agent/workspace/plugins/plugin_packages/uag-audit-viewer"
-    archive = tmp_path / "uag-audit-viewer.zip"
-    with zipfile.ZipFile(archive, "w") as bundle:
-        for name in ("manifest.json", "conversation-panel.html"):
-            bundle.write(package_dir / name, f"uag-audit-viewer/{name}")
-        bundle.write(repo / "examples/uag-audit-viewer/README.md", "uag-audit-viewer/README.md")
-
-    def visible():
-        card = catalog.show_plugin_package("uag-audit-viewer")
-        return bool(card and card["installed"] and card.get("conversationPanel"))
-
-    assert not visible()
-    imported = _run(catalog.import_plugin_package_from_source({"path": str(archive)}))
-    catalog.install_plugin_package(imported)
-    assert visible()
-    assert any(
-        card["id"] == "uag-audit-viewer" and card.get("conversationPanel")
-        for card in catalog.list_plugin_packages({"filter": "mine"})
-    )
-    document, can_read_audit = catalog.installed_conversation_panel(imported["id"])
-    assert "conversation-panel.connect" in document
-    assert not can_read_audit
-    catalog.uninstall_plugin_package({"id": imported["id"]})
-    assert not visible()
-    assert catalog.installed_conversation_panel(imported["id"]) is None
-
-
-def test_managed_viewer_seeds_panel_and_keeps_uninstall(extension_workspace, monkeypatch):
-    repo = Path(__file__).resolve().parents[4]
-    shelf = repo / "jiuwenswarm/resources/agent/workspace/plugins/plugin_packages"
-    monkeypatch.setattr(catalog, "get_equipment_resources_plugin_packages_dir", lambda: shelf)
-    catalog.ensure_desktop_audit_viewer_installed()
-    assert catalog.installed_conversation_panel("uag-audit-viewer")[1] is True
-    installed = catalog._built_in_root(PLUGIN_PACKAGES) / "uag-audit-viewer"
-    manifest_path = installed / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest_path.write_text(json.dumps({**manifest, "version": "0.2.0"}), encoding="utf-8")
-    (installed / "conversation-panel.html").write_text("<p>Previous panel</p>", encoding="utf-8")
-    catalog.ensure_desktop_audit_viewer_installed()
-    assert "row.appId" in catalog.installed_conversation_panel("uag-audit-viewer")[0]
-    catalog.uninstall_plugin_package({"id": "uag-audit-viewer"})
-    catalog.ensure_desktop_audit_viewer_installed()
-    assert catalog.installed_conversation_panel("uag-audit-viewer") is None
-
-
-@pytest.mark.parametrize("previous_state", ["first-start", "seeded", "managed-copy"])
-def test_managed_viewer_migrates_an_installed_local_copy(extension_workspace, monkeypatch, previous_state):
+@pytest.mark.parametrize("local_copy,bundled_copy", [(True, False), (False, True), (True, True)])
+def test_retire_legacy_viewer_keeps_extension_catalog_readable(extension_workspace, local_copy, bundled_copy):
     package_id = "uag-audit-viewer"
-    repo = Path(__file__).resolve().parents[4]
-    shelf = repo / "jiuwenswarm/resources/agent/workspace/plugins/plugin_packages"
-    legacy = catalog.get_local_root(PLUGIN_PACKAGES) / package_id
-    shutil.copytree(shelf / package_id, legacy)
-    legacy_panel = "<p>Previously installed local viewer</p>"
-    (legacy / "conversation-panel.html").write_text(legacy_panel, encoding="utf-8")
-    catalog.install_plugin_package({"id": package_id})
-    assert catalog.installed_conversation_panel(package_id) == (legacy_panel, False)
-    if previous_state != "first-start":
-        (legacy.parent.parent / ".uag_audit_viewer_seeded").touch()
-    if previous_state == "managed-copy":
-        shutil.copytree(shelf / package_id, catalog._built_in_root(PLUGIN_PACKAGES) / package_id)
+    if local_copy:
+        local = seed_package(extension_workspace, PLUGIN_PACKAGES, package_id, installed=True)
+    if bundled_copy:
+        bundled = seed_package(extension_workspace, PLUGIN_PACKAGES, package_id, under="built_in", installed=True)
+        (bundled / "conversation-panel.html").write_text("Legacy Viewer", encoding="utf-8")
 
-    monkeypatch.setattr(catalog, "get_equipment_resources_plugin_packages_dir", lambda: shelf)
-    catalog.ensure_desktop_audit_viewer_installed()
-    catalog.ensure_desktop_audit_viewer_installed()
+    catalog.retire_desktop_audit_viewer()
+    catalog.retire_desktop_audit_viewer()
 
     cards = catalog.list_plugin_packages({"filter": "mine"})
-    assert [card["id"] for card in cards].count(package_id) == 1
-    panel, can_read_audit = catalog.installed_conversation_panel(package_id)
-    assert can_read_audit
-    assert panel.encode("utf-8") == (shelf / package_id / "conversation-panel.html").read_bytes()
-    assert not legacy.exists()
-    backups = list(legacy.parent.glob(f".{package_id}-legacy-*/{package_id}/conversation-panel.html"))
-    assert [backup.read_text(encoding="utf-8") for backup in backups] == [legacy_panel]
-
-    catalog.uninstall_plugin_package({"id": package_id})
-    catalog.ensure_desktop_audit_viewer_installed()
-    assert catalog.installed_conversation_panel(package_id) is None
-
-
-def test_managed_viewer_restores_local_copy_when_install_fails(extension_workspace, monkeypatch):
-    package_id = "uag-audit-viewer"
-    legacy = seed_package(extension_workspace, PLUGIN_PACKAGES, package_id, installed=True)
-    shelf = Path(__file__).resolve().parents[4] / "jiuwenswarm/resources/agent/workspace/plugins/plugin_packages"
-    monkeypatch.setattr(catalog, "get_equipment_resources_plugin_packages_dir", lambda: shelf)
-
-    def fail_install(_params):
-        raise OSError("Install failed")
-
-    monkeypatch.setattr(catalog, "install_plugin_package", fail_install)
-    with pytest.raises(OSError, match="Install failed"):
-        catalog.ensure_desktop_audit_viewer_installed()
-    assert (legacy / "manifest.json").is_file()
-    assert catalog.is_plugin_allowed(package_id)
-    assert not list(legacy.parent.glob(f".{package_id}-legacy-*"))
+    assert [card["id"] for card in cards].count(package_id) == int(local_copy)
+    if bundled_copy:
+        backups = list(bundled.parent.glob(f".{package_id}-retired-*/{package_id}/conversation-panel.html"))
+        assert [backup.read_text(encoding="utf-8") for backup in backups] == ["Legacy Viewer"]
+        assert not bundled.exists()
+    if local_copy:
+        assert catalog.show_plugin_package(package_id)["source"] == "local"
+        assert (local / "manifest.json").is_file()
+        catalog.uninstall_plugin_package({"id": package_id})
+    assert catalog.show_plugin_package(package_id) is None
 
 
 def test_normalize_agent_group_display_identity_preserves_binding_and_asset_id():

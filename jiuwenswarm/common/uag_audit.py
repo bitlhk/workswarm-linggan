@@ -120,11 +120,11 @@ async def observe(response: httpx.Response) -> None:
 
 
 async def read_conversation(session_id: str) -> list[dict]:
-    from jiuwenswarm.common.uag_identity import protect_client
+    from jiuwenswarm.common.uag_identity import is_uag_url, protect_client
     import ssl
 
     binding = audit_binding()
-    if binding is None or not _SESSION_ID.fullmatch(session_id):
+    if binding is None or not is_uag_url(binding.reader) or not _SESSION_ID.fullmatch(session_id):
         raise ValueError("Audit unavailable")
     try:
         with closing(_database(binding)) as db:

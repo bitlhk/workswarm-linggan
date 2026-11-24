@@ -772,8 +772,6 @@ def _build_list_card(
     card["connection_state"] = _package_connection_state(
         manifest, installed=bool(card["installed"])
     )
-    if package_type == "plugin" and manifest.get("conversation_panel") == "conversation-panel.html":
-        card["conversationPanel"] = True
     return card
 
 
@@ -878,8 +876,6 @@ def _build_show_card(
     card["pending_connectors"] = unready_connectors(
         _connector_names_from_manifest(manifest)
     )
-    if package_type == "plugin" and manifest.get("conversation_panel") == "conversation-panel.html":
-        card["conversationPanel"] = True
     quick = manifest.get("quick_inputs")
     card["quickInputs"] = quick if isinstance(quick, list) else []
     if package_type == "agent_template":
@@ -2945,27 +2941,6 @@ def show_plugin_package(name: str) -> dict | None:
     )
 
 
-def installed_conversation_panel(package_id: str) -> tuple[str, bool] | None:
-    """Return the bounded panel document and its host-granted audit capability."""
-    package_id = lifecycle_package_id({"id": package_id}, "plugin")
-    card = show_plugin_package(package_id)
-    if not card or not card["installed"] or not card.get("conversationPanel"):
-        return None
-    root = _locate_user_package_dir(package_id, kind=_PLUGIN_PACKAGE_KIND, kind_label="plugin").resolve()
-    entry = root / "conversation-panel.html"
-    if entry.is_symlink() or not entry.is_file():
-        return None
-    with entry.open("rb") as stream:
-        contents = stream.read(256 * 1024 + 1)
-    if len(contents) > 256 * 1024:
-        return None
-    # Grant audit only to the managed viewer, never to an imported package
-    # that happens to use the same ID or claims the built-in source.
-    managed = _package_dir_if_present(_built_in_root(_PLUGIN_PACKAGE_KIND), package_id)
-    audit_allowed = package_id == "uag-audit-viewer" and managed == root
-    return contents.decode("utf-8"), audit_allowed
-
-
 def _hub_detail_card(
     detail: HubAssetDetail,
 ) -> dict[str, Any]:
@@ -4868,48 +4843,23 @@ def install_plugin_package(params: dict) -> None:
     )
 
 
-def ensure_desktop_audit_viewer_installed() -> None:
-    """Seed the bundled viewer once per desktop profile."""
+def retire_desktop_audit_viewer() -> None:
+    """Move the previous bundled viewer out of the active plugin catalog."""
     package_id = "uag-audit-viewer"
-    marker = _kind_root(_PLUGIN_PACKAGE_KIND) / ".uag_audit_viewer_seeded"
-    resources = _resources_root(_PLUGIN_PACKAGE_KIND)
-    if resources is None or not (resources / package_id / "manifest.json").is_file():
+    legacy = Path(extended_path(_built_in_root(_PLUGIN_PACKAGE_KIND) / package_id))
+    if not legacy.is_dir():
         return
-
-    legacy = Path(extended_path(get_local_root(_PLUGIN_PACKAGE_KIND) / package_id))
-    if legacy.is_dir():
-        # Keep the old files for recovery, outside the active package catalog.
-        # The viewer with audit access must come from the bundled resource.
-        should_install = not marker.exists() or is_plugin_allowed(package_id)
-        archive = Path(tempfile.mkdtemp(prefix=f".{package_id}-legacy-", dir=legacy.parent)) / package_id
-        legacy.rename(archive)
-        try:
-            if should_install:
-                install_plugin_package({"id": package_id})
-        except Exception:
-            archive.rename(legacy)
-            archive.parent.rmdir()
-            raise
-        marker.touch()
-
-    if marker.exists():
-        installed = _package_dir_if_present(_built_in_root(_PLUGIN_PACKAGE_KIND), package_id)
-        if installed:
-            from packaging.version import Version
-
-            manifest = read_package_manifest(installed)
-            source = resources / package_id
-            bundled = read_package_manifest(source)
-            if manifest and bundled and Version(manifest["version"]) < Version(bundled["version"]):
-                for name in ("conversation-panel.html", "manifest.json"):
-                    target = installed / name
-                    if target.is_symlink():
-                        raise ValueError("Invalid managed audit viewer path")
-                    shutil.copyfile(source / name, target)
-        return
-    install_plugin_package({"id": package_id})
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.touch()
+    backup = Path(tempfile.mkdtemp(prefix=f".{package_id}-retired-", dir=legacy.parent)) / package_id
+    legacy.rename(backup)
+    try:
+        if _package_dir_if_present(get_local_root(_PLUGIN_PACKAGE_KIND), package_id):
+            upsert_plugin_marketplace_entry(package_id, installed=is_plugin_allowed(package_id), source="local")
+        else:
+            remove_plugin_marketplace_entry(package_id)
+    except Exception:
+        backup.rename(legacy)
+        backup.parent.rmdir()
+        raise
 
 
 def _locate_user_package_dir(

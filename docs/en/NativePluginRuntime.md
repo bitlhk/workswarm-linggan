@@ -31,16 +31,14 @@ not a user ID; decoding it locally does not establish a trusted identity.
 
 ### Prerequisites
 
-- The host includes desktop SSO. A managed UAG profile enables it through the
-  configured gateway origin and tenant. Other profiles can use
-  `JIUWENSWARM_SSO_ENABLED=1`. The user must sign in to Linggan.
+- The full desktop enables SSO by default. The user must sign in to Linggan.
+  `JIUWENSWARM_SSO_ENABLED=0` explicitly disables desktop SSO.
 - The tool runs in the Electron-managed Python backend with access to the host's
   credential bridge. Importing the helper in browser-only WebUI, a standalone
   script, a sandbox or a remote MCP server does not grant desktop login state.
-- UAG implements credential verification and business authorization. Linggan
-  production packages use registered routes under `https://gateway.linggan.top`.
-  A managed profile uses only its configured UAG origin. The legacy
-  `JIUWENSWARM_UAG_ORIGINS` allowlist applies to profiles without a managed gateway.
+- UAG checks the caller, registered application and business permissions. The
+  desktop injects identity only into the exact HTTPS origins in
+  `JIUWENSWARM_UAG_ORIGINS`. The default is `https://gateway.linggan.top`.
 
 ### Tool function example
 
@@ -77,7 +75,7 @@ the credential, and business services use verified identity to enforce access.
 | Situation | Behavior and tool handling |
 | --- | --- |
 | Exact allowed HTTPS host and port | Credential injected; default is only `gateway.linggan.top:443` |
-| Other hosts, subdomains, HTTP or ports | No automatic identity forwarding. A managed profile rejects requests to them that carry `X-UAG-APP-ID`. Ordinary non-UAG requests can still be sent. |
+| Other hosts, subdomains, HTTP or ports | The request can still be sent, without the desktop SSO identity header. |
 | Empty allowlist or SSO disabled | No automatic injection; request success alone does not prove authentication |
 | Injection enabled but login missing, signed out, verification failed or bridge unavailable | `RuntimeError` before the business request is sent; ask the user to check desktop login and sign in again if needed |
 | UAG responds with 401 / 403 | The example's `raise_for_status()` raises `httpx.HTTPStatusError`; distinguish authentication failure from insufficient permissions and avoid endless retries |

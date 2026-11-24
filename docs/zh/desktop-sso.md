@@ -1,19 +1,26 @@
 # 桌面灵感 SSO（第一版）
 
-本功能用于带后端的 Electron 桌面版，默认关闭。启动桌面应用前设置
-`JIUWENSWARM_SSO_ENABLED=1`，登录成功后才启动应用服务。纯 WebUI、
-FrontendOnly 桌面包暂不支持此登录流程。
+内置后端的完整 Electron 桌面版默认启用灵感 SSO。登录成功后才启动应用服务。
+将 `JIUWENSWARM_SSO_ENABLED` 设为 `0` 可关闭登录。前端开发模式默认不启用 SSO，
+纯 WebUI 和 FrontendOnly 桌面包不支持桌面 SSO。
 
-默认配置（均可通过同名环境变量覆盖）：
-
-| 环境变量 | 默认值 |
+| 环境变量 | 完整桌面默认值 |
 | --- | --- |
+| `JIUWENSWARM_SSO_ENABLED` | `1` |
 | `JIUWENSWARM_SSO_LOGIN_URL` | `https://www.linggan.top/` |
 | `JIUWENSWARM_SSO_CHECK_URL` | `https://www.linggan.top/api/embed/auth-check` |
 | `JIUWENSWARM_UAG_ORIGINS` | `https://gateway.linggan.top` |
+| `JIUWENSWARM_UAG_AUDIT_ORIGIN` | `https://gateway.linggan.top` |
+| `JIUWENSWARM_UAG_AUDIT_TENANT` | `linggan` |
 
-指定上述任一配置也会启用 SSO。UAG 配置为逗号分隔的 HTTPS origin，
-严格匹配域名与端口，不支持路径、通配符或子域名自动放行；显式空字符串关闭注入。
+身份许可名单使用逗号分隔的精确 HTTPS 地址。空值关闭身份注入。
+审计配置不会切换灵感登录，也不会决定业务请求能否发出。
+审计网关地址设为空值时，右侧不显示审计入口。改用其他审计网关时，
+需把该网关的精确地址加入身份许可名单。
+
+「网关审计」是内置右侧面板，随 WorkSwarm 桌面升级。登录后由宿主向 UAG
+读取当前对话的回执。桌面启动时会备份旧的随包 Viewer。用户原先手动安装的旧包
+仍可通过扩展列表卸载。
 
 登录窗口使用独立内存会话。桌面主进程读取 `app_session_id` Cookie，
 每次取凭据都会请求固定校验地址并要求返回 204；不跟随校验地址的重定向。

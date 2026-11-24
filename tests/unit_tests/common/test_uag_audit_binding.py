@@ -16,7 +16,8 @@ TENANT = "finance-lab"
 @pytest.fixture
 def configured(monkeypatch):
     monkeypatch.delenv("JIUWENSWARM_WORKSWARM_UAT_AUDIT", raising=False)
-    monkeypatch.delenv("JIUWENSWARM_UAG_ORIGINS", raising=False)
+    monkeypatch.delenv("JIUWENSWARM_SSO_ENABLED", raising=False)
+    monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://gateway.example.test")
     monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_ORIGIN", "https://gateway.example.test")
     monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_TENANT", TENANT)
 
@@ -41,11 +42,11 @@ def test_receipts_use_the_configured_origin_and_tenant(configured):
 def test_bad_reader_origin_does_not_enable_audit(configured, monkeypatch, origin):
     monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_ORIGIN", origin)
     assert audit_binding() is None
-    assert not uag_identity.trusted_origins()
+    assert uag_identity.trusted_origins() == {("gateway.example.test", 443)}
 
 
 @pytest.mark.parametrize("tenant", ["", "bad/code", "Finance", "de68909f-a11a-472d-9a88-d7ea5293d216"])
-def test_missing_or_invalid_tenant_does_not_trust_audit_origin(configured, monkeypatch, tenant):
+def test_missing_or_invalid_tenant_does_not_change_trusted_origins(configured, monkeypatch, tenant):
     monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_TENANT", tenant)
     monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://another.example.test")
     assert audit_binding() is None
@@ -62,10 +63,7 @@ def test_mcp_revision_override_requires_explicit_path_and_gateway(configured, mo
     assert not _offers_uat_mcp_version(httpx.URL(f"https://other.example.test{path}"))
 
 
-def test_managed_gateway_ignores_old_origins_and_blocks_misconfigured_app_calls(configured, monkeypatch):
-    monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_ORIGIN", "https://gateway.linggan.top")
-    monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://127.0.0.1:8443")
-    assert uag_identity.trusted_origins() == {("gateway.linggan.top", 443)}
+def test_app_header_is_forwarded_without_using_audit_scope_as_a_request_filter(configured, monkeypatch):
     sent = []
 
     async def credential():
@@ -79,18 +77,22 @@ def test_managed_gateway_ignores_old_origins_and_blocks_misconfigured_app_calls(
 
     async def exercise():
         async with uag_identity.protect_client(httpx.AsyncClient(transport=httpx.MockTransport(receive))) as client:
-            headers = {"X-UAG-APP-ID": "test-app"}
-            with pytest.raises(httpx.RequestError, match="must use the configured gateway"):
-                await client.post("https://127.0.0.1:8443/mcp", headers=headers, json={})
-            with pytest.raises(httpx.RequestError, match="must use the configured gateway and organization"):
-                await client.post("https://gateway.linggan.top/gateway/another-team/lookup", headers=headers, json={})
-            await client.post(f"https://gateway.linggan.top/gateway/{TENANT}/lookup", headers=headers, json={})
-            await client.get("https://127.0.0.1:8443/independent-tool")
+            headers = {"X-UAG-APP-ID": "test-app", uag_identity.IDENTITY_HEADER: "must-be-replaced"}
+            await client.post("https://gateway.example.test/gateway/another-team/lookup", headers=headers, json={})
+            await client.post("https://other.example.test/mcp", headers=headers, json={})
 
     asyncio.run(exercise())
-    assert len(sent) == 2
+    assert [request.headers["X-UAG-APP-ID"] for request in sent] == ["test-app", "test-app"]
     assert sent[0].headers[uag_identity.IDENTITY_HEADER] == "isolated-session"
     assert uag_identity.IDENTITY_HEADER not in sent[1].headers
+
+
+def test_disabled_sso_does_not_send_receipts_to_the_audit_origin(configured, monkeypatch):
+    monkeypatch.setenv("JIUWENSWARM_SSO_ENABLED", "0")
+    assert uag_audit.audit_binding() is not None
+    assert not uag_identity.trusted_origins()
+    with pytest.raises(ValueError, match="Audit unavailable"):
+        asyncio.run(uag_audit.read_conversation("web_session_A"))
 
 
 def test_same_package_receipts_are_read_by_conversation(configured, monkeypatch, tmp_path):

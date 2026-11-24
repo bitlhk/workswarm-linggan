@@ -4,21 +4,15 @@ const { randomBytes, timingSafeEqual } = require('node:crypto');
 const DEFAULT_GATEWAY = 'https://gateway.linggan.top';
 const DEFAULT_TENANT = 'linggan';
 
-function readConfig(env, { defaultManagedGateway = false } = {}) {
-  const managed = defaultManagedGateway
-    || env.JIUWENSWARM_UAG_AUDIT_ORIGIN !== undefined
-    || env.JIUWENSWARM_UAG_AUDIT_TENANT !== undefined;
-  const gatewayOrigin = managed ? (env.JIUWENSWARM_UAG_AUDIT_ORIGIN ?? DEFAULT_GATEWAY).trim() : '';
-  const tenant = managed ? (env.JIUWENSWARM_UAG_AUDIT_TENANT ?? DEFAULT_TENANT).trim() : '';
-  if (env.JIUWENSWARM_SSO_ENABLED !== '1' && !env.JIUWENSWARM_SSO_LOGIN_URL
-    && !env.JIUWENSWARM_SSO_CHECK_URL && !env.JIUWENSWARM_UAG_ORIGINS && !managed) return null;
+function readConfig(env, { defaultEnabled = false } = {}) {
+  const enabled = env.JIUWENSWARM_SSO_ENABLED ?? (defaultEnabled ? '1' : '0');
+  if (enabled === '0') return null;
+  if (enabled !== '1') throw new Error('JIUWENSWARM_SSO_ENABLED must be 0 or 1');
+
   const login = env.JIUWENSWARM_SSO_LOGIN_URL || 'https://www.linggan.top/';
   const check = env.JIUWENSWARM_SSO_CHECK_URL || 'https://www.linggan.top/api/embed/auth-check';
-  const origins = managed ? '' : (env.JIUWENSWARM_UAG_ORIGINS ?? DEFAULT_GATEWAY);
-  const allowed = managed ? [gatewayOrigin] : origins.split(',').map(item => item.trim()).filter(Boolean);
-  if (managed && (tenant.length > 32 || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(tenant))) {
-    throw new Error('UAG tenant ID must be a lowercase organization code of at most 32 characters');
-  }
+  const origins = env.JIUWENSWARM_UAG_ORIGINS ?? DEFAULT_GATEWAY;
+  const allowed = origins.split(',').map(item => item.trim()).filter(Boolean);
   for (const value of [login, check, ...allowed]) {
     const url = new URL(value);
     if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.hostname.endsWith('.') || url.hostname.includes('*')) {
@@ -26,13 +20,19 @@ function readConfig(env, { defaultManagedGateway = false } = {}) {
     }
   }
   for (const value of allowed) {
-    const url = new URL(value.trim());
+    const url = new URL(value);
     if (url.pathname !== '/' || url.search || url.port === '0') {
       throw new Error('UAG origins require a valid port and cannot contain paths or queries');
     }
   }
-  const gateway = managed ? { origin: new URL(gatewayOrigin).origin, tenant } : null;
-  return { login, check, origins, gateway };
+  return { login, check, origins };
+}
+
+function auditEnvironment(env) {
+  return {
+    JIUWENSWARM_UAG_AUDIT_ORIGIN: (env.JIUWENSWARM_UAG_AUDIT_ORIGIN ?? DEFAULT_GATEWAY).trim(),
+    JIUWENSWARM_UAG_AUDIT_TENANT: (env.JIUWENSWARM_UAG_AUDIT_TENANT ?? DEFAULT_TENANT).trim(),
+  };
 }
 
 function validCookie(cookie) {
@@ -197,10 +197,6 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
       JIUWENSWARM_SSO_BRIDGE_URL: `http://127.0.0.1:${server.address().port}/credential`,
       JIUWENSWARM_SSO_BRIDGE_TOKEN: secret,
       JIUWENSWARM_UAG_ORIGINS: config.origins,
-      ...(config.gateway && {
-        JIUWENSWARM_UAG_AUDIT_ORIGIN: config.gateway.origin,
-        JIUWENSWARM_UAG_AUDIT_TENANT: config.gateway.tenant,
-      }),
     },
     async close() {
       closed = true;
@@ -211,4 +207,4 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
   };
 }
 
-module.exports = { readConfig, validCookie, createLingganSso };
+module.exports = { readConfig, auditEnvironment, validCookie, createLingganSso };

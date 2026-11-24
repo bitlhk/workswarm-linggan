@@ -24,12 +24,7 @@ def _offers_uat_mcp_version(url: httpx.URL) -> bool:
     paths = {path.strip() for path in os.environ.get(_UAT_MCP_LEGACY_PATHS, "").split(",")}
     if url.query or url.fragment or not url.path.endswith("/mcp") or url.raw_path.decode("ascii") not in paths:
         return False
-    if not is_uag_url(url):
-        return False
-    from jiuwenswarm.common.uag_audit import audit_binding
-
-    binding = audit_binding()
-    return binding is not None and binding.owns(url)
+    return is_uag_url(url)
 
 
 def parse_trusted_origin(value: str) -> httpx.URL:
@@ -44,12 +39,9 @@ def parse_trusted_origin(value: str) -> httpx.URL:
 
 
 def trusted_origins() -> set[tuple[str, int]]:
-    """Resolve the managed gateway or the legacy HTTPS origin allowlist."""
-    from jiuwenswarm.common.uag_audit import audit_binding
-
-    binding = audit_binding()
-    if binding is not None:
-        return {(binding.reader.host, binding.reader.port or 443)}
+    """Resolve the desktop's HTTPS identity allowlist independently of audit."""
+    if os.environ.get("JIUWENSWARM_SSO_ENABLED") == "0":
+        return set()
     result = set()
     for value in os.environ.get("JIUWENSWARM_UAG_ORIGINS", "").split(","):
         if value.strip():
@@ -95,15 +87,6 @@ async def _credential() -> str:
 async def inject_uag_identity(request: httpx.Request) -> None:
     """Run after auth and on every redirect, stripping stale reserved headers."""
     request.headers.pop(IDENTITY_HEADER, None)
-    if "X-UAG-APP-ID" in request.headers:
-        from jiuwenswarm.common.uag_audit import audit_binding
-
-        binding = audit_binding()
-        if binding is not None and not binding.owns(request.url):
-            raise httpx.RequestError(
-                "UAG application request must use the configured gateway and organization",
-                request=request,
-            )
     if is_uag_url(request.url):
         request.headers[IDENTITY_HEADER] = await _credential()
         if _offers_uat_mcp_version(request.url) and request.method == "POST":
@@ -128,8 +111,8 @@ def protect_client(client: httpx.AsyncClient) -> httpx.AsyncClient:
         hooks = client.event_hooks["request"]
         if inject_uag_identity not in hooks:
             hooks.append(inject_uag_identity)
-        if audit_binding() is not None and observe not in client.event_hooks["response"]:
-            client.event_hooks["response"].append(observe)
+    if audit_binding() is not None and observe not in client.event_hooks["response"]:
+        client.event_hooks["response"].append(observe)
     return client
 
 
@@ -152,7 +135,9 @@ def create_uag_http_client(
 def apply_uag_mcp_patch() -> None:
     """Install transport-local hooks for SSE and both Streamable HTTP APIs."""
     global _PATCHED
-    if _PATCHED or not trusted_origins():
+    from jiuwenswarm.common.uag_audit import audit_binding
+
+    if _PATCHED or not (trusted_origins() or audit_binding()):
         return
     from anyio.abc import ObjectReceiveStream, ObjectSendStream
     from mcp import types
@@ -160,7 +145,7 @@ def apply_uag_mcp_patch() -> None:
     from mcp.shared._httpx_utils import create_mcp_http_client
     from mcp.shared.message import SessionMessage
     from jiuwenswarm.common.uag_audit import (
-        MCP_REQUEST_EXTENSION, MCP_SESSION_EXTENSION, audit_binding,
+        MCP_REQUEST_EXTENSION, MCP_SESSION_EXTENSION,
         bind_sdk_tool_execution, current_conversation,
     )
 
