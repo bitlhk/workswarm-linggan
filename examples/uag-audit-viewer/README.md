@@ -1,12 +1,12 @@
 # UAG 审计查看器 / UAG Audit Viewer
 
-本版桌面 WorkSwarm 在首次启动时安装随包提供的 UAG 审计查看器。进入对话后可从右侧详情面板打开「网关审计」。手动卸载后入口会消失，重启不会重装。也可以将此示例目录打包为 ZIP，在「扩展 → 导入」中手动安装。开发者继续在 UAG 注册业务 MCP 或 API。
+桌面 WorkSwarm 首次启动会安装随包提供的 UAG 审计查看器。进入对话后可从右侧详情打开「UAG 审计查看器」。手动卸载后入口会消失，重启不会重装。开发者继续在 UAG 注册业务 MCP 或 API。
 
-This desktop build installs the bundled viewer on first launch. Open a conversation and select Gateway audit in its right-hand details panel. Uninstalling removes the entry and restarting respects that choice. To install manually, zip this example directory and use the Extensions import flow. Developers continue to register their business MCP and HTTP APIs in UAG.
+This desktop build installs the bundled viewer on first launch. Open a conversation and select UAG Audit Viewer in its right-hand details panel. Uninstalling removes the entry and restarting respects that choice. Developers continue to register their business MCP and HTTP APIs in UAG.
 
-此包只声明宿主内置的审计面板。回执读取由支持 UAG 审计的 WorkSwarm 宿主和 UAG 授权接口提供。
+审计页面在 [插件包](../../jiuwenswarm/resources/agent/workspace/plugins/plugin_packages/uag-audit-viewer) 的 `conversation-panel.html` 中。管理员可独立更新桌面数据目录中已安装的受管 `uag-audit-viewer` 包，重新打开面板即可加载新版本。业务插件和桌面应用无需重新构建。旧版只有清单的内置查看器会在宿主升级后补齐页面。
 
-The package declares the host-provided audit panel. Receipt retrieval requires a WorkSwarm host and a UAG deployment configured for authorized audit reads.
+The package contains the panel page in `conversation-panel.html`. Desktop administrators can update the installed managed `uag-audit-viewer` package without rebuilding the desktop app. Reopen the panel to load the update. Desktop upgrades migrate the earlier manifest-only bundled viewer.
 
 管理员随桌面版下发两项宿主配置。将 `JIUWENSWARM_UAG_AUDIT_ORIGIN` 设为网关的 HTTPS origin，将 `JIUWENSWARM_UAG_AUDIT_TENANT` 设为网关租户 UUID。两项有效后，宿主会信任该网关并启用审计。用户登录灵感后即可在对话右侧查看回执。已有的 `JIUWENSWARM_UAG_ORIGINS` 仍可用于其他 UAG 调用。使用私有 CA 的联验环境可设置 `JIUWENSWARM_UAG_AUDIT_CA_FILE`，证书文件须放在 WorkSwarm 数据目录内。
 
@@ -19,3 +19,9 @@ For registered gateway MCP routes that require `2025-03-26`, list the exact path
 同一个应用可在多个对话中使用。WorkSwarm 按对话保存网关返回的调用号，打开侧栏时只请求当前对话的回执。UAG 根据当前用户、租户和已登记应用校验回执读取权限。
 
 The same application can run in several conversations. WorkSwarm stores gateway call IDs per conversation and requests only that conversation's receipts. UAG checks the current user, tenant, and registered application before returning a receipt.
+
+## Conversation panel contract
+
+- Any installed plugin can declare `"conversation_panel": "conversation-panel.html"` in its manifest. Ship a single UTF-8 HTML document, up to 256 KiB, with inline scripts and styles. The host uses a sandboxed frame, without same-origin or top-level navigation privileges. The document should rely on packaged content.
+- The host sends `{type: "conversation-panel.connect", locale, capabilities}` and a transferred `MessagePort`. The built-in managed audit viewer receives `audit.read`. An ordinary imported plugin can render its own panel and receives no audit capability, even if its package ID matches the viewer.
+- The audit panel sends `{type: "audit.read"}` over the port and receives `{type: "audit.result", rows}` or a structured error code. The host selects the current conversation and closes the channel when the panel unmounts or navigates. The panel receives no credentials or raw business request data.

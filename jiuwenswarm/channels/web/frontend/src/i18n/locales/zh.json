@@ -1,31 +1,8 @@
 {
-  "gatewayAudit": {
-    "title": "网关审计",
+  "conversationPluginPanel": {
     "back": "任务详情",
-    "filter": "按应用筛选",
-    "all": "全部",
-    "passed": "{{count}} 笔放行",
-    "denied": "{{count}} 笔拦截",
-    "failed": "{{count}} 笔失败",
-    "unavailable": "网关审计暂不可用。",
-    "notConfigured": "此 WorkSwarm 尚未配置网关审计。请联系管理员。",
-    "empty": "暂无可查看的网关调用记录。",
-    "read": "只读查询",
-    "callId": "调用编号",
-    "appId": "应用标识",
-    "traceId": "链路编号",
-    "reasonCode": "网关原因码",
-    "callDetails": "调用详情",
-    "unknownTime": "时间未提供",
-    "released": "已放行",
-    "rejected": "已拦截",
-    "error": "执行失败",
-    "wealth": "财富助手",
-    "loan": "贷款助手",
-    "permission": "当前授权不允许调用此工具",
-    "mismatch": "应用与登记的调用入口不匹配",
-    "expired": "灵感会话已失效",
-    "unverified": "网关暂时无法验证授权"
+    "loading": "正在打开插件面板…",
+    "unavailable": "插件面板暂不可用。"
   },
   "pluginReplacement": {
     "title": "插件已存在",

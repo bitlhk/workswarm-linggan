@@ -2424,10 +2424,10 @@ class _SpaStaticHandler(SimpleHTTPRequestHandler):
         if self._dispatch_enterprise():
             return
         parsed = urlparse(self.path)
-        if parsed.path == "/api/workswarm-uat/audit":
+        if parsed.path in {"/api/conversation-panel/document", "/api/conversation-panel/audit"}:
             import asyncio
             from jiuwenswarm.common.uag_audit import audit_binding, read_conversation
-            from jiuwenswarm.server.runtime.extension_package_manager import show_plugin_package
+            from jiuwenswarm.server.runtime.extension_package_manager import installed_conversation_panel
 
             if not self.desktop_token:
                 self._write_json(404, {"code": "AUDIT_UNAVAILABLE"})
@@ -2438,16 +2438,28 @@ class _SpaStaticHandler(SimpleHTTPRequestHandler):
             if self.headers.get("Sec-Fetch-Site") != "same-origin":
                 self._write_json(403, {"code": "AUDIT_SCOPE_REQUIRED"})
                 return
-            viewer = show_plugin_package("uag-audit-viewer")
-            if not viewer or not viewer.get("installed") or "uag-audit" not in viewer.get("conversationPanels", []):
-                self._write_json(404, {"code": "AUDIT_UNAVAILABLE"})
+            query = parse_qs(parsed.query, keep_blank_values=True)
+            document_request = parsed.path.endswith("/document")
+            expected = {"package"} if document_request else {"package", "session"}
+            if set(query) != expected or any(len(values) != 1 for values in query.values()):
+                self._write_json(400, {"code": "PANEL_REQUEST_INVALID"})
+                return
+            try:
+                panel = installed_conversation_panel(query["package"][0])
+            except (OSError, ValueError):
+                panel = None
+            if panel is None:
+                self._write_json(404, {"code": "PANEL_UNAVAILABLE"})
+                return
+            document, audit_allowed = panel
+            if document_request:
+                self._write_json(200, {"document": document, "capabilities": ["audit.read"] if audit_allowed else []})
+                return
+            if not audit_allowed:
+                self._write_json(403, {"code": "AUDIT_SCOPE_REQUIRED"})
                 return
             if audit_binding() is None:
                 self._write_json(503, {"code": "AUDIT_NOT_CONFIGURED"})
-                return
-            query = parse_qs(parsed.query)
-            if set(query) != {"session"} or len(query["session"]) != 1:
-                self._write_json(400, {"code": "AUDIT_REQUEST_INVALID"})
                 return
             try:
                 rows = asyncio.run(read_conversation(query["session"][0]))

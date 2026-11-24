@@ -53,7 +53,7 @@ import './ToolPanel.css';
 import { SessionAssetList } from '../../features/sessionAssets/SessionAssetList';
 import { selectSessionAssets, useSessionAssetsStore } from '../../features/sessionAssets/sessionAssets';
 import { applicationTasksToTeamTasks, EMPTY_APPLICATION_TASKS, useApplicationTaskStore } from '../../applicationPlugins/taskProgressStore';
-import { GatewayAuditPanel } from '../../applicationPlugins/GatewayAuditPanel';
+import { ConversationPluginPanel } from '../../applicationPlugins/ConversationPluginPanel';
 import { usePluginPackageStore } from '../../stores/pluginPackageStore';
 
 /** 规划/性能模式下把 TodoItem 降级映射为 TeamTask，复用 TaskPlanningPanel 紧凑态样式 */
@@ -155,7 +155,7 @@ export function ToolPanel({
   shouldFullscreen = false,
   onCloseFloating,
 }: ToolPanelProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const organizationUiEnabled = useTeamOrganizationUiEnabled();
   const isConnected = useSessionStore((state) => state.isConnected);
   const activeSessionId = useChatStore(s => s.activeSessionId);
@@ -493,17 +493,21 @@ export function ToolPanel({
 
   const panelExpanded = mode === 'team' ? teamAreaExpanded : singleAgentPanelExpanded;
   const loadPluginList = usePluginPackageStore(state => state.loadList);
-  const auditInstalled = usePluginPackageStore(state =>
-    state.installed['uag-audit-viewer'] === true
-    && state.localPackages.some(pkg => pkg.id === 'uag-audit-viewer' && pkg.conversationPanels?.includes('uag-audit')),
-  );
-  const [auditSession, setAuditSession] = useState('');
+  const localPackages = usePluginPackageStore(state => state.localPackages);
+  const installedPackages = usePluginPackageStore(state => state.installed);
+  const pluginPanels = localPackages.filter(pkg => installedPackages[pkg.id] && pkg.conversationPanel);
+  const [openPanel, setOpenPanel] = useState<{ packageId: string; sessionId: string } | null>(null);
+  const currentPanel = openPanel?.sessionId === resolvedSessionId
+    ? pluginPanels.find(pkg => pkg.id === openPanel.packageId) : undefined;
+  const panelTitle = (pkg: typeof pluginPanels[number]) => (
+    i18n.language.startsWith('zh') ? pkg.displayName?.zh : pkg.displayName?.en
+  ) || pkg.id;
   useEffect(() => {
     if (panelExpanded && resolvedSessionId.startsWith('web_')) void loadPluginList('mine', { silent: true });
   }, [panelExpanded, resolvedSessionId, loadPluginList]);
   useEffect(() => {
-    if (!auditInstalled || !panelExpanded) setAuditSession('');
-  }, [auditInstalled, panelExpanded]);
+    if (!panelExpanded) setOpenPanel(null);
+  }, [panelExpanded]);
 
   if (panelExpanded && mode !== 'auto_harness') {
     const isTeam = mode === 'team';
@@ -514,14 +518,21 @@ export function ToolPanel({
         data-testid={testId}
         className="bg-panel h-full overflow-hidden flex flex-1 flex-col min-w-[320px]"
       >
-        {auditInstalled && resolvedSessionId.startsWith('web_') && auditSession === resolvedSessionId ? (
-          <GatewayAuditPanel key={resolvedSessionId} sessionId={resolvedSessionId} onClose={() => setAuditSession('')} />
+        {currentPanel && resolvedSessionId.startsWith('web_') ? (
+          <ConversationPluginPanel key={`${resolvedSessionId}:${currentPanel.id}`}
+            packageId={currentPanel.id} title={panelTitle(currentPanel)}
+            sessionId={resolvedSessionId} onClose={() => setOpenPanel(null)} />
         ) : (
         <div className="h-full bg-panel flex flex-col overflow-hidden">
-          {auditInstalled && resolvedSessionId.startsWith('web_') && (
-            <button type="button" className="self-end px-4 py-2 text-sm" onClick={() => setAuditSession(resolvedSessionId)}>
-              {t('gatewayAudit.title')}
-            </button>
+          {resolvedSessionId.startsWith('web_') && pluginPanels.length > 0 && (
+            <div className="flex flex-wrap justify-end gap-2 px-4 py-2">
+              {pluginPanels.map(pkg => (
+                <button key={pkg.id} type="button" className="rounded px-2 py-1 text-sm"
+                  onClick={() => setOpenPanel({ packageId: pkg.id, sessionId: resolvedSessionId })}>
+                  {panelTitle(pkg)}
+                </button>
+              ))}
+            </div>
           )}
           <ExpandedPanel
             activeTab={isTeam ? teamAreaActiveTab : singleAgentPanelActiveTab}

@@ -82,7 +82,7 @@ interface RawPluginPackageSummary {
   tags?: LocalizedText[];
   source?: PluginPackageSource;
   avatar?: string;
-  conversationPanels?: unknown;
+  conversationPanel?: boolean;
   installed?: boolean;
   // v2 §3.1：connection_state 是 snake_case（跟这个接口族其余字段的驼峰写法不一致，但文档
   // 原文就是这么给的，如实照抄，不擅自"统一"成驼峰再要求后端改）。
@@ -99,10 +99,7 @@ function fromRawSummary(raw: RawPluginPackageSummary): PluginPackageSummary {
     tags: raw.tags ?? [],
     source: normalizeEquipmentSource(raw.source, 'local'),
     avatar: raw.avatar,
-    conversationPanels: raw.id === 'uag-audit-viewer'
-      && Array.isArray(raw.conversationPanels) && raw.conversationPanels.includes('uag-audit')
-      ? ['uag-audit']
-      : undefined,
+    conversationPanel: raw.conversationPanel === true,
     installed: raw.installed ?? false,
     // 未提供时按"未就绪"兜底（不是像旧 connected 占位那样恒 true）——connectionState 现在是
     // 真实门禁判断依据（installed && connectionState==='connected' 才能发消息，见 v2 §1.3），

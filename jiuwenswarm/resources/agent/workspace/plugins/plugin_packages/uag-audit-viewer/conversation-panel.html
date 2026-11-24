@@ -1,0 +1,383 @@
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>UAG 审计查看器</title>
+<style>
+
+:root {
+  color-scheme: light dark;
+  --color-border-default: light-dark(#e3e7ed, #374151);
+  --color-border-hover: light-dark(#9daabd, #728297);
+  --color-text-primary: light-dark(#17212f, #edf1f8);
+  --color-text-secondary: light-dark(#526175, #b4bfd0);
+  --color-text-tertiary: light-dark(#735bc5, #b5a2ff);
+  --color-surface-panel: light-dark(#fff, #1c2430);
+  --color-surface-shell: light-dark(#f6f8fb, #141a23);
+  --color-surface-hover: light-dark(#edf2f8, #28354a);
+  --color-feedback-success-text: light-dark(#146647, #81d9b4);
+  --color-feedback-success: var(--color-feedback-success-text);
+  --color-feedback-success-subtle: light-dark(#e6f5ee, #204235);
+  --color-feedback-danger: light-dark(#a02e39, #ffa3ab);
+  --color-feedback-danger-subtle: light-dark(#fff1f2, #482931);
+  --color-border-danger: light-dark(#ebc3c8, #82545b);
+  --color-feedback-warning: light-dark(#815214, #f4c174);
+  --color-feedback-warning-subtle: light-dark(#fff6e6, #432f1b);
+  --color-border-warning: light-dark(#e7cfac, #795e3d);
+  --color-feedback-info: light-dark(#3c6cb2, #91c0ff);
+}
+body { margin: 0; font: 14px system-ui, sans-serif; }
+button { font: inherit; background: transparent; cursor: pointer; }
+.uag-audit-panel { height: 100dvh; }
+.uag-audit-header:empty { display: none; }
+.uag-audit-panel {
+  --audit-line: var(--color-border-default);
+  --audit-ink: var(--color-text-primary);
+  --audit-surface: var(--color-surface-panel);
+  --audit-muted: var(--color-text-secondary);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  color: var(--audit-ink);
+  background: var(--audit-surface);
+}
+
+.uag-audit-header { padding: 15px 16px 12px; border-bottom: 1px solid var(--audit-line); }
+.uag-audit-title, .uag-audit-card-header { display: flex; align-items: center; gap: 8px; }
+.uag-audit-title h2 { margin: 0; font-size: 16px; font-weight: 650; }
+.uag-audit-title > svg { color: var(--audit-muted); }
+.uag-audit-apps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.uag-audit-apps button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--audit-line);
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--audit-muted);
+  overflow-wrap: anywhere;
+}
+.uag-audit-apps button[aria-pressed="true"] {
+  color: var(--audit-ink);
+  background: var(--color-surface-hover);
+}
+.uag-audit-apps button[aria-pressed="true"] { border-color: var(--color-border-hover); }
+.uag-audit-apps button span { font-variant-numeric: tabular-nums; }
+.uag-audit-summary { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: 12px; color: var(--audit-muted); }
+.uag-audit-summary [data-outcome="denied"], .uag-audit-summary [data-outcome="failed"] { color: var(--audit-status); font-weight: 650; }
+
+.uag-audit-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px 16px;
+  background: var(--color-surface-shell);
+}
+.uag-audit-empty { margin: 8px 0; color: var(--audit-muted); font-size: 13px; }
+.uag-audit-card {
+  --audit-status: var(--color-feedback-success-text); --audit-tint: var(--color-feedback-success-subtle);
+  padding: 11px 12px 8px;
+  border: 1px solid var(--audit-line);
+  border-radius: 10px;
+  background: var(--audit-surface);
+}
+.uag-audit-card + .uag-audit-card { margin-top: 9px; }
+.uag-audit-panel [data-outcome="denied"] { --audit-status: var(--color-feedback-danger); --audit-tint: var(--color-feedback-danger-subtle); --audit-accent-line: var(--color-border-danger); }
+.uag-audit-panel [data-outcome="failed"] { --audit-status: var(--color-feedback-warning); --audit-tint: var(--color-feedback-warning-subtle); --audit-accent-line: var(--color-border-warning); }
+.uag-audit-card:is([data-outcome="denied"], [data-outcome="failed"]) {
+  border-color: var(--audit-accent-line);
+  border-inline-start: 3px solid var(--audit-status);
+  background: var(--audit-tint);
+}
+
+.uag-audit-app { display: flex; align-items: baseline; gap: 7px; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.uag-audit-panel [data-app-color="0"] { --audit-app-color: var(--color-feedback-info); }
+.uag-audit-panel [data-app-color="1"] { --audit-app-color: var(--color-text-tertiary); }
+.uag-audit-panel [data-app-color="2"] { --audit-app-color: var(--color-feedback-success); }
+.uag-audit-panel [data-app-color="3"] { --audit-app-color: var(--color-feedback-warning); }
+.uag-audit-app-dot { display: inline-block; flex: 0 0 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--audit-app-color); }
+.uag-audit-outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+  padding: 3px 7px;
+  border-radius: 5px;
+  color: var(--audit-status);
+  background: var(--audit-tint);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.uag-audit-operation { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin: 8px 0 5px; font-size: 13px; overflow-wrap: anywhere; }
+.uag-audit-operation > span { color: var(--audit-muted); font-size: 12px; }
+.uag-audit-operation > strong { font-weight: 550; }
+.uag-audit-reason { margin: 6px 0; color: var(--audit-status); font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
+.uag-audit-meta { display: flex; flex-wrap: wrap; gap: 8px; color: var(--audit-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.uag-audit-details { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--audit-line); font-size: 12px; }
+.uag-audit-details summary { display: flex; align-items: center; gap: 3px; width: fit-content; cursor: pointer; list-style: none; color: var(--audit-muted); }
+.uag-audit-details summary::-webkit-details-marker { display: none; }
+.uag-audit-details[open] summary svg { transform: rotate(90deg); }
+.uag-audit-details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 8px; margin: 8px 0 2px; }
+.uag-audit-details dt { color: var(--audit-muted); }
+.uag-audit-details dd { margin: 0; overflow-wrap: anywhere; }
+
+.uag-audit-card[data-outcome="released"] { padding: 0; }
+.uag-audit-card[data-outcome="released"] + .uag-audit-card[data-outcome="released"] { margin-top: 5px; }
+.uag-audit-compact { margin: 0; padding: 0; border: 0; }
+.uag-audit-compact summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, auto) minmax(0, 1fr) auto;
+  width: auto;
+  min-height: 34px;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 9px;
+}
+.uag-audit-compact summary:hover { background: var(--color-surface-hover); }
+.uag-audit-compact .uag-audit-app { align-items: center; font-size: 12px; }
+.uag-audit-compact-operation { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uag-audit-compact .uag-audit-outcome { padding: 2px 5px; }
+.uag-audit-compact-receipt { padding: 8px 12px; border-top: 1px solid var(--audit-line); overflow-wrap: anywhere; }
+.uag-audit-compact-receipt p { margin: 0 0 6px; }
+</style>
+</head>
+<body>
+<section class="uag-audit-panel">
+<header class="uag-audit-header"></header>
+<div class="uag-audit-list" id="receipts"></div>
+</section>
+<script>
+
+const messages = {
+  "zh": {
+    "title": "网关审计",
+    "filter": "按应用筛选",
+    "all": "全部",
+    "passed": "{{count}} 笔放行",
+    "denied": "{{count}} 笔拦截",
+    "failed": "{{count}} 笔失败",
+    "unavailable": "网关审计暂不可用。",
+    "notConfigured": "此 WorkSwarm 尚未配置网关审计。请联系管理员。",
+    "empty": "暂无可查看的网关调用记录。",
+    "read": "只读查询",
+    "callId": "调用编号",
+    "appId": "应用标识",
+    "traceId": "链路编号",
+    "reasonCode": "网关原因码",
+    "callDetails": "调用详情",
+    "unknownTime": "时间未提供",
+    "released": "已放行",
+    "rejected": "已拦截",
+    "error": "执行失败",
+    "wealth": "财富助手",
+    "loan": "贷款助手",
+    "permission": "当前授权不允许调用此工具",
+    "mismatch": "应用与登记的调用入口不匹配",
+    "expired": "灵感会话已失效",
+    "unverified": "网关暂时无法验证授权",
+    "notAuthorized": "此安装包没有审计读取权限。请联系管理员。",
+    "loading": "正在读取网关回执…"
+  },
+  "en": {
+    "title": "Gateway audit",
+    "filter": "Filter by app",
+    "all": "All",
+    "passed": "{{count}} allowed",
+    "denied": "{{count}} blocked",
+    "failed": "{{count}} failed",
+    "unavailable": "Gateway audit is temporarily unavailable.",
+    "notConfigured": "Gateway audit is not configured. Contact your administrator.",
+    "empty": "No gateway calls to display.",
+    "read": "Read-only query",
+    "callId": "Call ID",
+    "appId": "Application ID",
+    "traceId": "Trace ID",
+    "reasonCode": "Gateway reason code",
+    "callDetails": "Call details",
+    "unknownTime": "Time unavailable",
+    "released": "Allowed",
+    "rejected": "Blocked",
+    "error": "Failed",
+    "wealth": "Wealth Assistant",
+    "loan": "Loan Assistant",
+    "permission": "Current permissions do not allow this tool.",
+    "mismatch": "The application does not match the registered route.",
+    "expired": "The Linggan session has expired.",
+    "unverified": "The gateway could not verify authorization.",
+    "notAuthorized": "This plugin installation has not been granted audit access.",
+    "loading": "Reading gateway receipts…"
+  }
+};
+const header = document.querySelector('header');
+const list = document.querySelector('#receipts');
+const outcomes = { released: 'released', denied: 'rejected', failed: 'error' };
+const reasons = {
+  ORGANIZATION_USE_REQUIRED: 'permission', WORKSWARM_APPLICATION_MISMATCH: 'mismatch',
+  LINGGAN_SESSION_INVALID: 'expired', CONTROL_UNAVAILABLE: 'unverified',
+};
+const appLabels = { 'uag-uat-wealth': 'wealth', 'uag-uat-loan': 'loan' };
+let locale = 'zh';
+let status = 'loading';
+let rows = [];
+let selectedApp = null;
+
+function t(key, count) {
+  const value = messages[locale][key];
+  return typeof count === 'number' ? value.replace('{{count}}', count) : value;
+}
+
+function node(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function appLabel(name) {
+  return Object.hasOwn(appLabels, name) ? t(appLabels[name]) : name;
+}
+
+function appBadge(name) {
+  const badge = node('span', 'uag-audit-app');
+  badge.dataset.appColor = [...name].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 4, 0);
+  badge.append(node('i', 'uag-audit-app-dot'), node('span', '', appLabel(name)));
+  return badge;
+}
+
+function receipt(row) {
+  const data = node('dl');
+  for (const [key, value] of [['callId', row.callId], ['appId', row.appName],
+    ['traceId', row.traceId], ['reasonCode', row.reasonCode]]) {
+    if (!value) continue;
+    const entry = node('dd');
+    entry.append(node('code', '', value));
+    data.append(node('dt', '', t(key)), entry);
+  }
+  return data;
+}
+
+function card(row, expanded) {
+  const article = node('article', 'uag-audit-card');
+  article.dataset.outcome = row.outcome;
+  article.dataset.callId = row.callId;
+  article.dataset.testid = 'application-plugin-gateway-audit-card';
+  const operation = row.toolName === 'read' && row.resourceName === 'HTTP API' ? t('read') : row.toolName;
+  const operationText = row.resourceName + ' · ' + operation;
+  const outcome = node('span', 'uag-audit-outcome', t(outcomes[row.outcome]));
+  const time = Date.parse(row.occurredAt);
+  const meta = node('div', 'uag-audit-meta', Number.isFinite(time)
+    ? new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'medium' }).format(time)
+    : t('unknownTime'));
+  if (typeof row.durationMs === 'number') meta.append(node('span', '', row.durationMs + ' ms'));
+  const details = node('details', 'uag-audit-details');
+  details.open = expanded;
+  const summary = node('summary');
+  summary.append(node('span', '', '›'));
+  if (row.outcome === 'released') {
+    details.classList.add('uag-audit-compact');
+    const label = node('span', 'uag-audit-compact-operation', operationText);
+    label.title = operationText;
+    summary.append(appBadge(row.appName), label, outcome);
+    const body = node('div', 'uag-audit-compact-receipt');
+    body.append(node('p', '', operationText), meta, receipt(row));
+    details.append(summary, body);
+    article.append(details);
+  } else {
+    const title = node('div', 'uag-audit-card-header');
+    title.append(appBadge(row.appName), outcome);
+    article.append(title, node('p', 'uag-audit-operation', operationText));
+    if (row.reasonCode) {
+      const reason = Object.hasOwn(reasons, row.reasonCode) ? t(reasons[row.reasonCode]) : row.reasonCode;
+      article.append(node('p', 'uag-audit-reason', reason));
+    }
+    summary.append(node('span', '', t('callDetails')));
+    details.append(summary, receipt(row));
+    article.append(meta, details);
+  }
+  return article;
+}
+
+function render(forceFollow = false) {
+  const expanded = new Set([...list.querySelectorAll('details[open]')]
+    .map(detail => detail.closest('article').dataset.callId));
+  const top = list.scrollTop;
+  const follow = forceFollow || list.scrollHeight - top - list.clientHeight < 32;
+  header.replaceChildren();
+  list.replaceChildren();
+  if (!rows.length) {
+    list.append(node('p', 'uag-audit-empty', t(status)));
+    return;
+  }
+  const apps = new Map();
+  for (const row of rows) apps.set(row.appName, (apps.get(row.appName) ?? 0) + 1);
+  if (!apps.has(selectedApp)) selectedApp = null;
+  const filters = node('div', 'uag-audit-apps');
+  filters.setAttribute('role', 'group');
+  filters.setAttribute('aria-label', t('filter'));
+  for (const [name, count] of [[null, rows.length], ...apps]) {
+    const button = node('button', '', (name ? appLabel(name) : t('all')) + ' ' + count);
+    button.type = 'button';
+    button.setAttribute('aria-pressed', String(name === selectedApp));
+    button.addEventListener('click', () => {
+      selectedApp = name;
+      render(true);
+    });
+    filters.append(button);
+  }
+  const visible = selectedApp ? rows.filter(row => row.appName === selectedApp) : rows;
+  const stats = node('div', 'uag-audit-summary');
+  stats.setAttribute('aria-live', 'polite');
+  for (const [outcome, label] of [['released', 'passed'], ['denied', 'denied'], ['failed', 'failed']]) {
+    const count = visible.filter(row => row.outcome === outcome).length;
+    if (count === 0 && outcome !== 'released') continue;
+    const stat = node('span', '', t(label, count));
+    stat.dataset.outcome = outcome;
+    stats.append(stat);
+  }
+  header.append(filters, stats);
+  for (const row of visible) list.append(card(row, expanded.has(row.callId)));
+  list.scrollTop = follow ? list.scrollHeight : top;
+}
+
+let timer;
+let connected = false;
+window.addEventListener('message', event => {
+  if (connected || event.source !== parent || event.data?.type !== 'conversation-panel.connect' || !event.ports[0]) return;
+  connected = true;
+  locale = String(event.data.locale).startsWith('zh') ? 'zh' : 'en';
+  document.documentElement.lang = locale;
+  const channel = event.ports[0];
+  if (!event.data.capabilities.includes('audit.read')) {
+    status = 'notAuthorized';
+    render();
+    channel.close();
+    return;
+  }
+  render();
+  channel.onmessage = ({ data }) => {
+    if (data?.type !== 'audit.result') return;
+    const next = Array.isArray(data.rows) ? data.rows.filter(row => row && typeof row.appName === 'string'
+      && typeof row.callId === 'string' && Object.hasOwn(outcomes, row.outcome)) : [];
+    const nextStatus = Array.isArray(data.rows) ? 'empty'
+      : data.code === 'AUDIT_NOT_CONFIGURED' ? 'notConfigured' : 'unavailable';
+    if (status !== nextStatus || JSON.stringify(rows) !== JSON.stringify(next)) {
+      rows = next;
+      status = nextStatus;
+      render();
+    }
+    timer = setTimeout(() => channel.postMessage({ type: 'audit.read' }), 3500);
+  };
+  channel.postMessage({ type: 'audit.read' });
+  window.addEventListener('pagehide', () => {
+    clearTimeout(timer);
+    channel.close();
+  }, { once: true });
+});
+render();
+</script>
+</body>
+</html>

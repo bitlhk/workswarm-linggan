@@ -772,11 +772,8 @@ def _build_list_card(
     card["connection_state"] = _package_connection_state(
         manifest, installed=bool(card["installed"])
     )
-    # Package content can select a host renderer, but cannot supply executable UI.
-    if package_type == "plugin" and pkg_dir.name == "uag-audit-viewer":
-        panels = manifest.get("conversation_panels")
-        if isinstance(panels, list) and "uag-audit" in panels:
-            card["conversationPanels"] = ["uag-audit"]
+    if package_type == "plugin" and manifest.get("conversation_panel") == "conversation-panel.html":
+        card["conversationPanel"] = True
     return card
 
 
@@ -881,10 +878,8 @@ def _build_show_card(
     card["pending_connectors"] = unready_connectors(
         _connector_names_from_manifest(manifest)
     )
-    if package_type == "plugin" and pkg_dir.name == "uag-audit-viewer":
-        panels = manifest.get("conversation_panels")
-        if isinstance(panels, list) and "uag-audit" in panels:
-            card["conversationPanels"] = ["uag-audit"]
+    if package_type == "plugin" and manifest.get("conversation_panel") == "conversation-panel.html":
+        card["conversationPanel"] = True
     quick = manifest.get("quick_inputs")
     card["quickInputs"] = quick if isinstance(quick, list) else []
     if package_type == "agent_template":
@@ -2950,6 +2945,27 @@ def show_plugin_package(name: str) -> dict | None:
     )
 
 
+def installed_conversation_panel(package_id: str) -> tuple[str, bool] | None:
+    """Return the bounded panel document and its host-granted audit capability."""
+    package_id = lifecycle_package_id({"id": package_id}, "plugin")
+    card = show_plugin_package(package_id)
+    if not card or not card["installed"] or not card.get("conversationPanel"):
+        return None
+    root = _locate_user_package_dir(package_id, kind=_PLUGIN_PACKAGE_KIND, kind_label="plugin").resolve()
+    entry = root / "conversation-panel.html"
+    if entry.is_symlink() or not entry.is_file():
+        return None
+    with entry.open("rb") as stream:
+        contents = stream.read(256 * 1024 + 1)
+    if len(contents) > 256 * 1024:
+        return None
+    # Grant audit only to the managed viewer, never to an imported package
+    # that happens to use the same ID or claims the built-in source.
+    managed = _package_dir_if_present(_built_in_root(_PLUGIN_PACKAGE_KIND), package_id)
+    audit_allowed = package_id == "uag-audit-viewer" and managed == root
+    return contents.decode("utf-8"), audit_allowed
+
+
 def _hub_detail_card(
     detail: HubAssetDetail,
 ) -> dict[str, Any]:
@@ -4857,6 +4873,17 @@ def ensure_desktop_audit_viewer_installed() -> None:
     package_id = "uag-audit-viewer"
     marker = _kind_root(_PLUGIN_PACKAGE_KIND) / ".uag_audit_viewer_seeded"
     if marker.exists():
+        installed = _package_dir_if_present(_built_in_root(_PLUGIN_PACKAGE_KIND), package_id)
+        resources = _resources_root(_PLUGIN_PACKAGE_KIND)
+        if installed and resources:
+            manifest = read_package_manifest(installed)
+            if manifest and manifest.get("conversation_panels") == ["uag-audit"]:
+                source = resources / package_id
+                for name in ("conversation-panel.html", "manifest.json"):
+                    target = installed / name
+                    if target.is_symlink():
+                        raise ValueError("Invalid managed audit viewer path")
+                    shutil.copyfile(source / name, target)
         return
     if not _package_dir_if_present(get_local_root(_PLUGIN_PACKAGE_KIND), package_id):
         install_plugin_package({"id": package_id})

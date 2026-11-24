@@ -44,28 +44,45 @@ def _run(coro):
     return _asyncio.run(coro)
 
 
-def test_audit_viewer_contributes_panel_only_while_installed(extension_workspace, tmp_path):
+def test_audit_viewer_contributes_panel_only_while_installed(extension_workspace, tmp_path, monkeypatch):
+    monkeypatch.setattr(catalog, "get_equipment_resources_plugin_packages_dir", lambda: None)
     repo = Path(__file__).resolve().parents[4]
-    package_dir = repo / "examples" / "uag-audit-viewer"
+    package_dir = repo / "jiuwenswarm/resources/agent/workspace/plugins/plugin_packages/uag-audit-viewer"
     archive = tmp_path / "uag-audit-viewer.zip"
     with zipfile.ZipFile(archive, "w") as bundle:
-        for name in ("manifest.json", "README.md"):
+        for name in ("manifest.json", "conversation-panel.html"):
             bundle.write(package_dir / name, f"uag-audit-viewer/{name}")
+        bundle.write(repo / "examples/uag-audit-viewer/README.md", "uag-audit-viewer/README.md")
 
     def visible():
         card = catalog.show_plugin_package("uag-audit-viewer")
-        return bool(card and card["installed"] and card.get("conversationPanels") == ["uag-audit"])
+        return bool(card and card["installed"] and card.get("conversationPanel"))
 
     assert not visible()
     imported = _run(catalog.import_plugin_package_from_source({"path": str(archive)}))
     catalog.install_plugin_package(imported)
     assert visible()
     assert any(
-        card["id"] == "uag-audit-viewer" and card.get("conversationPanels") == ["uag-audit"]
+        card["id"] == "uag-audit-viewer" and card.get("conversationPanel")
         for card in catalog.list_plugin_packages({"filter": "mine"})
     )
+    document, can_read_audit = catalog.installed_conversation_panel(imported["id"])
+    assert "conversation-panel.connect" in document
+    assert not can_read_audit
     catalog.uninstall_plugin_package({"id": imported["id"]})
     assert not visible()
+    assert catalog.installed_conversation_panel(imported["id"]) is None
+
+
+def test_managed_viewer_seeds_panel_and_keeps_uninstall(extension_workspace, monkeypatch):
+    repo = Path(__file__).resolve().parents[4]
+    shelf = repo / "jiuwenswarm/resources/agent/workspace/plugins/plugin_packages"
+    monkeypatch.setattr(catalog, "get_equipment_resources_plugin_packages_dir", lambda: shelf)
+    catalog.ensure_desktop_audit_viewer_installed()
+    assert catalog.installed_conversation_panel("uag-audit-viewer")[1] is True
+    catalog.uninstall_plugin_package({"id": "uag-audit-viewer"})
+    catalog.ensure_desktop_audit_viewer_installed()
+    assert catalog.installed_conversation_panel("uag-audit-viewer") is None
 
 
 def test_normalize_agent_group_display_identity_preserves_binding_and_asset_id():

@@ -1,31 +1,8 @@
 {
-  "gatewayAudit": {
-    "title": "Gateway audit",
+  "conversationPluginPanel": {
     "back": "Task details",
-    "filter": "Filter by app",
-    "all": "All",
-    "passed": "{{count}} allowed",
-    "denied": "{{count}} blocked",
-    "failed": "{{count}} failed",
-    "unavailable": "Gateway audit is temporarily unavailable.",
-    "notConfigured": "Gateway audit is not configured. Contact your administrator.",
-    "empty": "No gateway calls to display.",
-    "read": "Read-only query",
-    "callId": "Call ID",
-    "appId": "Application ID",
-    "traceId": "Trace ID",
-    "reasonCode": "Gateway reason code",
-    "callDetails": "Call details",
-    "unknownTime": "Time unavailable",
-    "released": "Allowed",
-    "rejected": "Blocked",
-    "error": "Failed",
-    "wealth": "Wealth Assistant",
-    "loan": "Loan Assistant",
-    "permission": "Current permissions do not allow this tool.",
-    "mismatch": "The application does not match the registered route.",
-    "expired": "The Linggan session has expired.",
-    "unverified": "The gateway could not verify authorization."
+    "loading": "Opening plugin panel…",
+    "unavailable": "The plugin panel is unavailable."
   },
   "pluginReplacement": {
     "title": "Plugin already exists",
