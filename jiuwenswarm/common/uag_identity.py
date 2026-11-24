@@ -34,21 +34,29 @@ def _offers_uat_mcp_version(url: httpx.URL) -> bool:
     return binding is not None and binding.owns(url)
 
 
+def parse_trusted_origin(value: str) -> httpx.URL:
+    url = httpx.URL(value.strip())
+    if (
+        url.scheme != "https" or not url.host or url.userinfo
+        or url.path != "/" or url.query or url.fragment
+        or "*" in url.host or url.host.endswith(".") or url.port == 0
+    ):
+        raise ValueError("UAG origins must be exact HTTPS origins without paths or wildcards")
+    return url
+
+
 def trusted_origins() -> set[tuple[str, int]]:
     """Read the desktop administrator's exact HTTPS origin allowlist."""
+    from jiuwenswarm.common.uag_audit import audit_binding
+
     result = set()
     for value in os.environ.get("JIUWENSWARM_UAG_ORIGINS", "").split(","):
-        value = value.strip()
-        if not value:
-            continue
-        url = httpx.URL(value)
-        if (
-            url.scheme != "https" or not url.host or url.userinfo
-            or url.path != "/" or url.query or url.fragment
-            or "*" in url.host or url.host.endswith(".")
-        ):
-            raise ValueError("UAG origins must be exact HTTPS origins without paths or wildcards")
-        result.add((url.host.lower(), url.port or 443))
+        if value.strip():
+            url = parse_trusted_origin(value)
+            result.add((url.host, url.port or 443))
+    binding = audit_binding()
+    if binding is not None:
+        result.add((binding.reader.host, binding.reader.port or 443))
     return result
 
 
@@ -107,13 +115,13 @@ async def inject_uag_identity(request: httpx.Request) -> None:
 
 def protect_client(client: httpx.AsyncClient) -> httpx.AsyncClient:
     """Attach destination checks without replacing existing authentication."""
-    if os.environ.get("JIUWENSWARM_UAG_ORIGINS", "").strip():
-        trusted_origins()  # Fail closed on malformed configuration.
+    from jiuwenswarm.common.uag_audit import audit_binding, observe
+
+    if trusted_origins():
         hooks = client.event_hooks["request"]
         if inject_uag_identity not in hooks:
             hooks.append(inject_uag_identity)
-        from jiuwenswarm.common.uag_audit import enabled, observe
-        if enabled() and observe not in client.event_hooks["response"]:
+        if audit_binding() is not None and observe not in client.event_hooks["response"]:
             client.event_hooks["response"].append(observe)
     return client
 
@@ -137,9 +145,8 @@ def create_uag_http_client(
 def apply_uag_mcp_patch() -> None:
     """Install transport-local hooks for SSE and both Streamable HTTP APIs."""
     global _PATCHED
-    if _PATCHED or not os.environ.get("JIUWENSWARM_UAG_ORIGINS", "").strip():
+    if _PATCHED or not trusted_origins():
         return
-    trusted_origins()
     from anyio.abc import ObjectReceiveStream, ObjectSendStream
     from mcp import types
     from mcp.client import sse, streamable_http

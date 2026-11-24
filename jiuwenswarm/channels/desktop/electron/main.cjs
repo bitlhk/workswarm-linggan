@@ -268,7 +268,8 @@ function spawnService(name, ports, extraArgs = []) {
     JIUWENSWARM_DESKTOP: '1',
     JIUWENSWARM_ELECTRON: '1',
     ...((name === 'agent' || name === 'gateway'
-      || (name === 'web' && process.env.JIUWENSWARM_WORKSWARM_UAT_AUDIT === '1')) ? desktopSso?.environment : {}),
+      || (name === 'web' && process.env.JIUWENSWARM_UAG_AUDIT_ORIGIN?.trim()
+        && process.env.JIUWENSWARM_UAG_AUDIT_TENANT?.trim())) ? desktopSso?.environment : {}),
   };
   if (hasCdp && browserTargetResolver && !forceManagedBrowser) {
     const targetMcpDiagnosticLog = path.join(

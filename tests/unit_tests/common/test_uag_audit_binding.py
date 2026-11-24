@@ -1,6 +1,11 @@
+import asyncio
+import json
+import sqlite3
+
 import httpx
 import pytest
 
+from jiuwenswarm.common import uag_audit, uag_identity
 from jiuwenswarm.common.uag_audit import audit_binding
 from jiuwenswarm.common.uag_identity import _offers_uat_mcp_version
 
@@ -10,8 +15,8 @@ TENANT = "de68909f-a11a-472d-9a88-d7ea5293d216"
 
 @pytest.fixture
 def configured(monkeypatch):
-    monkeypatch.setenv("JIUWENSWARM_WORKSWARM_UAT_AUDIT", "1")
-    monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://gateway.example.test,https://other.example.test")
+    monkeypatch.delenv("JIUWENSWARM_WORKSWARM_UAT_AUDIT", raising=False)
+    monkeypatch.delenv("JIUWENSWARM_UAG_ORIGINS", raising=False)
     monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_ORIGIN", "https://gateway.example.test")
     monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_TENANT", TENANT.upper())
 
@@ -19,6 +24,7 @@ def configured(monkeypatch):
 def test_receipts_use_the_configured_origin_and_tenant(configured):
     binding = audit_binding()
     assert binding is not None
+    assert uag_identity.trusted_origins() == {("gateway.example.test", 443)}
     assert str(binding.reader) == "https://gateway.example.test/workswarm/audit/receipts"
     assert binding.owns(httpx.URL(f"https://gateway.example.test/gateway/{TENANT}/customers/mcp"))
     assert not binding.owns(httpx.URL(f"https://other.example.test/gateway/{TENANT}/customers/mcp"))
@@ -27,12 +33,22 @@ def test_receipts_use_the_configured_origin_and_tenant(configured):
 
 
 @pytest.mark.parametrize("origin", [
-    "https://unknown.example.test", "http://gateway.example.test",
+    "", "http://gateway.example.test", "https://*.example.test",
+    "https://user@gateway.example.test",
     "https://gateway.example.test/other", "https://gateway.example.test/?x=1",
 ])
 def test_bad_reader_origin_does_not_enable_audit(configured, monkeypatch, origin):
     monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_ORIGIN", origin)
     assert audit_binding() is None
+    assert not uag_identity.trusted_origins()
+
+
+@pytest.mark.parametrize("tenant", ["", "bad-uuid", "00000000-0000-0000-0000-000000000000"])
+def test_missing_or_invalid_tenant_does_not_trust_audit_origin(configured, monkeypatch, tenant):
+    monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_TENANT", tenant)
+    monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://another.example.test")
+    assert audit_binding() is None
+    assert uag_identity.trusted_origins() == {("another.example.test", 443)}
 
 
 def test_mcp_revision_override_requires_explicit_path_and_gateway(configured, monkeypatch):
@@ -43,3 +59,40 @@ def test_mcp_revision_override_requires_explicit_path_and_gateway(configured, mo
     monkeypatch.setenv("JIUWENSWARM_UAG_MCP_20250326_PATHS", path)
     assert _offers_uat_mcp_version(url)
     assert not _offers_uat_mcp_version(httpx.URL(f"https://other.example.test{path}"))
+
+
+def test_same_package_receipts_are_read_by_conversation(configured, monkeypatch, tmp_path):
+    asyncio.run(check_conversation_receipts(monkeypatch, tmp_path))
+
+
+async def check_conversation_receipts(monkeypatch, tmp_path):
+    database = tmp_path / "receipts.sqlite3"
+    monkeypatch.setattr(uag_audit, "_database", lambda binding: sqlite3.connect(database))
+    call_a = "037ac42e-0ac1-4048-9a81-000000000001"
+    call_b = "037ac42e-0ac1-4048-9a81-000000000002"
+    session_a, session_b = "web_session_a", "web_session_b"
+    url = f"https://gateway.example.test/gateway/{TENANT}/same-package/mcp"
+    for session, call in ((session_a, call_a), (session_b, call_b)):
+        request = httpx.Request("POST", url, json={"method": "tools/call"}, extensions={
+            "workswarm_audit_session": session,
+        })
+        await uag_audit.observe(httpx.Response(200, request=request, headers={"x-uag-call-id": call}))
+
+    async_client = httpx.AsyncClient
+
+    def respond(request):
+        payload = json.loads(request.content)
+        assert request.url.path == "/workswarm/audit/receipts"
+        assert payload["tenantId"] == TENANT
+        return httpx.Response(200, json={"rows": [
+            {"callId": call, "appId": "same-package"} for call in payload["callIds"]
+        ]})
+
+    def client_factory(**options):
+        return async_client(transport=httpx.MockTransport(respond), **options)
+
+    monkeypatch.setattr(httpx, "AsyncClient", client_factory)
+    monkeypatch.setattr(uag_identity, "protect_client", lambda client: client)
+    assert await uag_audit.read_conversation(session_a) == [{"callId": call_a, "appId": "same-package"}]
+    assert await uag_audit.read_conversation(session_b) == [{"callId": call_b, "appId": "same-package"}]
+    assert await uag_audit.read_conversation("web_session_c") == []

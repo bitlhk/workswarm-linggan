@@ -8,10 +8,14 @@ This desktop build installs the bundled viewer on first launch. Open a conversat
 
 The package declares the host-provided audit panel. Receipt retrieval requires a WorkSwarm host and a UAG deployment configured for authorized audit reads.
 
-在 WorkSwarm 宿主配置中启用 `JIUWENSWARM_WORKSWARM_UAT_AUDIT=1`。将网关的 HTTPS origin 加入 `JIUWENSWARM_UAG_ORIGINS`，设置 `JIUWENSWARM_UAG_AUDIT_ORIGIN` 为同一个 origin，并将 `JIUWENSWARM_UAG_AUDIT_TENANT` 设置为网关租户 UUID。审计读取接口和被观察的 Streamable HTTP MCP 调用使用同一个网关。使用私有 CA 的联验环境可设置 `JIUWENSWARM_UAG_AUDIT_CA_FILE`，证书文件须放在 WorkSwarm 数据目录内。查看器包无需保存凭据。
+管理员随桌面版下发两项宿主配置。将 `JIUWENSWARM_UAG_AUDIT_ORIGIN` 设为网关的 HTTPS origin，将 `JIUWENSWARM_UAG_AUDIT_TENANT` 设为网关租户 UUID。两项有效后，宿主会信任该网关并启用审计。用户登录灵感后即可在对话右侧查看回执。已有的 `JIUWENSWARM_UAG_ORIGINS` 仍可用于其他 UAG 调用。使用私有 CA 的联验环境可设置 `JIUWENSWARM_UAG_AUDIT_CA_FILE`，证书文件须放在 WorkSwarm 数据目录内。
 
-Set `JIUWENSWARM_WORKSWARM_UAT_AUDIT=1`, add the gateway HTTPS origin to `JIUWENSWARM_UAG_ORIGINS`, and set `JIUWENSWARM_UAG_AUDIT_ORIGIN` and `JIUWENSWARM_UAG_AUDIT_TENANT` to that origin and the gateway tenant UUID. The receipt reader and observed Streamable HTTP MCP calls use the same gateway. A private CA can be supplied with `JIUWENSWARM_UAG_AUDIT_CA_FILE` under the WorkSwarm data directory. The viewer package stores no credentials.
+Administrators provision `JIUWENSWARM_UAG_AUDIT_ORIGIN` and `JIUWENSWARM_UAG_AUDIT_TENANT` with the gateway HTTPS origin and tenant UUID. A valid pair enables audit and trusts that exact gateway. Users sign in to Linggan and open the conversation sidebar. The existing `JIUWENSWARM_UAG_ORIGINS` remains available for other gateway calls. With a private CA, set `JIUWENSWARM_UAG_AUDIT_CA_FILE` to a certificate under the WorkSwarm data directory.
 
 如果网关已登记的 MCP 资源仅支持 `2025-03-26`，将对应的网关路径填入 `JIUWENSWARM_UAG_MCP_20250326_PATHS`，多个路径以逗号分隔。其他 MCP 调用使用 SDK 默认协商。
 
 For registered gateway MCP routes that require `2025-03-26`, list the exact paths in `JIUWENSWARM_UAG_MCP_20250326_PATHS`, separated by commas. Other MCP calls use normal SDK negotiation.
+
+同一个应用可在多个对话中使用。WorkSwarm 按对话保存网关返回的调用号，打开侧栏时只请求当前对话的回执。UAG 根据当前用户、租户和已登记应用校验回执读取权限。
+
+The same application can run in several conversations. WorkSwarm stores gateway call IDs per conversation and requests only that conversation's receipts. UAG checks the current user, tenant, and registered application before returning a receipt.

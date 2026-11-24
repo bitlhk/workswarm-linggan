@@ -1,4 +1,4 @@
-"""Per-conversation receipt IDs observed at the isolated desktop transport."""
+"""Per-conversation receipt IDs observed by the desktop transport."""
 
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
@@ -23,10 +23,6 @@ _TTL_SECONDS = 1800
 _LOGGER = logging.getLogger(__name__)
 
 
-def enabled() -> bool:
-    return os.environ.get("JIUWENSWARM_WORKSWARM_UAT_AUDIT") == "1"
-
-
 @dataclass(frozen=True)
 class AuditBinding:
     reader: httpx.URL
@@ -41,17 +37,12 @@ class AuditBinding:
 
 
 def audit_binding() -> AuditBinding | None:
-    if not enabled():
-        return None
-    from jiuwenswarm.common.uag_identity import is_uag_url
+    from jiuwenswarm.common.uag_identity import parse_trusted_origin
 
     try:
-        reader = httpx.URL(os.environ.get("JIUWENSWARM_UAG_AUDIT_ORIGIN", ""))
+        reader = parse_trusted_origin(os.environ.get("JIUWENSWARM_UAG_AUDIT_ORIGIN", ""))
         tenant = UUID(os.environ.get("JIUWENSWARM_UAG_AUDIT_TENANT", ""))
-        if (
-            tenant.int == 0 or reader.path != "/" or reader.query or reader.fragment
-            or not reader.host or not is_uag_url(reader)
-        ):
+        if tenant.int == 0:
             return None
         return AuditBinding(reader.copy_with(path=_AUDIT_PATH), str(tenant))
     except (ValueError, httpx.InvalidURL):
@@ -60,7 +51,7 @@ def audit_binding() -> AuditBinding | None:
 
 @contextmanager
 def bind_conversation(session_id: str):
-    token = _SESSION.set(session_id if enabled() and _SESSION_ID.fullmatch(session_id or "") else "")
+    token = _SESSION.set(session_id if _SESSION_ID.fullmatch(session_id or "") else "")
     try:
         yield
     finally:
@@ -146,11 +137,11 @@ async def read_conversation(session_id: str) -> list[dict]:
         raise
     if not calls:
         return []
-    from jiuwenswarm.common.utils import get_user_workspace_dir
-
     ca = ssl.create_default_context()
     ca_name = os.environ.get("JIUWENSWARM_UAG_AUDIT_CA_FILE", "")
     if ca_name:
+        from jiuwenswarm.common.utils import get_user_workspace_dir
+
         profile = Path(get_user_workspace_dir()).resolve(strict=True)
         ca_path = (profile / ca_name).resolve(strict=True)
         if not ca_path.is_relative_to(profile) or not ca_path.is_file():
