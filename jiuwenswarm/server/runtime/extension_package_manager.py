@@ -4872,10 +4872,29 @@ def ensure_desktop_audit_viewer_installed() -> None:
     """Seed the bundled viewer once per desktop profile."""
     package_id = "uag-audit-viewer"
     marker = _kind_root(_PLUGIN_PACKAGE_KIND) / ".uag_audit_viewer_seeded"
+    resources = _resources_root(_PLUGIN_PACKAGE_KIND)
+    if resources is None or not (resources / package_id / "manifest.json").is_file():
+        return
+
+    legacy = Path(extended_path(get_local_root(_PLUGIN_PACKAGE_KIND) / package_id))
+    if legacy.is_dir():
+        # Keep the old files for recovery, outside the active package catalog.
+        # The viewer with audit access must come from the bundled resource.
+        should_install = not marker.exists() or is_plugin_allowed(package_id)
+        archive = Path(tempfile.mkdtemp(prefix=f".{package_id}-legacy-", dir=legacy.parent)) / package_id
+        legacy.rename(archive)
+        try:
+            if should_install:
+                install_plugin_package({"id": package_id})
+        except Exception:
+            archive.rename(legacy)
+            archive.parent.rmdir()
+            raise
+        marker.touch()
+
     if marker.exists():
         installed = _package_dir_if_present(_built_in_root(_PLUGIN_PACKAGE_KIND), package_id)
-        resources = _resources_root(_PLUGIN_PACKAGE_KIND)
-        if installed and resources:
+        if installed:
             from packaging.version import Version
 
             manifest = read_package_manifest(installed)
@@ -4888,8 +4907,7 @@ def ensure_desktop_audit_viewer_installed() -> None:
                         raise ValueError("Invalid managed audit viewer path")
                     shutil.copyfile(source / name, target)
         return
-    if not _package_dir_if_present(get_local_root(_PLUGIN_PACKAGE_KIND), package_id):
-        install_plugin_package({"id": package_id})
+    install_plugin_package({"id": package_id})
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.touch()
 
