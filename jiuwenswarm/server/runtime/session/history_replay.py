@@ -275,6 +275,12 @@ def _read_prefix(
         records.append(record)
 
     with path.open("rb") as source:
+        opened_identity = _identity(os.fstat(source.fileno()))
+        # Windows can report different ctime values for path and handle stats.
+        # Match the file and content metadata across APIs, then compare the
+        # complete fingerprints using the same API before and after reading.
+        if opened_identity[:4] != identity[:4]:
+            raise HistoryReplayError("History changed before restore", code="HISTORY_RESTORE_CHANGED")
         if path.suffix.lower() != ".jsonl":
             if start or end > limits.max_record_bytes:
                 raise HistoryReplayError("Legacy history requires bounded migration", code="HISTORY_RESTORE_LIMIT")
@@ -302,7 +308,7 @@ def _read_prefix(
                 keep(record, len(raw), offset)
                 if _is_voice(record):
                     voice_end = source.tell()
-        if _identity(os.fstat(source.fileno())) != identity or _identity(path.stat()) != identity:
+        if _identity(os.fstat(source.fileno())) != opened_identity or _identity(path.stat()) != identity:
             raise HistoryReplayError("History changed during restore", code="HISTORY_RESTORE_CHANGED")
     if voice_end is not None and path.suffix.lower() == ".jsonl":
         _remember(path, _HistoryHead(identity, voice_end))
