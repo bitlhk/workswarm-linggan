@@ -241,16 +241,17 @@ function appLabel(name) {
   return Object.hasOwn(appLabels, name) ? t(appLabels[name]) : name;
 }
 
-function appBadge(name) {
+function appBadge(row, label) {
   const badge = node('span', 'uag-audit-app');
-  badge.dataset.appColor = [...name].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 4, 0);
-  badge.append(node('i', 'uag-audit-app-dot'), node('span', '', appLabel(name)));
+  badge.dataset.appColor = [...row.appId].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 4, 0);
+  badge.title = row.appId;
+  badge.append(node('i', 'uag-audit-app-dot'), node('span', '', label));
   return badge;
 }
 
 function receipt(row) {
   const data = node('dl');
-  for (const [key, value] of [['callId', row.callId], ['appId', row.appName],
+  for (const [key, value] of [['callId', row.callId], ['appId', row.appId],
     ['traceId', row.traceId], ['reasonCode', row.reasonCode]]) {
     if (!value) continue;
     const entry = node('dd');
@@ -260,10 +261,11 @@ function receipt(row) {
   return data;
 }
 
-function card(row, expanded) {
+function card(row, expanded, label) {
   const article = node('article', 'uag-audit-card');
   article.dataset.outcome = row.outcome;
   article.dataset.callId = row.callId;
+  article.dataset.appId = row.appId;
   article.dataset.testid = 'application-plugin-gateway-audit-card';
   const operation = row.toolName === 'read' && row.resourceName === 'HTTP API' ? t('read') : row.toolName;
   const operationText = row.resourceName + ' · ' + operation;
@@ -279,16 +281,16 @@ function card(row, expanded) {
   summary.append(node('span', '', '›'));
   if (row.outcome === 'released') {
     details.classList.add('uag-audit-compact');
-    const label = node('span', 'uag-audit-compact-operation', operationText);
-    label.title = operationText;
-    summary.append(appBadge(row.appName), label, outcome);
+    const operationLabel = node('span', 'uag-audit-compact-operation', operationText);
+    operationLabel.title = operationText;
+    summary.append(appBadge(row, label), operationLabel, outcome);
     const body = node('div', 'uag-audit-compact-receipt');
     body.append(node('p', '', operationText), meta, receipt(row));
     details.append(summary, body);
     article.append(details);
   } else {
     const title = node('div', 'uag-audit-card-header');
-    title.append(appBadge(row.appName), outcome);
+    title.append(appBadge(row, label), outcome);
     article.append(title, node('p', 'uag-audit-operation', operationText));
     if (row.reasonCode) {
       const reason = Object.hasOwn(reasons, row.reasonCode) ? t(reasons[row.reasonCode]) : row.reasonCode;
@@ -313,22 +315,32 @@ function render(forceFollow = false) {
     return;
   }
   const apps = new Map();
-  for (const row of rows) apps.set(row.appName, (apps.get(row.appName) ?? 0) + 1);
+  for (const row of rows) {
+    const previous = apps.get(row.appId);
+    apps.set(row.appId, { name: appLabel(row.appName), count: (previous?.count ?? 0) + 1 });
+  }
+  const labels = new Map();
+  for (const { name } of apps.values()) labels.set(name, (labels.get(name) ?? 0) + 1);
+  const labelFor = id => {
+    const { name } = apps.get(id);
+    return labels.get(name) > 1 ? name + ' · ' + id.slice(0, 8) : name;
+  };
   if (!apps.has(selectedApp)) selectedApp = null;
   const filters = node('div', 'uag-audit-apps');
   filters.setAttribute('role', 'group');
   filters.setAttribute('aria-label', t('filter'));
-  for (const [name, count] of [[null, rows.length], ...apps]) {
-    const button = node('button', '', (name ? appLabel(name) : t('all')) + ' ' + count);
+  for (const id of [null, ...apps.keys()]) {
+    const button = node('button', '', id ? labelFor(id) + ' ' + apps.get(id).count : t('all') + ' ' + rows.length);
     button.type = 'button';
-    button.setAttribute('aria-pressed', String(name === selectedApp));
+    if (id) button.title = id;
+    button.setAttribute('aria-pressed', String(id === selectedApp));
     button.addEventListener('click', () => {
-      selectedApp = name;
+      selectedApp = id;
       render(true);
     });
     filters.append(button);
   }
-  const visible = selectedApp ? rows.filter(row => row.appName === selectedApp) : rows;
+  const visible = selectedApp ? rows.filter(row => row.appId === selectedApp) : rows;
   const stats = node('div', 'uag-audit-summary');
   stats.setAttribute('aria-live', 'polite');
   for (const [outcome, label] of [['released', 'passed'], ['denied', 'denied'], ['failed', 'failed']]) {
@@ -339,7 +351,7 @@ function render(forceFollow = false) {
     stats.append(stat);
   }
   header.append(filters, stats);
-  for (const row of visible) list.append(card(row, expanded.has(row.callId)));
+  for (const row of visible) list.append(card(row, expanded.has(row.callId), labelFor(row.appId)));
   list.scrollTop = follow ? list.scrollHeight : top;
 }
 
@@ -360,7 +372,8 @@ window.addEventListener('message', event => {
   render();
   channel.onmessage = ({ data }) => {
     if (data?.type !== 'audit.result') return;
-    const next = Array.isArray(data.rows) ? data.rows.filter(row => row && typeof row.appName === 'string'
+    const next = Array.isArray(data.rows) ? data.rows.filter(row => row && typeof row.appId === 'string' && row.appId
+      && typeof row.appName === 'string'
       && typeof row.callId === 'string' && Object.hasOwn(outcomes, row.outcome)) : [];
     const nextStatus = Array.isArray(data.rows) ? 'empty'
       : data.code === 'AUDIT_NOT_CONFIGURED' ? 'notConfigured' : 'unavailable';

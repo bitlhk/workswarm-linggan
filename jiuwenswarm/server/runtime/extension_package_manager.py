@@ -4876,9 +4876,12 @@ def ensure_desktop_audit_viewer_installed() -> None:
         installed = _package_dir_if_present(_built_in_root(_PLUGIN_PACKAGE_KIND), package_id)
         resources = _resources_root(_PLUGIN_PACKAGE_KIND)
         if installed and resources:
+            from packaging.version import Version
+
             manifest = read_package_manifest(installed)
-            if manifest and manifest.get("conversation_panels") == ["uag-audit"]:
-                source = resources / package_id
+            source = resources / package_id
+            bundled = read_package_manifest(source)
+            if manifest and bundled and Version(manifest["version"]) < Version(bundled["version"]):
                 for name in ("conversation-panel.html", "manifest.json"):
                     target = installed / name
                     if target.is_symlink():

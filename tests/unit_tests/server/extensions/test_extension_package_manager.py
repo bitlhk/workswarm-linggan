@@ -80,6 +80,13 @@ def test_managed_viewer_seeds_panel_and_keeps_uninstall(extension_workspace, mon
     monkeypatch.setattr(catalog, "get_equipment_resources_plugin_packages_dir", lambda: shelf)
     catalog.ensure_desktop_audit_viewer_installed()
     assert catalog.installed_conversation_panel("uag-audit-viewer")[1] is True
+    installed = catalog._built_in_root(PLUGIN_PACKAGES) / "uag-audit-viewer"
+    manifest_path = installed / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest_path.write_text(json.dumps({**manifest, "version": "0.2.0"}), encoding="utf-8")
+    (installed / "conversation-panel.html").write_text("<p>Previous panel</p>", encoding="utf-8")
+    catalog.ensure_desktop_audit_viewer_installed()
+    assert "row.appId" in catalog.installed_conversation_panel("uag-audit-viewer")[0]
     catalog.uninstall_plugin_package({"id": "uag-audit-viewer"})
     catalog.ensure_desktop_audit_viewer_installed()
     assert catalog.installed_conversation_panel("uag-audit-viewer") is None
