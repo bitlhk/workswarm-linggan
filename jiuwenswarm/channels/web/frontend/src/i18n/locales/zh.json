@@ -8,6 +8,7 @@
     "denied": "{{count}} 笔拦截",
     "failed": "{{count}} 笔失败",
     "unavailable": "网关审计暂不可用。",
+    "notConfigured": "此 WorkSwarm 尚未配置网关审计。请联系管理员。",
     "empty": "暂无可查看的网关调用记录。",
     "read": "只读查询",
     "callId": "调用编号",

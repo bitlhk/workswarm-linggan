@@ -55,7 +55,7 @@ export function GatewayAuditPanel({
   };
   const appLabel = (name: string) => appLabels[name] ? t('gatewayAudit.' + appLabels[name]) : name;
   const [liveRows, setLiveRows] = useState(NO_ROWS);
-  const [unavailable, setUnavailable] = useState(false);
+  const [status, setStatus] = useState<'empty' | 'unavailable' | 'notConfigured'>('empty');
   const [selectedApp, setSelectedApp] = useState<string | null>(null);
   useEffect(() => {
     if (rows || !sessionId) return;
@@ -68,15 +68,20 @@ export function GatewayAuditPanel({
           cache: 'no-store',
           signal: controller.signal,
         });
-        if (!response.ok) throw new Error('Audit unavailable');
         const data = await response.json();
+        if (!response.ok) {
+          if (data.code !== 'AUDIT_NOT_CONFIGURED') throw new Error('Audit unavailable');
+          setLiveRows(NO_ROWS);
+          setStatus('notConfigured');
+          return;
+        }
         if (!Array.isArray(data.rows)) throw new Error('Invalid gateway audit response');
         setLiveRows(data.rows);
-        setUnavailable(false);
+        setStatus('empty');
       } catch {
         if (!controller.signal.aborted) {
           setLiveRows(NO_ROWS);
-          setUnavailable(true);
+          setStatus('unavailable');
         }
       } finally {
         if (!controller.signal.aborted) timer = setTimeout(refresh, 3500);
@@ -148,7 +153,7 @@ export function GatewayAuditPanel({
           followLatest.current = target.scrollHeight - target.scrollTop - target.clientHeight < 32;
         }}
       >
-        {visibleRows.length === 0 && <p className="uag-audit-empty">{unavailable ? t('gatewayAudit.unavailable') : t('gatewayAudit.empty')}</p>}
+        {visibleRows.length === 0 && <p className="uag-audit-empty">{t(`gatewayAudit.${status}`)}</p>}
         {visibleRows.map((row) => {
           const Icon = outcomeIcon[row.outcome];
           const operation = row.toolName === 'read' && row.resourceName === 'HTTP API' ? t('gatewayAudit.read') : row.toolName;

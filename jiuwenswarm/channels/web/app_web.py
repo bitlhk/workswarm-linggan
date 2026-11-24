@@ -2426,10 +2426,10 @@ class _SpaStaticHandler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path == "/api/workswarm-uat/audit":
             import asyncio
-            from jiuwenswarm.common.uag_audit import enabled, read_conversation
+            from jiuwenswarm.common.uag_audit import audit_binding, read_conversation
             from jiuwenswarm.server.runtime.extension_package_manager import show_plugin_package
 
-            if not enabled() or not self.desktop_token:
+            if not self.desktop_token:
                 self._write_json(404, {"code": "AUDIT_UNAVAILABLE"})
                 return
             if self._check_desktop_access():
@@ -2441,6 +2441,9 @@ class _SpaStaticHandler(SimpleHTTPRequestHandler):
             viewer = show_plugin_package("uag-audit-viewer")
             if not viewer or not viewer.get("installed") or "uag-audit" not in viewer.get("conversationPanels", []):
                 self._write_json(404, {"code": "AUDIT_UNAVAILABLE"})
+                return
+            if audit_binding() is None:
+                self._write_json(503, {"code": "AUDIT_NOT_CONFIGURED"})
                 return
             query = parse_qs(parsed.query)
             if set(query) != {"session"} or len(query["session"]) != 1:
@@ -2921,6 +2924,13 @@ def main() -> None:
         if args.desktop_token is not None
         else os.getenv("JIUWENSWARM_DESKTOP_TOKEN", "")
     ).strip()
+    if desktop_token:
+        try:
+            from jiuwenswarm.server.runtime.extension_package_manager import ensure_desktop_audit_viewer_installed
+
+            ensure_desktop_audit_viewer_installed()
+        except Exception:
+            logger.warning("Could not install the bundled UAG audit viewer")
     _ConfiguredHandler.desktop_token = desktop_token
     _ConfiguredHandler.desktop_cookie_name = f"__wsdt{args.port}"
     _ConfiguredHandler.project_root = project_root

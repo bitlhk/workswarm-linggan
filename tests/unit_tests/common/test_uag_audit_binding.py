@@ -2,6 +2,7 @@ import httpx
 import pytest
 
 from jiuwenswarm.common.uag_audit import audit_binding
+from jiuwenswarm.common.uag_identity import _offers_uat_mcp_version
 
 
 TENANT = "de68909f-a11a-472d-9a88-d7ea5293d216"
@@ -32,3 +33,13 @@ def test_receipts_use_the_configured_origin_and_tenant(configured):
 def test_bad_reader_origin_does_not_enable_audit(configured, monkeypatch, origin):
     monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_ORIGIN", origin)
     assert audit_binding() is None
+
+
+def test_mcp_revision_override_requires_explicit_path_and_gateway(configured, monkeypatch):
+    path = f"/gateway/{TENANT}/customers/mcp"
+    url = httpx.URL(f"https://gateway.example.test{path}")
+    monkeypatch.delenv("JIUWENSWARM_UAG_MCP_20250326_PATHS", raising=False)
+    assert not _offers_uat_mcp_version(url)
+    monkeypatch.setenv("JIUWENSWARM_UAG_MCP_20250326_PATHS", path)
+    assert _offers_uat_mcp_version(url)
+    assert not _offers_uat_mcp_version(httpx.URL(f"https://other.example.test{path}"))

@@ -8,6 +8,7 @@
     "denied": "{{count}} blocked",
     "failed": "{{count}} failed",
     "unavailable": "Gateway audit is temporarily unavailable.",
+    "notConfigured": "Gateway audit is not configured. Contact your administrator.",
     "empty": "No gateway calls to display.",
     "read": "Read-only query",
     "callId": "Call ID",

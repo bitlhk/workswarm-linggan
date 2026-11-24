@@ -20,14 +20,18 @@ _UAT_MCP_LEGACY_PATHS = "JIUWENSWARM_UAG_MCP_20250326_PATHS"
 
 
 def _offers_uat_mcp_version(url: httpx.URL) -> bool:
-    """Use the registered revision only on explicitly enabled localhost routes."""
+    """Use the registered MCP revision on explicitly configured routes."""
     paths = {path.strip() for path in os.environ.get(_UAT_MCP_LEGACY_PATHS, "").split(",")}
-    return (
-        url.scheme == "https" and url.host == "localhost" and url.port == 24443
-        and not url.userinfo and not url.query and not url.fragment
-        and url.raw_path.decode("ascii") in paths and url.path.endswith("/mcp")
-        and is_uag_url(url)
-    )
+    if url.query or url.fragment or not url.path.endswith("/mcp") or url.raw_path.decode("ascii") not in paths:
+        return False
+    if not is_uag_url(url):
+        return False
+    if url.host == "localhost" and url.port == 24443:
+        return True
+    from jiuwenswarm.common.uag_audit import audit_binding
+
+    binding = audit_binding()
+    return binding is not None and binding.owns(url)
 
 
 def trusted_origins() -> set[tuple[str, int]]:

@@ -4852,6 +4852,18 @@ def install_plugin_package(params: dict) -> None:
     )
 
 
+def ensure_desktop_audit_viewer_installed() -> None:
+    """Seed the bundled viewer once per desktop profile."""
+    package_id = "uag-audit-viewer"
+    marker = _kind_root(_PLUGIN_PACKAGE_KIND) / ".uag_audit_viewer_seeded"
+    if marker.exists():
+        return
+    if not _package_dir_if_present(get_local_root(_PLUGIN_PACKAGE_KIND), package_id):
+        install_plugin_package({"id": package_id})
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+
+
 def _locate_user_package_dir(
     package_id: str, *, kind: str, kind_label: str
 ) -> Path:
