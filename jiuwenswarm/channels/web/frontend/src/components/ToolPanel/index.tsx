@@ -53,6 +53,8 @@ import './ToolPanel.css';
 import { SessionAssetList } from '../../features/sessionAssets/SessionAssetList';
 import { selectSessionAssets, useSessionAssetsStore } from '../../features/sessionAssets/sessionAssets';
 import { applicationTasksToTeamTasks, EMPTY_APPLICATION_TASKS, useApplicationTaskStore } from '../../applicationPlugins/taskProgressStore';
+import { GatewayAuditPanel } from '../../applicationPlugins/GatewayAuditPanel';
+import { usePluginPackageStore } from '../../stores/pluginPackageStore';
 
 /** 规划/性能模式下把 TodoItem 降级映射为 TeamTask，复用 TaskPlanningPanel 紧凑态样式 */
 function todoItemToTeamTask(todo: TodoItem): TeamTask {
@@ -490,6 +492,18 @@ export function ToolPanel({
   ]);
 
   const panelExpanded = mode === 'team' ? teamAreaExpanded : singleAgentPanelExpanded;
+  const loadPluginList = usePluginPackageStore(state => state.loadList);
+  const auditInstalled = usePluginPackageStore(state =>
+    state.installed['uag-audit-viewer'] === true
+    && state.localPackages.some(pkg => pkg.id === 'uag-audit-viewer' && pkg.conversationPanels?.includes('uag-audit')),
+  );
+  const [auditSession, setAuditSession] = useState('');
+  useEffect(() => {
+    if (panelExpanded && resolvedSessionId.startsWith('web_')) void loadPluginList('mine', { silent: true });
+  }, [panelExpanded, resolvedSessionId, loadPluginList]);
+  useEffect(() => {
+    if (!auditInstalled || !panelExpanded) setAuditSession('');
+  }, [auditInstalled, panelExpanded]);
 
   if (panelExpanded && mode !== 'auto_harness') {
     const isTeam = mode === 'team';
@@ -500,7 +514,15 @@ export function ToolPanel({
         data-testid={testId}
         className="bg-panel h-full overflow-hidden flex flex-1 flex-col min-w-[320px]"
       >
+        {auditInstalled && resolvedSessionId.startsWith('web_') && auditSession === resolvedSessionId ? (
+          <GatewayAuditPanel key={resolvedSessionId} sessionId={resolvedSessionId} onClose={() => setAuditSession('')} />
+        ) : (
         <div className="h-full bg-panel flex flex-col overflow-hidden">
+          {auditInstalled && resolvedSessionId.startsWith('web_') && (
+            <button type="button" className="self-end px-4 py-2 text-sm" onClick={() => setAuditSession(resolvedSessionId)}>
+              {t('gatewayAudit.title')}
+            </button>
+          )}
           <ExpandedPanel
             activeTab={isTeam ? teamAreaActiveTab : singleAgentPanelActiveTab}
             onTabChange={
@@ -588,6 +610,7 @@ export function ToolPanel({
             renderBrowserContent={() => <DesktopBrowserPane sessionId={resolvedSessionId} />}
           />
         </div>
+        )}
       </div>
     );
   }

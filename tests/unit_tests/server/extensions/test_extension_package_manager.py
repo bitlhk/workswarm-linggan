@@ -44,6 +44,30 @@ def _run(coro):
     return _asyncio.run(coro)
 
 
+def test_audit_viewer_contributes_panel_only_while_installed(extension_workspace, tmp_path):
+    repo = Path(__file__).resolve().parents[4]
+    package_dir = repo / "examples" / "uag-audit-viewer"
+    archive = tmp_path / "uag-audit-viewer.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        for name in ("manifest.json", "README.md"):
+            bundle.write(package_dir / name, f"uag-audit-viewer/{name}")
+
+    def visible():
+        card = catalog.show_plugin_package("uag-audit-viewer")
+        return bool(card and card["installed"] and card.get("conversationPanels") == ["uag-audit"])
+
+    assert not visible()
+    imported = _run(catalog.import_plugin_package_from_source({"path": str(archive)}))
+    catalog.install_plugin_package(imported)
+    assert visible()
+    assert any(
+        card["id"] == "uag-audit-viewer" and card.get("conversationPanels") == ["uag-audit"]
+        for card in catalog.list_plugin_packages({"filter": "mine"})
+    )
+    catalog.uninstall_plugin_package({"id": imported["id"]})
+    assert not visible()
+
+
 def test_normalize_agent_group_display_identity_preserves_binding_and_asset_id():
     identity = catalog.normalize_agent_group_display_identity(
         {

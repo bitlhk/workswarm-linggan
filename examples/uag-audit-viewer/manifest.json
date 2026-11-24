@@ -1,0 +1,12 @@
+{
+  "version": "0.1.0",
+  "package_type": "plugin",
+  "id": "uag-audit-viewer",
+  "display_name": {"zh": "UAG 审计查看器", "en": "UAG Audit Viewer"},
+  "display_description": {
+    "zh": "在对话右侧查看经过 UAG 的工具调用。",
+    "en": "View tool calls routed through UAG in the conversation sidebar."
+  },
+  "source": "local",
+  "conversation_panels": ["uag-audit"]
+}

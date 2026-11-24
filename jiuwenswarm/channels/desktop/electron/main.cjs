@@ -267,7 +267,8 @@ function spawnService(name, ports, extraArgs = []) {
     ...process.env,
     JIUWENSWARM_DESKTOP: '1',
     JIUWENSWARM_ELECTRON: '1',
-    ...((name === 'agent' || name === 'gateway') ? desktopSso?.environment : {}),
+    ...((name === 'agent' || name === 'gateway'
+      || (name === 'web' && process.env.JIUWENSWARM_WORKSWARM_UAT_AUDIT === '1')) ? desktopSso?.environment : {}),
   };
   if (hasCdp && browserTargetResolver && !forceManagedBrowser) {
     const targetMcpDiagnosticLog = path.join(

@@ -41,6 +41,7 @@ export interface PluginPackageSummary {
   source: PluginPackageSource;
   /** 包内头像 data URL；manifest.avatar 为空或解析失败则为 "" / 缺省。list/show 都下发。 */
   avatar?: string;
+  conversationPanels?: readonly 'uag-audit'[];
   /** 是否已安装；未登记时后端按目录存在视为 true。 */
   installed: boolean;
   /**

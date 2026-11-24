@@ -772,6 +772,11 @@ def _build_list_card(
     card["connection_state"] = _package_connection_state(
         manifest, installed=bool(card["installed"])
     )
+    # Package content can select a host renderer, but cannot supply executable UI.
+    if package_type == "plugin" and pkg_dir.name == "uag-audit-viewer":
+        panels = manifest.get("conversation_panels")
+        if isinstance(panels, list) and "uag-audit" in panels:
+            card["conversationPanels"] = ["uag-audit"]
     return card
 
 
@@ -876,6 +881,10 @@ def _build_show_card(
     card["pending_connectors"] = unready_connectors(
         _connector_names_from_manifest(manifest)
     )
+    if package_type == "plugin" and pkg_dir.name == "uag-audit-viewer":
+        panels = manifest.get("conversation_panels")
+        if isinstance(panels, list) and "uag-audit" in panels:
+            card["conversationPanels"] = ["uag-audit"]
     quick = manifest.get("quick_inputs")
     card["quickInputs"] = quick if isinstance(quick, list) else []
     if package_type == "agent_template":

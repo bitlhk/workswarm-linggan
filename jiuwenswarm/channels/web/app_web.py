@@ -2424,6 +2424,41 @@ class _SpaStaticHandler(SimpleHTTPRequestHandler):
         if self._dispatch_enterprise():
             return
         parsed = urlparse(self.path)
+        if parsed.path == "/api/workswarm-uat/audit":
+            import asyncio
+            from jiuwenswarm.common.uag_audit import enabled, read_conversation
+            from jiuwenswarm.server.runtime.extension_package_manager import show_plugin_package
+
+            if not enabled() or not self.desktop_token:
+                self._write_json(404, {"code": "AUDIT_UNAVAILABLE"})
+                return
+            if self._check_desktop_access():
+                return
+            # Same-origin desktop request. A session identifier is not an access token.
+            if self.headers.get("Sec-Fetch-Site") != "same-origin":
+                self._write_json(403, {"code": "AUDIT_SCOPE_REQUIRED"})
+                return
+            viewer = show_plugin_package("uag-audit-viewer")
+            if not viewer or not viewer.get("installed") or "uag-audit" not in viewer.get("conversationPanels", []):
+                self._write_json(404, {"code": "AUDIT_UNAVAILABLE"})
+                return
+            query = parse_qs(parsed.query)
+            if set(query) != {"session"} or len(query["session"]) != 1:
+                self._write_json(400, {"code": "AUDIT_REQUEST_INVALID"})
+                return
+            try:
+                rows = asyncio.run(read_conversation(query["session"][0]))
+                payload = json.dumps({"rows": rows}, ensure_ascii=False).encode()
+            except Exception:
+                self._write_json(503, {"code": "AUDIT_UNAVAILABLE"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         if parsed.path == "/oauth/hub/callback":
             from jiuwenswarm.channels.web.hub_oauth import complete
 
