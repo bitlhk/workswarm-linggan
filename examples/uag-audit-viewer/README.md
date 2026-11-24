@@ -8,9 +8,9 @@ This desktop build installs the bundled viewer on first launch. Open a conversat
 
 The package contains the panel page in `conversation-panel.html`. Desktop administrators can update the installed managed `uag-audit-viewer` package without rebuilding the desktop app. Reopen the panel to load the update. Desktop upgrades migrate the earlier manifest-only bundled viewer.
 
-管理员随桌面版下发两项宿主配置。灵感正式网关的 `JIUWENSWARM_UAG_AUDIT_ORIGIN` 为 `https://gateway.linggan.top`，`JIUWENSWARM_UAG_AUDIT_TENANT` 为网关租户 UUID。两项有效后，宿主会信任该网关并启用审计。业务 API 和 MCP 使用同一公网网关。用户登录灵感后即可在对话右侧查看回执。已有的 `JIUWENSWARM_UAG_ORIGINS` 仍可用于其他 UAG 调用。使用私有 CA 的隔离环境可设置 `JIUWENSWARM_UAG_AUDIT_CA_FILE`，证书文件须放在 WorkSwarm 数据目录内。
+管理员随桌面版下发两项宿主配置。灵感正式网关的 `JIUWENSWARM_UAG_AUDIT_ORIGIN` 为 `https://gateway.linggan.top`，`JIUWENSWARM_UAG_AUDIT_TENANT` 为网关租户 UUID。两项有效后，宿主启用灵感登录和审计，并以该网关作为此配置的唯一 UAG 地址。正式业务包的自定义 HTTP 工具和 `mcp.json` 都应填写公网已注册的业务路由。带应用 ID 的请求若指向其他地址，宿主会拦截。使用私有 CA 的隔离环境可设置 `JIUWENSWARM_UAG_AUDIT_CA_FILE`，证书文件须放在 WorkSwarm 数据目录内。
 
-For the Linggan deployment, administrators set `JIUWENSWARM_UAG_AUDIT_ORIGIN=https://gateway.linggan.top` and provision the gateway tenant UUID as `JIUWENSWARM_UAG_AUDIT_TENANT`. A valid pair enables audit and trusts that exact gateway. Users sign in to Linggan and open the conversation sidebar. The existing `JIUWENSWARM_UAG_ORIGINS` remains available for other gateway calls. With a private CA in an isolated environment, set `JIUWENSWARM_UAG_AUDIT_CA_FILE` to a certificate under the WorkSwarm data directory.
+For the Linggan deployment, administrators set `JIUWENSWARM_UAG_AUDIT_ORIGIN=https://gateway.linggan.top` and provision the gateway tenant UUID as `JIUWENSWARM_UAG_AUDIT_TENANT`. A valid pair enables Linggan sign-in and audit and selects the only UAG origin for the profile. Use registered public gateway URLs in both custom HTTP tools and `mcp.json`. The host rejects requests carrying an application ID to any other origin. With a private CA in an isolated environment, set `JIUWENSWARM_UAG_AUDIT_CA_FILE` to a certificate under the WorkSwarm data directory.
 
 如果网关已登记的 MCP 资源仅支持 `2025-03-26`，将对应的网关路径填入 `JIUWENSWARM_UAG_MCP_20250326_PATHS`，多个路径以逗号分隔。其他 MCP 调用使用 SDK 默认协商。
 

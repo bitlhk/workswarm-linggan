@@ -17,6 +17,16 @@ test('disabled by default, explicit enable uses confirmed Linggan and UAG sites'
   }
 });
 
+test('managed audit config starts SSO and clears inherited gateway origins', () => {
+  const result = readConfig({
+    JIUWENSWARM_UAG_AUDIT_ORIGIN: 'https://gateway.linggan.top',
+    JIUWENSWARM_UAG_AUDIT_TENANT: 'de68909f-a11a-472d-9a88-d7ea5293d216',
+    JIUWENSWARM_UAG_ORIGINS: 'https://127.0.0.1:8443',
+  });
+  assert.equal(result.login, 'https://www.linggan.top/');
+  assert.equal(result.origins, '');
+});
+
 test('accept only live secure HttpOnly cookie values', () => {
   assert.ok(validCookie(goodCookie));
   for (const cookie of [

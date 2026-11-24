@@ -61,6 +61,35 @@ def test_mcp_revision_override_requires_explicit_path_and_gateway(configured, mo
     assert not _offers_uat_mcp_version(httpx.URL(f"https://other.example.test{path}"))
 
 
+def test_managed_gateway_ignores_old_origins_and_blocks_misconfigured_app_calls(configured, monkeypatch):
+    monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_ORIGIN", "https://gateway.linggan.top")
+    monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://127.0.0.1:8443")
+    assert uag_identity.trusted_origins() == {("gateway.linggan.top", 443)}
+    sent = []
+
+    async def credential():
+        return "isolated-session"
+
+    def receive(request):
+        sent.append(request)
+        return httpx.Response(200)
+
+    monkeypatch.setattr(uag_identity, "_credential", credential)
+
+    async def exercise():
+        async with uag_identity.protect_client(httpx.AsyncClient(transport=httpx.MockTransport(receive))) as client:
+            headers = {"X-UAG-APP-ID": "test-app"}
+            with pytest.raises(httpx.RequestError, match="must use the configured gateway"):
+                await client.post("https://127.0.0.1:8443/mcp", headers=headers, json={})
+            await client.post("https://gateway.linggan.top/gateway/lookup", headers=headers, json={})
+            await client.get("https://127.0.0.1:8443/independent-tool")
+
+    asyncio.run(exercise())
+    assert len(sent) == 2
+    assert sent[0].headers[uag_identity.IDENTITY_HEADER] == "isolated-session"
+    assert uag_identity.IDENTITY_HEADER not in sent[1].headers
+
+
 def test_same_package_receipts_are_read_by_conversation(configured, monkeypatch, tmp_path):
     asyncio.run(check_conversation_receipts(monkeypatch, tmp_path))
 

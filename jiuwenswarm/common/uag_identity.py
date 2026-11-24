@@ -44,17 +44,17 @@ def parse_trusted_origin(value: str) -> httpx.URL:
 
 
 def trusted_origins() -> set[tuple[str, int]]:
-    """Read the desktop administrator's exact HTTPS origin allowlist."""
+    """Resolve the managed gateway or the legacy HTTPS origin allowlist."""
     from jiuwenswarm.common.uag_audit import audit_binding
 
+    binding = audit_binding()
+    if binding is not None:
+        return {(binding.reader.host, binding.reader.port or 443)}
     result = set()
     for value in os.environ.get("JIUWENSWARM_UAG_ORIGINS", "").split(","):
         if value.strip():
             url = parse_trusted_origin(value)
             result.add((url.host, url.port or 443))
-    binding = audit_binding()
-    if binding is not None:
-        result.add((binding.reader.host, binding.reader.port or 443))
     return result
 
 
@@ -109,6 +109,11 @@ async def inject_uag_identity(request: httpx.Request) -> None:
                     params.get("protocolVersion"), sorted(params),
                     sorted(params.get("capabilities") or {}), sorted(params.get("clientInfo") or {}),
                 )
+    elif "X-UAG-APP-ID" in request.headers:
+        from jiuwenswarm.common.uag_audit import audit_binding
+
+        if audit_binding() is not None:
+            raise httpx.RequestError("UAG application request must use the configured gateway", request=request)
 
 
 def protect_client(client: httpx.AsyncClient) -> httpx.AsyncClient:

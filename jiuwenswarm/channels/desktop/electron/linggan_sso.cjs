@@ -2,11 +2,13 @@ const http = require('node:http');
 const { randomBytes, timingSafeEqual } = require('node:crypto');
 
 function readConfig(env) {
+  const managedGateway = env.JIUWENSWARM_UAG_AUDIT_ORIGIN?.trim() && env.JIUWENSWARM_UAG_AUDIT_TENANT?.trim();
   if (env.JIUWENSWARM_SSO_ENABLED !== '1' && !env.JIUWENSWARM_SSO_LOGIN_URL
-    && !env.JIUWENSWARM_SSO_CHECK_URL && !env.JIUWENSWARM_UAG_ORIGINS) return null;
+    && !env.JIUWENSWARM_SSO_CHECK_URL && !env.JIUWENSWARM_UAG_ORIGINS && !managedGateway) return null;
   const login = env.JIUWENSWARM_SSO_LOGIN_URL || 'https://www.linggan.top/';
   const check = env.JIUWENSWARM_SSO_CHECK_URL || 'https://www.linggan.top/api/embed/auth-check';
-  const origins = env.JIUWENSWARM_UAG_ORIGINS ?? 'https://gateway.linggan.top';
+  // The Python host derives the managed origin from the paired audit settings.
+  const origins = managedGateway ? '' : (env.JIUWENSWARM_UAG_ORIGINS ?? 'https://gateway.linggan.top');
   const allowed = origins.split(',').map(item => item.trim()).filter(Boolean);
   for (const value of [login, check, ...allowed]) {
     const url = new URL(value);
