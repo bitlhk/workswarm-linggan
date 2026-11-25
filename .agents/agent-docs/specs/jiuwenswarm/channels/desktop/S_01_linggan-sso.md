@@ -35,6 +35,9 @@ files:
 - MCP SSE、Streamable HTTP、预检与显式使用 create_uag_http_client 的自定义
   Python 工具在实际发送前精确匹配 HTTPS 域名及端口。非目标移除保留身份头。
 - X-UAG-USER-IDENTITY 使用原始 Cookie 值，无 Bearer 前缀；其他认证不变。
+- 向允许的 UAG 地址发送请求时，使用有效的 `JIUWENSWARM_UAG_AUDIT_TENANT` 写入
+  `X-UAG-TENANT-ID`，完整桌面版默认是 `linggan`。每一跳重新检查地址，并清除旧租户头。
+  审计查询的租户 Header 和 JSON `tenantId` 使用同一配置值。
 - 凭据不可取时目标请求失败；登出清理内存会话；重启要求重新登录。
 - 配置与操作方式见 docs/zh/desktop-sso.md。UAG 验证、长连接撤销属于接收端契约，
   本实现不将未验证身份当作授权；纯 WebUI 与任意外部工具自动注入不在支持范围内。

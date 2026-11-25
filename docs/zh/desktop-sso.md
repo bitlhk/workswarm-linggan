@@ -31,9 +31,11 @@
 使用灵感官方登录和校验地址时，桌面主进程在登录成功后尝试读取账号显示名。
 姓名未返回时显示“灵感账号”，退出时清除姓名。
 
-MCP 的 SSE、Streamable HTTP 与预检请求会在发送前匹配目标，匹配时添加
-`X-UAG-USER-IDENTITY: <app_session_id 原值>`，不添加 Bearer 前缀，
-不替换现有 Authorization。重定向到非允许地址时移除该身份头。
+MCP 的 SSE、Streamable HTTP、预检请求及使用共享客户端的自定义工具发往允许的
+UAG 地址时会携带 `X-UAG-USER-IDENTITY` 和 `X-UAG-TENANT-ID`。
+前者使用 `app_session_id` 原值。后者使用 `JIUWENSWARM_UAG_AUDIT_TENANT` 的有效组织短代码，
+完整桌面版默认是 `linggan`。现有 Authorization 保持原值。
+重定向到非允许地址时移除两个头。审计查询使用同一个租户值，并在 JSON 请求体保留 `tenantId`。
 本地桥接的随机认证密钥仅用于桌面进程间通信，不是新增的 UAG 业务 Token。
 
 自定义 Python 工具必须显式使用受保护客户端，普通 requests、fetch、外部脚本不会自动注入：

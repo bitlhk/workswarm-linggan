@@ -16,7 +16,6 @@ import httpx
 _SESSION = ContextVar("uag_audit_session", default="")
 _SESSION_ID = re.compile(r"web_[a-zA-Z0-9_]{8,96}")
 _CALL_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
-_TENANT_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 _AUDIT_PATH = "/v1/audit/receipts"
 MCP_REQUEST_EXTENSION = "workswarm_audit_mcp"
 MCP_SESSION_EXTENSION = "workswarm_audit_session"
@@ -38,12 +37,12 @@ class AuditBinding:
 
 
 def audit_binding() -> AuditBinding | None:
-    from jiuwenswarm.common.uag_identity import parse_trusted_origin
+    from jiuwenswarm.common.uag_identity import configured_uag_tenant, parse_trusted_origin
 
     try:
         reader = parse_trusted_origin(os.environ.get("JIUWENSWARM_UAG_AUDIT_ORIGIN", ""))
-        tenant = os.environ.get("JIUWENSWARM_UAG_AUDIT_TENANT", "").strip()
-        if len(tenant) > 32 or not _TENANT_ID.fullmatch(tenant):
+        tenant = configured_uag_tenant()
+        if tenant is None:
             return None
         return AuditBinding(reader.copy_with(path=_AUDIT_PATH), tenant)
     except (ValueError, httpx.InvalidURL):

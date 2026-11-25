@@ -34,8 +34,9 @@ def test_invalid_allowlist_fails_closed(monkeypatch, value):
 
 
 @pytest.mark.asyncio
-async def test_redirect_refresh_and_existing_auth(monkeypatch):
+async def test_custom_client_forwards_identity_and_tenant_on_trusted_redirects(monkeypatch):
     monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://uag.example")
+    monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_TENANT", "finance-lab")
     credentials = iter(["session-one", "session-two"])
     async def credential():
         return next(credentials)
@@ -48,15 +49,22 @@ async def test_redirect_refresh_and_existing_auth(monkeypatch):
         if request.url.path == "/next":
             return httpx.Response(307, headers={"location": "https://other.example/end"})
         return httpx.Response(200)
-    async with uag.protect_client(httpx.AsyncClient(
-        transport=httpx.MockTransport(handler), follow_redirects=True,
-        headers={"Authorization": "Bearer existing", uag.IDENTITY_HEADER: "stale"},
-    )) as client:
-        await client.post("https://uag.example/start", json={"method": "tools/call"})
+    async_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **options: async_client(
+        transport=httpx.MockTransport(handler), **options,
+    ))
+    async with uag.create_uag_http_client(headers={
+        "Authorization": "Bearer existing",
+        uag.IDENTITY_HEADER: "stale",
+        uag.TENANT_ID_HEADER: "stale-tenant",
+    }) as client:
+        await client.post("https://uag.example/start", json={"lookup": "test"}, follow_redirects=True)
     assert received[0][1]["x-uag-user-identity"] == "session-one"
     assert received[1][1]["x-uag-user-identity"] == "session-two"
+    assert [headers["x-uag-tenant-id"] for _, headers in received[:2]] == ["finance-lab", "finance-lab"]
     assert received[0][1]["authorization"] == "Bearer existing"
     assert "x-uag-user-identity" not in received[2][1]
+    assert "x-uag-tenant-id" not in received[2][1]
 
 
 @pytest.mark.asyncio
@@ -81,20 +89,39 @@ async def test_non_uag_never_reads_credential_and_logout_blocks_send(monkeypatch
 async def test_actual_mcp_entrypoints_install_hooks(monkeypatch):
     from mcp.client import sse, streamable_http
     monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://uag.example")
+    monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_TENANT", "finance-lab")
+    monkeypatch.delenv("JIUWENSWARM_UAG_AUDIT_ORIGIN", raising=False)
     monkeypatch.setattr(uag, "_PATCHED", False)
     seen = []
+    requests = []
+
+    async def credential():
+        return "mcp-session"
+
+    def receive(request):
+        requests.append(request)
+        return httpx.Response(200)
+
+    monkeypatch.setattr(uag, "_credential", credential)
+    async_client = httpx.AsyncClient
+
     @asynccontextmanager
     async def fake_sse(url, headers, timeout, sse_read_timeout, httpx_client_factory, auth):
         async with httpx_client_factory(headers=headers, timeout=httpx.Timeout(1), auth=auth) as client:
             seen.append(client.event_hooks["request"])
+            await client.get(url)
             yield ("reader", "writer")
     @asynccontextmanager
     async def fake_http(url, *, http_client, terminate_on_close):
         seen.append(http_client.event_hooks["request"])
+        await http_client.post(url, json={"method": "tools/call"})
         yield ("reader", "writer", "session")
     monkeypatch.setattr(sse, "sse_client", fake_sse)
     monkeypatch.setattr(streamable_http, "streamable_http_client", fake_http)
     uag.apply_uag_mcp_patch()
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **options: async_client(
+        transport=httpx.MockTransport(receive), **options,
+    ))
     async with sse.sse_client("https://uag.example/sse"):
         pass
     async with streamable_http.streamable_http_client("https://uag.example/mcp"):
@@ -104,6 +131,9 @@ async def test_actual_mcp_entrypoints_install_hooks(monkeypatch):
             pass
     assert len(seen) == 3
     assert all(hooks.count(uag.inject_uag_identity) == 1 for hooks in seen)
+    assert [request.method for request in requests] == ["GET", "POST", "POST"]
+    assert all(request.headers[uag.TENANT_ID_HEADER] == "finance-lab" for request in requests)
+    assert all(request.headers[uag.IDENTITY_HEADER] == "mcp-session" for request in requests)
 
 
 def test_reserved_identity_redaction():
