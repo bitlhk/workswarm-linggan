@@ -50,12 +50,6 @@ remain intact. Redirects to other origins lose both headers. Audit reads send th
 same tenant code and retain `tenantId` in the JSON body. The random local bridge secret authenticates
 process-to-process communication; it is not a new UAG business token.
 
-For explicitly registered UAG MCP routes requiring `2025-03-26`, configure
-their exact comma-separated paths in `JIUWENSWARM_UAG_MCP_20250326_PATHS`.
-The Streamable HTTP preflight and SDK connection use the same revision rule,
-only for matching trusted HTTPS origins and listed paths. Other MCP servers
-retain their normal revision.
-
 Custom Python tools must explicitly use
 `jiuwenswarm.common.uag_identity.create_uag_http_client()` as an async context
 manager. Other HTTP libraries and external scripts do not receive automatic

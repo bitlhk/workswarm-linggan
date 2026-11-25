@@ -16,7 +16,10 @@ buildSync({ entryPoints: [path.join(frontend, 'src/components/ToolPanel/UagAudit
   bundle: true, packages: 'external', platform: 'node', format: 'esm', jsx: 'automatic', loader: { '.css': 'empty' } });
 const { UagAuditCard } = await import(pathToFileURL(outfile));
 const i18n = createInstance();
-await i18n.init({ lng: 'zh', resources: { zh: { translation: JSON.parse(readFileSync(path.join(frontend, 'src/i18n/locales/zh.json'))) } } });
+await i18n.init({ lng: 'zh', resources: {
+  zh: { translation: JSON.parse(readFileSync(path.join(frontend, 'src/i18n/locales/zh.json'))) },
+  en: { translation: JSON.parse(readFileSync(path.join(frontend, 'src/i18n/locales/en.json'))) },
+} });
 const base = { callId:'synthetic-call',traceId:'synthetic-trace',appId:'app-1',appName:'财富助手',resourceName:'MCP',
   toolName:'wealth_assistant_customer_detail',occurredAt:'2026-11-25T09:19:00Z',durationMs:123, phase:'RESPONSE' };
 const render = (extra) => renderToStaticMarkup(React.createElement(I18nextProvider,{i18n},React.createElement(UagAuditCard,{row:{...base,...extra}})));
@@ -37,10 +40,28 @@ test('source denial is explicitly distinguished and retains the technical reason
   assert.match(html,/UPSTREAM_AUTHORIZATION_REJECTED/);
 });
 test('unknown failure stays a failure, ordinary response denial has separate explanation', () => {
-  const html=render({outcome:'failed',reasonCode:'UPSTREAM_TIMEOUT'});
+  const html=render({outcome:'failed',reasonCode:'UPSTREAM_UNKNOWN'});
   assert.match(html,/调用失败/);
   assert.doesNotMatch(html,/源端授权拒绝/);
-  assert.match(html,/UPSTREAM_TIMEOUT/);
+  assert.match(html,/UPSTREAM_UNKNOWN/);
+  assert.match(html,/本次调用未能完成/);
   assert.match(render({outcome:'denied',reasonCode:'RESPONSE_DENIED'}),/响应未获准释放/);
+});
+test('exception details retain duration and known reasons use distinct localized labels', async () => {
+  await i18n.changeLanguage('zh');
+  const timeout=render({outcome:'failed',reasonCode:'UPSTREAM_TIMEOUT'});
+  assert.match(timeout,/上游服务超时/);
+  assert.match(timeout,/UPSTREAM_TIMEOUT/);
+  assert.match(timeout,/<details[^>]*>[\s\S]*123 毫秒/);
+  const approval=render({outcome:'failed',reasonCode:'APPROVAL_REQUIRED'});
+  assert.match(approval,/需要审批/);
+  assert.match(approval,/APPROVAL_REQUIRED/);
+  assert.match(approval,/<details[^>]*>[\s\S]*123 毫秒/);
+  assert.match(render({outcome:'denied',reasonCode:'UPSTREAM_AUTHORIZATION_REJECTED'}),/<details[^>]*>[\s\S]*123 毫秒/);
+  await i18n.changeLanguage('en');
+  try {
+    assert.match(render({outcome:'failed',reasonCode:'UPSTREAM_TIMEOUT'}),/Upstream service timed out/);
+    assert.match(render({outcome:'failed',reasonCode:'APPROVAL_REQUIRED'}),/Approval required/);
+  } finally { await i18n.changeLanguage('zh'); }
 });
 process.on('exit', () => { unlinkSync(outfile); rmdirSync(temp); });

@@ -38,6 +38,8 @@ export function UagAuditCard({ row }: { row: Receipt }) {
   const tool = Object.prototype.hasOwnProperty.call(labels, row.toolName) ? labels[row.toolName] : row.toolName;
   const sourceDenied = row.outcome === 'denied' && row.reasonCode === 'UPSTREAM_AUTHORIZATION_REJECTED';
   const reason = sourceDenied ? t('uagAudit.reasons.sourceDenied')
+    : row.reasonCode === 'UPSTREAM_TIMEOUT' ? t('uagAudit.reasons.upstreamTimeout')
+    : row.reasonCode === 'APPROVAL_REQUIRED' ? t('uagAudit.reasons.approvalRequired')
     : row.outcome === 'denied' && row.phase === 'RESPONSE' ? t('uagAudit.reasons.responseDenied')
     : row.outcome === 'denied' ? t('uagAudit.reasons.denied')
     : row.reasonCode === 'RESPONSE_SCOPE_REJECTED' ? t('uagAudit.reasons.responseRejected')
@@ -75,7 +77,10 @@ export function UagAuditCard({ row }: { row: Receipt }) {
           <p className="uag-audit-meta">{dateText}</p>
           <details className="uag-audit-details uag-audit-expanded">
             <summary data-testid="tool-panel-uag-audit-receipt-details"><ChevronRight className="uag-audit-chevron" size={14} aria-hidden="true" />{t('uagAudit.details')}</summary>
-            <div className="uag-audit-compact-receipt">{details}</div>
+            <div className="uag-audit-compact-receipt">
+              <p className="uag-audit-meta">{t('uagAudit.duration', { duration: row.durationMs })}</p>
+              {details}
+            </div>
           </details>
         </div>
       )}

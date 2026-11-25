@@ -65,39 +65,6 @@ def test_mcp_revision_override_requires_explicit_path_and_gateway(configured, mo
     assert not _offers_uat_mcp_version(httpx.URL(f"https://other.example.test{path}"))
 
 
-@pytest.mark.parametrize(("url", "expected"), [
-    ("https://gateway.example.test/gateway/finance-lab/customers/mcp", "2025-03-26"),
-    ("https://gateway.example.test/gateway/finance-lab/products/mcp", "2025-11-25"),
-    ("https://other.example.test/gateway/finance-lab/customers/mcp", "2025-11-25"),
-    ("https://gateway.example.test/gateway/finance-lab/customers/mcp?x=1", "2025-11-25"),
-])
-def test_registered_mcp_preflight_uses_same_revision_as_sdk(configured, monkeypatch, url, expected):
-    from mcp import types
-    from jiuwenswarm.common.mcp_config import preflight_mcp_server_reachable
-
-    monkeypatch.setattr(types, "LATEST_PROTOCOL_VERSION", "2025-11-25")
-    monkeypatch.setenv("JIUWENSWARM_UAG_MCP_20250326_PATHS", "/gateway/finance-lab/customers/mcp")
-    sent = []
-    real_client = httpx.AsyncClient
-
-    async def credential():
-        return "isolated-session"
-
-    def respond(request):
-        sent.append((json.loads(request.content), request.headers.get("Authorization")))
-        return httpx.Response(200, json={"jsonrpc": "2.0", "id": 0, "result": {}})
-
-    monkeypatch.setattr(uag_identity, "_credential", credential)
-    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: real_client(transport=httpx.MockTransport(respond), **kwargs))
-    cfg = SimpleNamespace(client_type="streamable-http", server_path=url,
-                          params={"headers": {"Authorization": "Bearer synthetic-resource-token"}},
-                          auth_headers=None, auth_query_params=None)
-    ok, _ = asyncio.run(preflight_mcp_server_reachable(cfg))
-    assert ok
-    assert sent[0][0]["params"]["protocolVersion"] == expected
-    assert sent[0][1] == "Bearer synthetic-resource-token"
-
-
 def test_app_header_is_forwarded_without_using_audit_scope_as_a_request_filter(configured, monkeypatch):
     sent = []
 

@@ -40,8 +40,6 @@ UAG 地址时会携带 `X-UAG-USER-IDENTITY` 和 `X-UAG-TENANT-ID`。
 重定向到非允许地址时移除两个头。审计查询使用同一个租户值，并在 JSON 请求体保留 `tenantId`。
 本地桥接的随机认证密钥仅用于桌面进程间通信，不是新增的 UAG 业务 Token。
 
-如网关指定已发布 MCP 路由使用 `2025-03-26`，可以通过逗号分隔的 `JIUWENSWARM_UAG_MCP_20250326_PATHS` 配置这些精确路径。Streamable HTTP 连通预检与 SDK 实际连接使用相同兼容规则；仅在明确列入身份许可名单的 HTTPS 网关和配置的路径生效，其他 MCP 不变。
-
 自定义 Python 工具必须显式使用受保护客户端，普通 requests、fetch、外部脚本不会自动注入：
 
 ```python

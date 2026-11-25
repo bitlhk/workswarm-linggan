@@ -31,6 +31,8 @@
       "denied": "当前授权不允许调用此工具",
       "responseDenied": "响应未获准释放",
       "responseRejected": "响应未通过保护检查，未释放数据",
+      "upstreamTimeout": "上游服务超时",
+      "approvalRequired": "需要审批",
       "failed": "本次调用未能完成，请查看调用详情"
     },
     "callId": "调用号",

@@ -31,6 +31,8 @@
       "denied": "Current authorization does not permit this tool",
       "responseDenied": "Response release was not authorized",
       "responseRejected": "Response did not pass protection checks; no data released",
+      "upstreamTimeout": "Upstream service timed out",
+      "approvalRequired": "Approval required",
       "failed": "The call did not complete; see call details"
     },
     "callId": "Call ID",
