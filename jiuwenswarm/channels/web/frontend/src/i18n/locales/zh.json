@@ -18,6 +18,21 @@
       "failed": "调用失败"
     },
     "duration": "{{duration}} 毫秒",
+    "details": "调用详情",
+    "toolName": "工具标识",
+    "tools": {
+      "read": "只读查询",
+      "customerDetail": "客户详情查询",
+      "customerList": "客户名单查询",
+      "customerContext": "客户服务范围"
+    },
+    "reasons": {
+      "sourceDenied": "源端授权拒绝，未释放业务数据",
+      "denied": "当前授权不允许调用此工具",
+      "responseDenied": "响应未获准释放",
+      "responseRejected": "响应未通过保护检查，未释放数据",
+      "failed": "本次调用未能完成，请查看调用详情"
+    },
     "callId": "调用号",
     "traceId": "追踪号",
     "appId": "应用 ID",

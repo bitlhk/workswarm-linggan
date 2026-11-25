@@ -18,6 +18,21 @@
       "failed": "Failed"
     },
     "duration": "{{duration}} ms",
+    "details": "Call details",
+    "toolName": "Tool identifier",
+    "tools": {
+      "read": "Read-only query",
+      "customerDetail": "Customer details",
+      "customerList": "Customer list",
+      "customerContext": "Customer access scope"
+    },
+    "reasons": {
+      "sourceDenied": "Source authorization denied; no business data released",
+      "denied": "Current authorization does not permit this tool",
+      "responseDenied": "Response release was not authorized",
+      "responseRejected": "Response did not pass protection checks; no data released",
+      "failed": "The call did not complete; see call details"
+    },
     "callId": "Call ID",
     "traceId": "Trace ID",
     "appId": "Application ID",

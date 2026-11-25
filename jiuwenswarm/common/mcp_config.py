@@ -329,6 +329,16 @@ async def preflight_mcp_server_reachable(
         protocol_version = LATEST_PROTOCOL_VERSION
     except Exception:  # noqa: BLE001
         protocol_version = "2025-06-18"
+    if transport != "sse" and protocol_version == "2025-11-25":
+        # Match the SDK transport's explicitly registered UAG revision. The
+        # existing predicate checks both the exact HTTPS origin and route.
+        from jiuwenswarm.common.uag_identity import _offers_uat_mcp_version
+
+        try:
+            if _offers_uat_mcp_version(httpx.URL(url)):
+                protocol_version = "2025-03-26"
+        except httpx.InvalidURL:
+            return False, "invalid url"
     body = json.dumps(
         {
             "jsonrpc": "2.0",

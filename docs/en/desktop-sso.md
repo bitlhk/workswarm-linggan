@@ -25,6 +25,11 @@ WorkSwarm and queries UAG for the current conversation's receipts after
 sign-in. Older bundled Viewer files are backed up on desktop startup. A
 manually installed copy remains available to uninstall from Extensions.
 
+Successful calls use compact cards. Source authorization denials, gateway policy
+denials and other failures show their actual reason and time, with identifiers
+and the original reason code available in the call details. Switching a
+conversation does not display receipts from the previous conversation.
+
 An isolated, memory-only Electron session holds the `app_session_id` cookie.
 The sign-in window uses the WorkSwarm icon and the title “登录灵感 · WorkSwarm”.
 With desktop SSO enabled, the Linggan account control at the bottom of the left
@@ -44,6 +49,12 @@ which defaults to `linggan` in the full desktop app. Existing Authorization head
 remain intact. Redirects to other origins lose both headers. Audit reads send the
 same tenant code and retain `tenantId` in the JSON body. The random local bridge secret authenticates
 process-to-process communication; it is not a new UAG business token.
+
+For explicitly registered UAG MCP routes requiring `2025-03-26`, configure
+their exact comma-separated paths in `JIUWENSWARM_UAG_MCP_20250326_PATHS`.
+The Streamable HTTP preflight and SDK connection use the same revision rule,
+only for matching trusted HTTPS origins and listed paths. Other MCP servers
+retain their normal revision.
 
 Custom Python tools must explicitly use
 `jiuwenswarm.common.uag_identity.create_uag_http_client()` as an async context
