@@ -428,20 +428,16 @@ class PersistentGroupFanout:
             # that this is the receiving Bot echoing its own message.
             sender_app_id = event.sender_app_id.strip() if _present(event.sender_app_id) else None
             request_input = self._request_input(event, sender_kind)
-            if (
-                sender_kind == "human"
-                and event.chat_type != "group"
-                and await self._agent_manager.handle_im_permission_reply(
-                    request_input.text,
-                    namespace_id=binding.namespace_id,
-                    agent_id=binding.agent_id,
-                    access=access,
-                    channel="feishu",
-                    target_id=event.chat_id,
-                    app_id=event.receiving_app_id,
-                    source_message_id=event.message_id,
-                    receiver_bot_mentioned=event.receiver_bot_mentioned,
-                )
+            if sender_kind == "human" and event.chat_type != "group" and await self._agent_manager.handle_im_permission_reply(
+                request_input.text,
+                namespace_id=binding.namespace_id,
+                agent_id=binding.agent_id,
+                access=access,
+                channel="feishu",
+                target_id=event.chat_id,
+                app_id=event.receiving_app_id,
+                source_message_id=event.message_id,
+                receiver_bot_mentioned=event.receiver_bot_mentioned,
             ):
                 return InboundDisposition.HANDLED
             received_at = event.received_at.astimezone(timezone.utc)
@@ -655,12 +651,9 @@ class PersistentGroupFanout:
 
     async def _handle_group_change(self, binding: FeishuBinding, event: FeishuInboundEvent) -> InboundDisposition:
         """Lifecycle and recall facts change host records, never create business Requests."""
-        invalid_group_event = (
-            event.event_kind not in {"recalled", "joined", "left", "group_updated", "dissolved"}
-            or event.chat_type != "group"
-            or not _present(event.chat_id)
-        )
-        if invalid_group_event or not _present(event.event_id) or not _valid_received_at(event.changed_at):
+        if (event.event_kind not in {"recalled", "joined", "left", "group_updated", "dissolved"}
+                or event.chat_type != "group" or not _present(event.chat_id)
+                or not _present(event.event_id) or not _valid_received_at(event.changed_at)):
             return InboundDisposition.REJECTED
         try:
             if event.event_kind == "joined":

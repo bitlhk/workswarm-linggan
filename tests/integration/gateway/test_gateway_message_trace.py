@@ -21,6 +21,7 @@ from e2a.agent_models import AgentResponse, AgentResponseChunk
 from e2a.models import E2AEnvelope
 from e2a.wire_codec import encode_agent_response_for_wire, encode_agent_chunk_for_wire
 from e2a.message import ReqMethod
+
 from agent_gateway import app_gateway, telemetry
 from agent_gateway.channel_manager.base import RobotMessageRouter
 from agent_gateway.channel_manager.channel_manager import ChannelManager
@@ -29,10 +30,9 @@ from agent_gateway.message_handler.message_handler import MessageHandler
 from agent_gateway.routing.agent_client import WebSocketAgentServerClient
 from agent_gateway.routing.e2a_proxy import proxy_unary_request
 from agent_gateway.routing.keys import AgentRef, RoutingKey
-from agent_gateway.extensions.yuanrong_frontend_client import YuanrongFrontendAgentClient
-
 from jiuwenswarm.common import utils
 from jiuwenswarm.common.utils import mask_sensitive
+from agent_gateway.extensions.yuanrong_frontend_client import YuanrongFrontendAgentClient
 
 
 @pytest.fixture(autouse=True)

@@ -127,10 +127,6 @@ class IMPermissionReplies:
         replay = await asyncio.to_thread(
             self._repository.reply_approval, **identity, message_id=source_message_id,
         ) if command is not None else None
-        reference_only = _REFERENCE.fullmatch(text) is not None or _TOOL_REFERENCE.fullmatch(text) is not None
-        if reference_only and not (pending or replay is not None or receiver_bot_mentioned):
-            # Reference-shaped business text needs an authenticated control context.
-            command = None
         if command is None:
             if pending:
                 approval = pending[0]

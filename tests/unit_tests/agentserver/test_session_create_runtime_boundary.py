@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from e2a.wire_codec import parse_agent_server_wire_unary
+from jiuwenswarm.common.e2a.wire_codec import parse_agent_server_wire_unary
 from jiuwenswarm.common.schema.agent import AgentRequest
 from jiuwenswarm.common.schema.message import ReqMethod
 from jiuwenswarm.runtime.session_provisioner import (
@@ -132,10 +132,6 @@ class SessionCreateServer(AgentWebSocketServer):
         from jiuwenswarm.server.handlers.bootstrap import handle_session_create
 
         await handle_session_create(build_ws_request_context(self, ws, request, send_lock))
-
-    async def handle_ws_unary_for_test(self, ws: Any, request: AgentRequest, send_lock: asyncio.Lock) -> None:
-        """The WebSocket unary entry the gateway reaches, which has its own ``session.create`` path."""
-        await self._handle_unary_impl(ws, request, send_lock)
 
 
 def make_server(runtime: CreateRuntime) -> SessionCreateServer:

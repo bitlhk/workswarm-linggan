@@ -963,8 +963,7 @@ class AgentManager:
                         fingerprint = await self._permission_cleanup_fingerprint(record, approval)
                     except Exception as exc:
                         logger.warning(
-                            "[JiuwenMate] permission cleanup fingerprint unavailable: "
-                            "request=%s approval=%s error_type=%s",
+                            "[JiuwenMate] permission cleanup fingerprint unavailable: request=%s approval=%s error_type=%s",
                             record.request_id, approval.approval_id, type(exc).__name__,
                         )
                     # Core still validates the fallback identity before the approval is consumed.

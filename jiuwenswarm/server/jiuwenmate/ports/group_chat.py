@@ -4,7 +4,6 @@ import asyncio
 import hashlib
 import json
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from openjiuwen.harness.persistent_agent import (
@@ -41,26 +40,10 @@ class GroupAuthorizationError(PersistentAgentError):
         self.reason = reason
 
 
-@dataclass(frozen=True)
-class _AuthorizationIdentity:
-    namespace_id: str
-    agent_id: str
-    group_id: str
-    app_id: str
-    status: str
-    visible_from: datetime
-
-
-def _authorization_identity(access: GroupAccess) -> _AuthorizationIdentity:
+def _authorization_identity(access):
     """Observation freshness is not a new authorization epoch."""
-    return _AuthorizationIdentity(
-        namespace_id=access.namespace_id,
-        agent_id=access.agent_id,
-        group_id=access.group_id,
-        app_id=access.app_id,
-        status=access.status,
-        visible_from=access.visible_from,
-    )
+    return (access.namespace_id, access.agent_id, access.group_id, access.app_id,
+            access.status, access.visible_from)
 
 
 class HostGroupChatPort:
@@ -89,15 +72,11 @@ class HostGroupChatPort:
         group_id = session.conversation.key
         group = await asyncio.to_thread(self._groups.get, execution.namespace_id, group_id)
         try:
-            access = await asyncio.to_thread(
-                self._groups.access_for, execution.namespace_id, execution.agent_id, group_id,
-            )
+            access = await asyncio.to_thread(self._groups.access_for, execution.namespace_id, execution.agent_id, group_id)
         except PersistentAgentError as exc:
             if exc.code != "FORBIDDEN":
                 raise
-            raise GroupAuthorizationError(
-                "current group access unavailable", reason="group_access_unavailable",
-            ) from exc
+            raise GroupAuthorizationError("current group access unavailable", reason="group_access_unavailable") from exc
         if access.status != "active":
             raise GroupAuthorizationError("current group membership unavailable", reason="group_access_lost")
         if await self._verify(access, group) != "active":
@@ -146,9 +125,7 @@ class HostGroupChatPort:
             messages = await self._refresh(access, group, messages)
         checked, _ = await self._access(execution)
         if _authorization_identity(checked) != _authorization_identity(access):
-            raise GroupAuthorizationError(
-                "group authorization changed during read", reason="group_authorization_changed",
-            )
+            raise GroupAuthorizationError("group authorization changed during read", reason="group_authorization_changed")
         latest = await asyncio.to_thread(self._archive.current_messages, execution.namespace_id,
                                         group.group_chat_id, tuple(item.message_id for item in messages))
         unreadable = {item.message_id for item in messages if item.status == "unavailable"}

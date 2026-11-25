@@ -89,15 +89,7 @@ await build({
             .map((name) => `export const ${name} = () => null;`)
             .join('\n'),
           './A4PSettings': 'export const A4PSettings = () => null;',
-          '../../../../assets/providers': [
-            'export const getProviderLogoUrl = () => undefined;',
-            'export const getVendorLogoUrl = () => undefined;',
-          ].join('\n'),
-          '../../../../assets/settings': [
-            'export const settingsNavigationIcons = {experimental: () => null};',
-            'export const settingsActionIcons = {};',
-            'export const settingsCustomModelIcon = () => null;',
-          ].join('\n'),
+          '../../../../assets/settings': 'export const settingsNavigationIcons = {experimental: () => null};',
           'react-i18next': [
             'export const initReactI18next = { type: "3rdParty", init() {} };',
             'export const useTranslation = () => ({ t: (key, options) => globalThis.collaborationFixture?.translate?.(key, options) ?? key, i18n:{resolvedLanguage:"zh",language:"zh"} });',
@@ -281,15 +273,13 @@ for (const available of [undefined, 'false', false, 'true', true]) {
   });
 }
 
-test('computer control localizes backend errors and falls back for unknown reasons', async () => {
+test('computer control localizes platform errors and falls back for unknown reasons', async () => {
   for (const language of ['en', 'zh']) {
     const translation = JSON.parse(fs.readFileSync(`src/i18n/locales/${language}.json`, 'utf8'));
     const messages = translation.settingsPanel.fields.cua_agent_enabled;
     const i18n = createInstance();
     await i18n.init({ lng: language, resources: { [language]: { translation } } });
     for (const [reason, expected] of [
-      ['native_build_failed', messages.unavailableReasons.native_build_failed],
-      ['backend_missing', messages.unavailableReasons.backend_missing],
       ['unsupported_platform', messages.unavailableReasons.unsupported_platform],
       ['future_reason', messages.unavailableDescription],
     ]) {
@@ -315,8 +305,6 @@ test('feature flag defaults off and accepts backend booleans', () => {
 
 test('experimental sections retain their order with a single computer control section', () => {
   assert.deepEqual(experimentalSectionIds, [
-    'asr',
-    'task-full-duplex',
     'external-cli-custom-agents',
     'rsi',
     'a2ui',

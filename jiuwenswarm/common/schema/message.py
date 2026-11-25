@@ -29,7 +29,7 @@ from e2a.message import (  # noqa: F401
 def _ensure_protocol_member(enum_cls: type[Enum], name: str, value: str) -> None:
     """Register a member of a protocol enum the pinned protocol package does not ship yet.
 
-    ``openjiuwen-protocol`` owns the enum; 这里只为协议包尚未发布的成员开一个缺口，
+    ``openjiuwen-e2a`` owns the enum; 这里只为协议包尚未发布的成员开一个缺口，
     待协议包提供同名同值成员后本函数与调用一并删除。
     """
     existing = enum_cls.__members__.get(name)
@@ -145,7 +145,7 @@ _ensure_req_method("TRAJECTORY_ARCHIVE_OPEN", "trajectory.archive.open")
 _ensure_req_method("TRAJECTORY_BLOB_READ", "trajectory.blob.read")
 _ensure_req_method("TRAJECTORY_BLOB_CLOSE", "trajectory.blob.close")
 # Enterprise verify still registers these wire methods in HANDLERS / adapters,
-# but the pinned openjiuwen-protocol revision does not ship them yet. Without
+# but the pinned openjiuwen-e2a revision does not ship them yet. Without
 # ensure, importing dispatch crashes the runtime worker and HTTP :8766 never
 # binds (readiness stays connection-refused).
 _ensure_req_method("FILE_READ_UPLOAD_CHUNK", "file.read_upload_chunk")
@@ -153,6 +153,9 @@ _ensure_req_method("WORKSPACE_TREE", "workspace.tree")
 _ensure_req_method("WORKSPACE_PREVIEW", "workspace.preview")
 _ensure_req_method("WORKSPACE_USAGE", "workspace.usage")
 _ensure_req_method("WORKSPACE_ENTRIES_DELETE", "workspace.entries.delete")
+# skills.rebuild 的静默改写没有稳定上限。状态查询走独立方法，避免继续占着
+# 600 秒的非流式请求。协议包尚未发布该成员时在这里补齐。
+_ensure_req_method("SKILLS_REBUILD_STATUS", "skills.rebuild_status")
 _ensure_req_method("SKILLS_SOURCE_PROVIDERS", "skills.source.providers")
 _ensure_req_method("SKILLS_SOURCE_SEARCH", "skills.source.search")
 _ensure_req_method("SKILLS_SOURCE_INSTALL", "skills.source.install")
@@ -192,7 +195,6 @@ _ensure_req_method("CLIENT_ATTACH", "client.attach")
 _ensure_req_method("CLIENT_RENEW", "client.renew")
 _ensure_req_method("CLIENT_LIST", "client.list")
 _ensure_req_method("CLIENT_CONVERSATION_MESSAGES", "client.conversation.messages")
-_ensure_req_method("CLIENT_CONVERSATIONS", "client.conversations")
 _ensure_protocol_member(EventType, "CLIENT_ATTACHMENTS_CHANGED", "client.attachments_changed")
 
 _ensure_req_method("VOICE_SESSION_RECEIPTS", "voice.session.receipts")

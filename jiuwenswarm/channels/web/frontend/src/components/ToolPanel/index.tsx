@@ -19,6 +19,7 @@ import { restoreOrganizationGroupHistory } from '../../features/teamOrganization
 import { mergeTaskTimeline } from '../teamArea/groupChatTimeline';
 import { TaskPlanningPanel } from '../teamArea/TaskPlanningPanel';
 import { TeamMembersPanel } from '../teamArea/TeamMembersPanel';
+import { TEAM_PANEL_MIN_WIDTH_PX } from '../teamArea/teamPanelLayout';
 import { CompactTaskList } from '../teamArea/CompactTaskList';
 import { RunGroupHeader } from '../teamArea/RunGroupHeader';
 import { groupByWorkflowRun } from '../teamArea/runGrouping';
@@ -180,7 +181,7 @@ export function ToolPanel({
   const [teamPlanningExpanded, setTeamPlanningExpanded] = useState(false);
   const [teamMembersExpanded, setTeamMembersExpanded] = useState(false);
   const [artifactsExpanded, setArtifactsExpanded] = useState(false);
-  const { completedTasks: teamCompletedTasks, teamTasks, totalTasks: teamTotalTasks } = useTaskPlanningMetrics();
+  const { teamTasks } = useTaskPlanningMetrics();
   const artifactsCount = useSessionArtifactsCount();
   const sessionAssetCount = useSessionAssetsStore(selectSessionAssets(activeSessionId)).length;
   const subagentCount = useSubagentStore(state => Object.keys(state.runtimes[resolvedSessionId]?.subagentsById ?? {}).length);
@@ -335,7 +336,10 @@ export function ToolPanel({
     () => [...applicationPlanningTasks, ...teamTasks],
     [applicationPlanningTasks, teamTasks],
   );
-  const applicationCompleted = applicationPlanningTasks.filter((task) => task.status === 'completed').length;
+  const teamCompletedTasks = useMemo(
+    () => teamTasks.filter((task) => task.status === 'completed').length,
+    [teamTasks],
+  );
   const todoCompletedTasks = planningTasks.filter((task) => task.status === 'completed').length;
   const hydratedTeamHistorySessionRef = useRef<string | null>(null);
   const loadingTeamHistorySessionRef = useRef<string | null>(null);
@@ -506,6 +510,7 @@ export function ToolPanel({
       <div
         data-testid={testId}
         className="bg-panel h-full overflow-hidden flex flex-1 flex-col min-w-[320px]"
+        style={isTeam ? { minWidth: TEAM_PANEL_MIN_WIDTH_PX } : undefined}
       >
         {auditEnabled && auditSession === resolvedSessionId ? (
           <UagAuditPanel key={resolvedSessionId} sessionId={resolvedSessionId} onClose={() => setAuditSession(null)} />
@@ -513,7 +518,7 @@ export function ToolPanel({
         <div className="h-full bg-panel flex flex-col overflow-hidden">
           {auditEnabled && (
             <div className="flex justify-end px-4 py-2">
-              <button type="button" className="rounded px-2 py-1 text-sm" onClick={() => setAuditSession(resolvedSessionId)}>
+              <button type="button" className="rounded px-2 py-1 text-sm" data-testid="tool-panel-open-uag-audit" onClick={() => setAuditSession(resolvedSessionId)}>
                 {t('uagAudit.title')}
               </button>
             </div>
@@ -585,9 +590,10 @@ export function ToolPanel({
                 <TaskPlanningPanel
                   variant="expanded"
                   tasks={teamPlanningTasks}
+                  metricTasks={teamTasks}
                   members={teamMembers}
-                  totalTasks={teamTotalTasks + applicationPlanningTasks.length}
-                  completedTasks={teamCompletedTasks + applicationCompleted}
+                  totalTasks={teamTasks.length}
+                  completedTasks={teamCompletedTasks}
                   statusIconAtEnd
                 />
               ) : (
@@ -615,8 +621,9 @@ export function ToolPanel({
   const planningProps = isTeam
     ? {
         tasks: teamPlanningTasks,
-        totalTasks: teamTotalTasks + applicationPlanningTasks.length,
-        completedTasks: teamCompletedTasks + applicationCompleted,
+        metricTasks: teamTasks,
+        totalTasks: teamTasks.length,
+        completedTasks: teamCompletedTasks,
         expanded: teamPlanningExpanded,
       }
     : {

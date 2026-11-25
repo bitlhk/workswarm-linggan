@@ -16,8 +16,11 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
+
+from tests.unit_tests.agentserver.fixtures.front_process import receive_business_frame
 
 from jiuwenswarm.server.ipc.client import connect
 from jiuwenswarm.server.ipc.protocol import KIND_HEARTBEAT
@@ -359,33 +362,58 @@ def _capture_logs(caplog):
 
 
 @pytest.mark.asyncio
-async def test_worker_process_persists_stdout_and_stderr(tmp_path, monkeypatch):
-    """Capture both Worker output streams in the private worker log directory."""
+@pytest.mark.parametrize("transport", ["resident", "front_loopback"])
+@pytest.mark.parametrize("exit_code", [0, 1])
+async def test_worker_process_inherits_stdout_and_persists_stderr(
+    tmp_path, monkeypatch, capfd, caplog, transport, exit_code,
+):
+    """Keep the pre-diagnostics output routing without relabeling INFO records."""
+    script = (
+        "import logging, sys\n"
+        "sys.stdin.buffer.read()\n"
+        "logging.basicConfig(level=logging.INFO)\n"
+        "print('stdout diagnostic', flush=True)\n"
+        "logging.getLogger('common').info('Registered parser TxtMdParser for .markdown')\n"
+    )
+    if exit_code:
+        script += "raise RuntimeError('worker stderr regression probe')\n"
     monkeypatch.setattr(
         process_module,
         "build_worker_command",
-        lambda *args, **kwargs: [
-            sys.executable,
-            "-c",
-            (
-                "import sys; "
-                "print('stdout diagnostic', flush=True); "
-                "print('stderr diagnostic', file=sys.stderr, flush=True)"
-            ),
-        ],
+        lambda *args, **kwargs: [sys.executable, "-c", script],
+    )
+    listener = (
+        process_module.FrontLoopbackListener()
+        if transport == "front_loopback" else None
     )
     process = process_module.WorkerProcess(
         str(tmp_path / "worker.pipe"),
         host="127.0.0.1",
         port=18092,
+        ipc_listener=listener,
     )
-
-    await process.spawn()
-    assert await process.wait(timeout=5) == 0
-
-    assert process.stdout_path.parent == process.stderr_path.parent
-    assert process.stdout_path.read_text(encoding="utf-8") == "stdout diagnostic\n"
-    assert process.stderr_path.read_text(encoding="utf-8") == "stderr diagnostic\n"
+    try:
+        await process.spawn()
+        if listener is not None:
+            payload = listener.launch_payload()
+            assert payload["transport"] == "front_loopback" and payload["port"] > 0
+        assert await process.wait(timeout=5) == exit_code
+        captured = capfd.readouterr()
+        assert "stdout diagnostic" in captured.out
+        stderr = process.stderr_path.read_text(encoding="utf-8")
+        assert "INFO:common:Registered parser TxtMdParser for .markdown" in stderr
+        if exit_code:
+            assert "Traceback (most recent call last):" in stderr
+            assert "RuntimeError: worker stderr regression probe" in stderr
+        assert not list(process.stderr_path.parent.glob("*.stdout.log"))
+        assert not any(
+            record.getMessage().startswith(("[Worker stdout pid=", "[Worker stderr pid="))
+            for record in caplog.records
+        )
+    finally:
+        await process.stop()
+        if listener is not None:
+            await listener.close()
 
 
 @asynccontextmanager
@@ -483,7 +511,7 @@ async def _traffic(supervisor, gateway, client, frames):
     async def receive():
         sequence = []
         while True:
-            wire = json.loads(await client.recv())
+            wire = json.loads(await receive_business_frame(client))
             if wire.get("phase") == "final":
                 return sequence
             assert wire.get("response_kind") != "e2a.error", wire
@@ -499,6 +527,716 @@ async def _traffic(supervisor, gateway, client, frames):
         10,
     )
     assert received == list(range(frames))
+
+
+@pytest.mark.asyncio
+@pytest.mark.slow
+@pytest.mark.skipif(os.name != "nt", reason="inject a raw Windows pipe frame")
+async def test_real_worker_reconnects_after_invalid_frame(tmp_path, monkeypatch):
+    from websockets.asyncio.client import connect as ws_connect
+    from jiuwenswarm.server.ipc.protocol import HEADER
+
+    async with _worker("pool-pressure", tmp_path, monkeypatch, max_restarts=1) as (supervisor, process):
+        pid = supervisor.worker_pid
+        original_conn = supervisor._conn
+        # Bypass the sender's encoder to reproduce a malformed peer on the OS
+        # transport. The Worker must retire this connection and keep Runtime.
+        await asyncio.to_thread(original_conn._conn.send_bytes, HEADER.pack(1) + b"[")
+        async with asyncio.timeout(10):
+            while supervisor._conn is original_conn or supervisor._conn is None:
+                await asyncio.sleep(0.01)
+            assert await supervisor._readiness.wait_agent_ready(5)
+        assert supervisor.worker_pid == pid and process.returncode is None
+        async with _gateway(supervisor) as (url, gateway, attached):
+            async with ws_connect(url) as client:
+                await asyncio.wait_for(attached.wait(), 2)
+                await _traffic(supervisor, gateway, client, 20)
+        (tmp_path / "acceptance.json").write_text(json.dumps({
+            "case": "malformed_frame_reconnect", "pid": pid, "same_pid": True,
+            "ordered_frames_after_reconnect": 20, "stderr": str(process.stderr_path),
+        }, indent=2), encoding="utf-8")
+    assert process.returncode == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.slow
+async def test_real_worker_survives_large_log_regex(tmp_path, monkeypatch, caplog):
+    from websockets.asyncio.client import connect as ws_connect
+
+    async with _worker("regex-logging", tmp_path, monkeypatch) as (supervisor, process):
+        pid = supervisor.worker_pid
+        async with _gateway(supervisor) as (url, gateway, attached):
+            async with ws_connect(url) as client:
+                await asyncio.wait_for(attached.wait(), 2)
+                dispatch = asyncio.create_task(supervisor.dispatch_parsed_request(
+                    gateway["ws"], _request(1), gateway["lock"],
+                ))
+                first = json.loads(await asyncio.wait_for(receive_business_frame(client), 5))
+                assert first["phase"] == "regex_starting"
+                final = json.loads(await asyncio.wait_for(receive_business_frame(client), 5))
+                await asyncio.wait_for(dispatch, 2)
+                assert final["phase"] == "final" and final["log_seconds"] < 2
+                assert supervisor.worker_pid == pid and supervisor._restart_count == 0
+                assert process.returncode is None
+        assert "heartbeat timed out" not in caplog.text
+        (tmp_path / "acceptance.json").write_text(json.dumps({
+            "case": "large_log_regex", "pid": pid, "log_seconds": final["log_seconds"],
+            "restarts": supervisor._restart_count, "stderr": str(process.stderr_path),
+        }, indent=2), encoding="utf-8")
+    assert process.returncode == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.slow
+async def test_real_worker_survives_blocked_logging_and_exits_before_sink_recovers(
+    tmp_path, monkeypatch, caplog,
+):
+    from websockets.asyncio.client import connect as ws_connect
+
+    async with _worker("slow-logging", tmp_path, monkeypatch) as (supervisor, process):
+        pid = supervisor.worker_pid
+        async with _gateway(supervisor) as (url, gateway, attached):
+            async with ws_connect(url) as client:
+                await asyncio.wait_for(attached.wait(), 2)
+                began = time.monotonic()
+                dispatch = asyncio.create_task(supervisor.dispatch_parsed_request(
+                    gateway["ws"], _request(1), gateway["lock"],
+                ))
+                first = json.loads(await asyncio.wait_for(receive_business_frame(client), 5))
+                assert first["phase"] == "logging_pending"
+                assert first["first_seconds"] < 2
+                assert first["log_thread"] == "worker-log-writer"
+                await asyncio.sleep(31)
+                assert supervisor._last_rx > began + 25
+                assert supervisor._restart_count == 0
+                assert supervisor.worker_pid == pid and process.returncode is None
+                final = json.loads(await asyncio.wait_for(receive_business_frame(client), 10))
+                await asyncio.wait_for(dispatch, 2)
+                assert final["phase"] == "final" and final["sink_pending"]
+                assert final["blocked_seconds"] >= 36
+        assert "heartbeat timed out" not in caplog.text
+        assert "worker loop unresponsive" not in caplog.text
+        exit_started = time.monotonic()
+        await supervisor.stop(terminate_worker=True)
+        exit_seconds = time.monotonic() - exit_started
+        assert process.returncode == 0
+        assert exit_seconds < 5
+        (tmp_path / "acceptance.json").write_text(json.dumps({
+            "case": "blocked_log_sink", "pid": pid, "restarts": supervisor._restart_count,
+            "transport_timeout_seconds": 30, "blocked_seconds": final["blocked_seconds"],
+            "first_response_seconds": first["first_seconds"], "shutdown_seconds": exit_seconds,
+            "exit_code": process.returncode, "stderr": str(process.stderr_path),
+        }, indent=2), encoding="utf-8")
+
+
+@pytest.mark.asyncio
+@pytest.mark.slow
+async def test_real_worker_survives_busy_pools_timeout_and_reconnect(
+    tmp_path, monkeypatch, caplog
+):
+    from websockets.asyncio.client import connect as ws_connect
+
+    async with _worker("pool-pressure", tmp_path, monkeypatch) as (supervisor, process):
+        pid = supervisor.worker_pid
+        async with _gateway(supervisor) as (url, gateway, attached):
+            async with _saturated_default_pool() as blockers:
+                started = time.monotonic()
+                async with ws_connect(url) as client:
+                    await asyncio.wait_for(attached.wait(), 2)
+                    lock = gateway["lock"]
+                    await lock.acquire()
+                    dispatch = asyncio.create_task(
+                        supervisor.dispatch_parsed_request(
+                            gateway["ws"],
+                            _request(1),
+                            lock,
+                        )
+                    )
+                    try:
+                        await asyncio.sleep(11)
+                        assert "Gateway forwarding timed out" in caplog.text
+                        assert (
+                            supervisor._restart_count == 0
+                            and process.returncode is None
+                        )
+                    finally:
+                        lock.release()
+                    await asyncio.wait_for(dispatch, 3)
+                    wire = json.loads(await asyncio.wait_for(receive_business_frame(client), 3))
+                    assert wire["response_kind"] == "e2a.error"
+                    assert "GATEWAY_FORWARD_FAILED" in json.dumps(wire)
+                    snapshot = json.loads(
+                        supervisor._last_dump_path.read_text(
+                            encoding="utf-8"
+                        ).splitlines()[0]
+                    )
+                    assert snapshot["gateway"]["lock_wait_seconds"] >= 9.5
+                    assert snapshot["ipc"]["last_tx_age"] is not None
+                    assert snapshot["ipc"]["last_rx_age"] is not None
+                    await _traffic(supervisor, gateway, client, 200)
+                attached.clear()
+                async with ws_connect(url) as client:
+                    await asyncio.wait_for(attached.wait(), 2)
+                    await _traffic(supervisor, gateway, client, 200)
+                    await asyncio.sleep(max(0, 36 - (time.monotonic() - started)))
+                    assert all(not blocker.done() for blocker in blockers)
+                    assert supervisor._last_rx > started + 25
+                    assert (
+                        supervisor._restart_count == 0 and supervisor.worker_pid == pid
+                    )
+                    assert process.returncode is None
+                    await _traffic(supervisor, gateway, client, 20)
+        (tmp_path / "acceptance.json").write_text(
+            json.dumps(
+                {
+                    "case": "busy_pools_and_gateway_timeout",
+                    "pid": pid,
+                    "busy_seconds": 36,
+                    "heartbeat_timeout": 30,
+                    "ordered_frames": 420,
+                    "reconnect": "passed",
+                    "restarts": 0,
+                    "stderr": str(process.stderr_path),
+                    "diagnostic_dump": str(supervisor._last_dump_path),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.slow
+@pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell discovery and pipes")
+async def test_real_worker_keeps_heartbeat_during_slow_shell_probe(
+    tmp_path, monkeypatch, caplog
+):
+    """A real model hook must not stall IPC or process exit on a slow OS probe."""
+    from websockets.asyncio.client import connect as ws_connect
+
+    async with _worker("slow-shell", tmp_path, monkeypatch) as (supervisor, process):
+        pid = supervisor.worker_pid
+        async with _gateway(supervisor) as (url, gateway, attached):
+            async with ws_connect(url) as client:
+                await asyncio.wait_for(attached.wait(), 2)
+                dispatch = asyncio.create_task(
+                    supervisor.dispatch_parsed_request(
+                        gateway["ws"], _request(1), gateway["lock"]
+                    )
+                )
+                first = json.loads(await asyncio.wait_for(receive_business_frame(client), 5))
+                assert first["phase"] == "shell_pending"
+                assert first["unknown"] and first["probe_pending"]
+                assert first["first_round_seconds"] < 2
+                assert first["probe_calls"] == first["probe_threads"] == 1
+                assert first["probe_daemon"]
+
+                # No business frames follow shell_pending during this interval.
+                # Heartbeats follow IPC attach, so their phase is independent of
+                # dispatch. Verify progress in two windows longer than one tick.
+                last_rx = supervisor._last_rx
+                for window in (15, 16):
+                    await asyncio.sleep(window)
+                    assert supervisor._last_rx > last_rx
+                    last_rx = supervisor._last_rx
+                assert supervisor.worker_pid == pid and process.returncode is None
+                assert supervisor._restart_count == 0
+                assert supervisor._readiness.state is ReadinessState.AGENT_READY
+
+                final = json.loads(await asyncio.wait_for(receive_business_frame(client), 10))
+                await asyncio.wait_for(dispatch, 3)
+                assert final["phase"] == "final"
+                assert final["unknown"] and final["probe_pending"]
+                assert final["probe_seconds"] >= 35
+                assert final["probe_calls"] == final["probe_threads"] == 1
+                assert final["probe_daemon"]
+                assert final["rails"] == 12 and final["rounds"] >= 30
+                assert supervisor.worker_pid == pid and supervisor._restart_count == 0
+                assert "heartbeat timed out" not in caplog.text
+
+        shutdown_started = time.monotonic()
+        await asyncio.wait_for(supervisor.stop(terminate_worker=True), 7)
+        shutdown_seconds = time.monotonic() - shutdown_started
+        assert process.returncode == 0, "Worker must exit normally without termination"
+        assert shutdown_seconds < 5
+        evidence = {
+            "case": "slow_shell_probe",
+            "pid": pid,
+            "hook": "RuntimePromptRail.before_model_call",
+            "first_round_seconds": first["first_round_seconds"],
+            "heartbeat_timeout": 30,
+            "restarts": 0,
+            "terminal_received": True,
+            "worker_exit_code": process.returncode,
+            "shutdown_seconds": shutdown_seconds,
+            "stderr": str(process.stderr_path),
+            **final,
+        }
+    (tmp_path / "acceptance.json").write_text(
+        json.dumps(evidence, indent=2), encoding="utf-8"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.slow
+@pytest.mark.timeout(120)
+@pytest.mark.parametrize("transport", ["resident", "front_loopback"])
+async def test_real_missing_heartbeats_triggers_transport_watchdog(
+    tmp_path, monkeypatch, caplog, transport,
+):
+    """A genuinely silent transport still expires at the 30s deadline."""
+    from websockets.asyncio.client import connect as ws_connect
+
+    monkeypatch.setenv("JIUWEN_HARMONY_RUNTIME", "1")
+    monkeypatch.setenv("JIUWENSWARM_RUNTIME_IPC", transport)
+    async with _worker("heartbeat-loss", tmp_path, monkeypatch) as (supervisor, process):
+        async with _gateway(supervisor) as (url, gateway, attached):
+            async with ws_connect(url) as client:
+                await asyncio.wait_for(attached.wait(), 2)
+                worker_pid = supervisor.worker_pid
+                assert worker_pid is not None
+                started = time.monotonic()
+                dispatch = asyncio.create_task(
+                    supervisor.dispatch_parsed_request(
+                        gateway["ws"],
+                        _request(1),
+                        gateway["lock"],
+                    )
+                )
+                assert (
+                    json.loads(await asyncio.wait_for(receive_business_frame(client), 3))["phase"]
+                    == "heartbeats_muted"
+                )
+                assert process.returncode is None, (
+                    "Fault injection must reach a live child with missing pongs"
+                )
+                await asyncio.wait_for(dispatch, 39)
+                assert time.monotonic() - started >= 29.5
+                assert "runtime worker heartbeat timed out" in caplog.text
+                assert supervisor._readiness.state is ReadinessState.FAILED
+                assert await process.wait(timeout=10) is not None, (
+                    "A confirmed unhealthy Worker must be retired even without a restart budget"
+                )
+                failure = json.loads(await asyncio.wait_for(receive_business_frame(client), 3))
+                assert "WORKER_CLOSED" in json.dumps(failure)
+                stderr = process.stderr_path.read_text(encoding="utf-8")
+                assert "Timeout (0:00:25)" in stderr
+                dump = supervisor._last_dump_path.read_text(encoding="utf-8")
+                assert "ASYNCIO TASKS" in dump and "THREAD STACKS" in dump
+                snapshot = json.loads(dump.splitlines()[0])
+                assert snapshot["last_rx_age"] >= 30
+                assert snapshot["ipc"]["last_tx_age"] is not None
+                assert snapshot["worker_stderr"] == str(process.stderr_path)
+                assert "event_loop_lag_seconds" in snapshot
+                (tmp_path / "acceptance.json").write_text(
+                    json.dumps(
+                        {
+                            "case": "missing_transport_heartbeats",
+                            "transport": transport,
+                            "pid": worker_pid,
+                            "worker_exit_code": process.returncode,
+                            "watchdog_seconds": time.monotonic() - started,
+                            "native_stack_dump": "passed",
+                            "async_stack_dump": "passed",
+                            "stderr": str(process.stderr_path),
+                            "diagnostic_dump": str(supervisor._last_dump_path),
+                        },
+                        indent=2,
+                    ),
+                    encoding="utf-8",
+                )
+
+
+@pytest.mark.asyncio
+@pytest.mark.slow
+@pytest.mark.timeout(150)
+@pytest.mark.parametrize("transport", ["resident", "front_loopback"])
+async def test_real_worker_keeps_heartbeat_with_requests_queued_during_stall(
+    tmp_path, monkeypatch, caplog, transport,
+):
+    """A business frame must not strand heartbeats behind a stalled loop."""
+    from websockets.asyncio.client import connect as ws_connect
+
+    monkeypatch.setenv("JIUWEN_HARMONY_RUNTIME", "1")
+    monkeypatch.setenv("JIUWENSWARM_RUNTIME_IPC", transport)
+    async with _worker("freeze", tmp_path, monkeypatch) as (supervisor, process):
+        pid = supervisor.worker_pid
+        async with _gateway(supervisor) as (url, gateway, attached):
+            async with ws_connect(url, proxy=None) as client:
+                await asyncio.wait_for(attached.wait(), 2)
+                first = _request(1)
+                first.session_id = "stalled-session"
+                tasks = [asyncio.create_task(supervisor.dispatch_parsed_request(
+                    gateway["ws"], first, gateway["lock"],
+                ))]
+                assert json.loads(await asyncio.wait_for(receive_business_frame(client), 3))["phase"] == "freezing"
+                began = time.monotonic()
+                await asyncio.sleep(0.5)
+                for index in range(3):
+                    request = _request(8)
+                    request.session_id = f"queued-session-{index}"
+                    request.params["freeze"] = False
+                    tasks.append(asyncio.create_task(supervisor.dispatch_parsed_request(
+                        gateway["ws"], request, gateway["lock"],
+                    )))
+                frames = []
+
+                async def receive():
+                    async for raw in client:
+                        frames.append(json.loads(raw))
+
+                receiver = asyncio.create_task(receive())
+                try:
+                    await asyncio.wait_for(asyncio.gather(*tasks), 80)
+                    async with asyncio.timeout(3):
+                        while sum(frame.get("phase") == "final" for frame in frames) < 3:
+                            await asyncio.sleep(0.01)
+                    assert time.monotonic() - began >= 55
+                    assert supervisor.worker_pid == pid and process.returncode is None
+                    assert supervisor._restart_count == 0
+                    assert "heartbeat timed out" not in caplog.text
+                    assert not any("runtime worker closed" in json.dumps(frame) for frame in frames)
+                    stderr = process.stderr_path.read_text(encoding="utf-8")
+                    assert "Timeout (0:00:25)" in stderr and "dispatch_parsed_request" in stderr
+                    (tmp_path / "acceptance.json").write_text(json.dumps({
+                        "case": "queued_sessions_during_stall", "pid": pid,
+                        "transport": transport,
+                        "stall_seconds": 60, "heartbeat_timeout": 30, "sessions": 4,
+                        "later_requests_completed": 3, "restarts": 0,
+                        "stderr": str(process.stderr_path), "native_stack_dump": True,
+                    }, indent=2), encoding="utf-8")
+                finally:
+                    receiver.cancel()
+                    for task in tasks:
+                        task.cancel()
+                    await asyncio.gather(receiver, *tasks, return_exceptions=True)
+    assert process.returncode == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.slow
+@pytest.mark.timeout(150)
+async def test_real_freeze_worker_survives_loop_stall(tmp_path, monkeypatch, caplog):
+    """A blocked business loop keeps transport liveness and must not be killed.
+
+    The freeze fixture blocks the Worker loop for 60 seconds. Off-loop pongs
+    carry the growing stall age, so the Supervisor warns instead of executing
+    the Worker, and the request completes once the loop resumes.
+    """
+    from websockets.asyncio.client import connect as ws_connect
+
+    async with _worker("freeze", tmp_path, monkeypatch) as (supervisor, process):
+        pid = supervisor.worker_pid
+        async with _gateway(supervisor) as (url, gateway, attached):
+            async with ws_connect(url) as client:
+                await asyncio.wait_for(attached.wait(), 2)
+                dispatch = asyncio.create_task(
+                    supervisor.dispatch_parsed_request(
+                        gateway["ws"],
+                        _request(1),
+                        gateway["lock"],
+                    )
+                )
+                assert (
+                    json.loads(await asyncio.wait_for(receive_business_frame(client), 3))["phase"]
+                    == "freezing"
+                )
+                started = time.monotonic()
+                await asyncio.wait_for(dispatch, 90)
+                assert time.monotonic() - started >= 55, "loop really froze"
+                assert supervisor.worker_pid == pid
+                assert supervisor._restart_count == 0
+                assert process.returncode is None
+                assert "worker loop unresponsive" in caplog.text
+                assert "heartbeat timed out" not in caplog.text
+                assert "business loop stalled" not in caplog.text
+                (tmp_path / "acceptance.json").write_text(
+                    json.dumps(
+                        {
+                            "case": "transient_loop_stall_survives",
+                            "pid": pid,
+                            "restarts": supervisor._restart_count,
+                            "dispatch": "completed",
+                        },
+                        indent=2,
+                    ),
+                    encoding="utf-8",
+                )
+
+
+@pytest.mark.asyncio
+@pytest.mark.slow
+@pytest.mark.skipif(
+    os.name != "nt", reason="Windows named-pipe heartbeat fast path"
+)
+@pytest.mark.parametrize("max_restarts", [0, 1])
+async def test_real_sustained_stall_replaces_worker(
+    tmp_path, monkeypatch, caplog, max_restarts
+):
+    """Sustained stalls stay detectable: pongs report the stall, we replace."""
+    from websockets.asyncio.client import connect as ws_connect
+
+    monkeypatch.setattr(supervisor_module, "_WORKER_STALL_RESTART", 40.0)
+    async with _worker("freeze", tmp_path, monkeypatch, max_restarts=max_restarts) as (supervisor, process):
+        pid = supervisor.worker_pid
+        instance = supervisor.worker_instance
+        async with _gateway(supervisor) as (url, gateway, attached):
+            async with ws_connect(url) as client:
+                await asyncio.wait_for(attached.wait(), 2)
+                dispatch = asyncio.create_task(
+                    supervisor.dispatch_parsed_request(
+                        gateway["ws"],
+                        _request(1),
+                        gateway["lock"],
+                    )
+                )
+                assert (
+                    json.loads(await asyncio.wait_for(receive_business_frame(client), 3))["phase"]
+                    == "freezing"
+                )
+                started = time.monotonic()
+                await asyncio.wait_for(dispatch, 60)
+                assert time.monotonic() - started >= 35
+                assert "business loop stalled" in caplog.text
+                assert "heartbeat timed out" not in caplog.text
+                failure = json.loads(await asyncio.wait_for(receive_business_frame(client), 3))
+                assert "WORKER_CLOSED" in json.dumps(failure)
+                if max_restarts:
+                    assert await supervisor._readiness.wait_agent_ready(15)
+                    assert supervisor.worker_pid != pid
+                    assert supervisor.worker_instance != instance
+                    assert process.returncode is not None
+                    await _traffic(supervisor, gateway, client, 3)
+                else:
+                    async with asyncio.timeout(10):
+                        while supervisor._readiness.state is not ReadinessState.FAILED:
+                            await asyncio.sleep(0.01)
+                    assert supervisor._restart_count == 0
+                    assert await process.wait(timeout=10) is not None
+                (tmp_path / "acceptance.json").write_text(
+                    json.dumps({"case": "confirmed_stall_retires_unhealthy_worker",
+                                "restart_budget": max_restarts, "old_pid": pid,
+                                "old_instance": instance, "old_exit_code": process.returncode,
+                                "current_pid": supervisor.worker_pid,
+                                "current_instance": supervisor.worker_instance,
+                                "ready": supervisor._readiness.state.value,
+                                "fresh_request": "passed" if max_restarts else "not admitted"}, indent=2),
+                    encoding="utf-8",
+                )
+
+
+@pytest.mark.asyncio
+@pytest.mark.slow
+@pytest.mark.timeout(300)
+async def test_real_loopback_180_second_stall_logs_business_before_replacing_worker(
+    tmp_path, monkeypatch, caplog,
+):
+    """Keep real 30/180-second deadlines and attribute the frozen business request."""
+    from websockets.asyncio.client import connect as ws_connect
+
+    monkeypatch.setenv("JIUWEN_HARMONY_RUNTIME", "1")
+    monkeypatch.setenv("JIUWENSWARM_RUNTIME_IPC", "front_loopback")
+    async with _worker("freeze-long", tmp_path, monkeypatch, max_restarts=1) as (supervisor, process):
+        pid = supervisor.worker_pid
+        creation_time = supervisor._worker_create_time
+        request = _request(1)
+        request.session_id = "diagnostic-blocked-session"
+        async with _gateway(supervisor) as (url, gateway, attached):
+            async with ws_connect(url, proxy=None) as client:
+                await asyncio.wait_for(attached.wait(), 2)
+                dispatch = asyncio.create_task(supervisor.dispatch_parsed_request(
+                    gateway["ws"], request, gateway["lock"],
+                ))
+                assert json.loads(await asyncio.wait_for(receive_business_frame(client), 3))["phase"] == "freezing"
+                began = time.monotonic()
+                await asyncio.wait_for(dispatch, 205)
+                elapsed = time.monotonic() - began
+                assert 175 <= elapsed < 205
+                assert "heartbeat timed out" not in caplog.text
+                warning = [record.getMessage() for record in caplog.records
+                           if "worker loop unresponsive" in record.getMessage()]
+                restart = [record.getMessage() for record in caplog.records
+                           if "business loop stalled" in record.getMessage()
+                           and "business=" in record.getMessage()]
+                assert warning and restart
+                for message in (warning[0], restart[0]):
+                    business = json.loads(message.split("business=", 1)[1])
+                    assert business["request_id"] == request.request_id
+                    assert business["session_id"] == request.session_id
+                    assert business["method"] == ReqMethod.CHAT_SEND.value
+                    assert any(frame["function"] == "dispatch_parsed_request" for frame in business["stack"])
+                failure = json.loads(await asyncio.wait_for(receive_business_frame(client), 3))
+                assert "WORKER_CLOSED" in json.dumps(failure)
+                assert await supervisor._readiness.wait_agent_ready(20)
+                assert supervisor.worker_pid != pid
+                assert process.returncode is not None
+                await _traffic(supervisor, gateway, client, 3)
+                (tmp_path / "acceptance.json").write_text(json.dumps({
+                    "case": "loopback_real_180_second_stall", "old_pid": pid,
+                    "old_creation_time": creation_time, "old_exit_code": process.returncode,
+                    "new_pid": supervisor.worker_pid, "elapsed_seconds": elapsed,
+                    "request_id": request.request_id, "session_id": request.session_id,
+                    "warning": warning[0], "restart": restart[0],
+                    "fresh_request": "passed", "stderr": str(process.stderr_path),
+                }, indent=2), encoding="utf-8")
+
+
+@pytest.mark.asyncio
+async def test_real_abnormal_exit_keeps_exception_traceback(
+    tmp_path, monkeypatch, caplog
+):
+    from websockets.asyncio.client import connect as ws_connect
+
+    async with _worker("crash", tmp_path, monkeypatch) as (supervisor, process):
+        async with _gateway(supervisor) as (url, gateway, attached):
+            async with ws_connect(url) as client:
+                await asyncio.wait_for(attached.wait(), 2)
+                await asyncio.wait_for(
+                    supervisor.dispatch_parsed_request(
+                        gateway["ws"],
+                        _request(1),
+                        gateway["lock"],
+                    ),
+                    5,
+                )
+                assert "WORKER_CLOSED" in await asyncio.wait_for(receive_business_frame(client), 3)
+        assert await process.wait(timeout=3) == 1
+        stderr = process.stderr_path.read_text(encoding="utf-8")
+        assert "Traceback" in stderr and "WorkerForceExit" in stderr
+        assert "injected diagnostic exit" in stderr
+        assert "fatal exit" in stderr
+        assert f"[Worker stderr pid={supervisor.worker_pid}]" not in caplog.text
+        (tmp_path / "acceptance.json").write_text(
+            json.dumps(
+                {
+                    "case": "abnormal_worker_exit",
+                    "exit_code": 1,
+                    "traceback": "passed",
+                    "stderr": str(process.stderr_path),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+
+
+@pytest.mark.asyncio
+async def test_worker_exit_reports_only_the_persisted_stderr_path(tmp_path, caplog):
+    supervisor = RuntimeSupervisor(Readiness(), forwarder=EventForwarder())
+    supervisor._generation = 1
+    supervisor._owns_process = True
+    stderr_path = tmp_path / "worker.stderr.log"
+    supervisor._process = SimpleNamespace(
+        wait=AsyncMock(return_value=7), stderr_path=stderr_path,
+    )
+    connection = SimpleNamespace(close=AsyncMock())
+    supervisor._conn = connection
+
+    await supervisor._watch_process(1)
+
+    message = next(
+        record.getMessage() for record in caplog.records
+        if record.getMessage().startswith("[Supervisor] runtime worker exited:")
+    )
+    assert "code=7" in message and f"stderr={stderr_path}" in message
+    assert "stdout=" not in message
+    connection.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_event_loop_lag_dump_is_bounded_and_omits_queue_payload(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(supervisor_module, "_WATCHDOG_INTERVAL", 0.01)
+    monkeypatch.setattr(supervisor_module, "_HEARTBEAT_TIMEOUT", 0.05)
+    monkeypatch.setattr(supervisor_module, "_HEARTBEAT_INTERVAL", 0.05)
+    supervisor = RuntimeSupervisor(Readiness(), forwarder=EventForwarder())
+    supervisor._generation = 1
+    supervisor._process = SimpleNamespace(stderr_path=tmp_path / "worker.stderr.log")
+    supervisor._forward_queue = asyncio.Queue()
+    await supervisor._forward_queue.put(
+        {"payload": "DO_NOT_COPY_BUSINESS_PAYLOAD" * 10000}
+    )
+    async with _pair() as (conn, _silent_peer, _server):
+        supervisor._conn = supervisor._validated_conn = conn
+        supervisor._peer_echoes_probe = True
+        supervisor._last_rx = time.monotonic()
+        task = asyncio.create_task(supervisor._watchdog(1))
+        await asyncio.sleep(0.005)
+        time.sleep(0.1)  # A real short scheduler stall; no artificial last_rx offset.
+        await asyncio.wait_for(task, 1)
+    text = supervisor._last_dump_path.read_text(encoding="utf-8")
+    snapshot = json.loads(text.splitlines()[0])
+    assert snapshot["event_loop_lag_seconds"] >= 0.08
+    assert snapshot["worker_stderr"] == str(supervisor._process.stderr_path)
+    assert "worker_stdout" not in snapshot
+    assert supervisor._last_dump_path.parent == supervisor._process.stderr_path.parent
+    assert "ASYNCIO TASKS" in text and "THREAD STACKS" in text
+    assert (
+        text.index("THREAD STACKS")
+        < text.index("in dump_runtime_state")
+        < text.index("ASYNCIO TASKS")
+    )
+    assert "DO_NOT_COPY_BUSINESS_PAYLOAD" not in text
+    assert len(text) < 256 * 1024
+
+
+@pytest.mark.asyncio
+@pytest.mark.slow
+async def test_real_websocket_send_backpressure_reports_send_timeout(
+    tmp_path, monkeypatch, caplog
+):
+    from websockets.asyncio.client import connect as ws_connect
+
+    async with _worker("pool-pressure", tmp_path, monkeypatch) as (supervisor, process):
+        async with _gateway(supervisor, send_buffer=4096) as (url, gateway, attached):
+            # Stop consuming after the real client's one-frame receive queue
+            # fills. Disable compression so the large frames fill TCP buffers.
+            async with ws_connect(url, max_queue=1, compression=None) as client:
+                await asyncio.wait_for(attached.wait(), 2)
+                dispatch = asyncio.create_task(
+                    supervisor.dispatch_parsed_request(
+                        gateway["ws"],
+                        _request(32, 256 * 1024),
+                        gateway["lock"],
+                    )
+                )
+                async with asyncio.timeout(15):
+                    while "Gateway forwarding timed out" not in caplog.text:
+                        await asyncio.sleep(0.05)
+                snapshot = json.loads(
+                    supervisor._last_dump_path.read_text(encoding="utf-8").splitlines()[
+                        0
+                    ]
+                )
+                assert snapshot["gateway"]["ws_send_seconds"] >= 9.5
+                assert snapshot["gateway"]["lock_wait_seconds"] < 0.5
+                assert supervisor._restart_count == 0 and process.returncode is None
+                assert supervisor._readiness.state is ReadinessState.AGENT_READY
+                async with asyncio.timeout(10):
+                    while True:
+                        wire = json.loads(await receive_business_frame(client))
+                        if wire.get("response_kind") == "e2a.error":
+                            assert "GATEWAY_FORWARD_FAILED" in json.dumps(wire)
+                            break
+                await asyncio.wait_for(dispatch, 3)
+                (tmp_path / "acceptance.json").write_text(
+                    json.dumps(
+                        {
+                            "case": "real_websocket_backpressure",
+                            "pid": supervisor.worker_pid,
+                            "ws_send_seconds": snapshot["gateway"]["ws_send_seconds"],
+                            "lock_wait_seconds": snapshot["gateway"][
+                                "lock_wait_seconds"
+                            ],
+                            "worker_alive": True,
+                            "restarts": 0,
+                            "diagnostic_dump": str(supervisor._last_dump_path),
+                        },
+                        indent=2,
+                    ),
+                    encoding="utf-8",
+                )
 
 
 @pytest.mark.asyncio
@@ -579,687 +1317,3 @@ async def test_slow_front_query_keeps_real_worker_stream_consuming(tmp_path, mon
         "worker_restarts": 0, "worker_exit_code": process.returncode,
     }, indent=2), encoding="utf-8")
 
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-@pytest.mark.skipif(os.name != "nt", reason="inject a raw Windows pipe frame")
-async def test_real_worker_reconnects_after_invalid_frame(tmp_path, monkeypatch):
-    from websockets.asyncio.client import connect as ws_connect
-    from jiuwenswarm.server.ipc.protocol import HEADER
-
-    async with _worker("pool-pressure", tmp_path, monkeypatch, max_restarts=1) as (supervisor, process):
-        pid = supervisor.worker_pid
-        original_conn = supervisor._conn
-        # Bypass the sender's encoder to reproduce a malformed peer on the OS
-        # transport. The Worker must retire this connection and keep Runtime.
-        await asyncio.to_thread(original_conn._conn.send_bytes, HEADER.pack(1) + b"[")
-        async with asyncio.timeout(10):
-            while supervisor._conn is original_conn or supervisor._conn is None:
-                await asyncio.sleep(0.01)
-            assert await supervisor._readiness.wait_agent_ready(5)
-        assert supervisor.worker_pid == pid and process.returncode is None
-        async with _gateway(supervisor) as (url, gateway, attached):
-            async with ws_connect(url) as client:
-                await asyncio.wait_for(attached.wait(), 2)
-                await _traffic(supervisor, gateway, client, 20)
-        (tmp_path / "acceptance.json").write_text(json.dumps({
-            "case": "malformed_frame_reconnect", "pid": pid, "same_pid": True,
-            "ordered_frames_after_reconnect": 20, "stderr": str(process.stderr_path),
-        }, indent=2), encoding="utf-8")
-    assert process.returncode == 0
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-async def test_real_worker_survives_large_log_regex(tmp_path, monkeypatch, caplog):
-    from websockets.asyncio.client import connect as ws_connect
-
-    async with _worker("regex-logging", tmp_path, monkeypatch) as (supervisor, process):
-        pid = supervisor.worker_pid
-        async with _gateway(supervisor) as (url, gateway, attached):
-            async with ws_connect(url) as client:
-                await asyncio.wait_for(attached.wait(), 2)
-                dispatch = asyncio.create_task(supervisor.dispatch_parsed_request(
-                    gateway["ws"], _request(1), gateway["lock"],
-                ))
-                first = json.loads(await asyncio.wait_for(client.recv(), 5))
-                assert first["phase"] == "regex_starting"
-                final = json.loads(await asyncio.wait_for(client.recv(), 5))
-                await asyncio.wait_for(dispatch, 2)
-                assert final["phase"] == "final" and final["log_seconds"] < 2
-                assert supervisor.worker_pid == pid and supervisor._restart_count == 0
-                assert process.returncode is None
-        assert "heartbeat timed out" not in caplog.text
-        (tmp_path / "acceptance.json").write_text(json.dumps({
-            "case": "large_log_regex", "pid": pid, "log_seconds": final["log_seconds"],
-            "restarts": supervisor._restart_count, "stderr": str(process.stderr_path),
-        }, indent=2), encoding="utf-8")
-    assert process.returncode == 0
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-async def test_real_worker_survives_blocked_logging_and_exits_before_sink_recovers(
-    tmp_path, monkeypatch, caplog,
-):
-    from websockets.asyncio.client import connect as ws_connect
-
-    async with _worker("slow-logging", tmp_path, monkeypatch) as (supervisor, process):
-        pid = supervisor.worker_pid
-        async with _gateway(supervisor) as (url, gateway, attached):
-            async with ws_connect(url) as client:
-                await asyncio.wait_for(attached.wait(), 2)
-                began = time.monotonic()
-                dispatch = asyncio.create_task(supervisor.dispatch_parsed_request(
-                    gateway["ws"], _request(1), gateway["lock"],
-                ))
-                first = json.loads(await asyncio.wait_for(client.recv(), 5))
-                assert first["phase"] == "logging_pending"
-                assert first["first_seconds"] < 2
-                assert first["log_thread"] == "worker-log-writer"
-                await asyncio.sleep(31)
-                assert supervisor._last_rx > began + 25
-                assert supervisor._restart_count == 0
-                assert supervisor.worker_pid == pid and process.returncode is None
-                final = json.loads(await asyncio.wait_for(client.recv(), 10))
-                await asyncio.wait_for(dispatch, 2)
-                assert final["phase"] == "final" and final["sink_pending"]
-                assert final["blocked_seconds"] >= 36
-        assert "heartbeat timed out" not in caplog.text
-        assert "worker loop unresponsive" not in caplog.text
-        exit_started = time.monotonic()
-        await supervisor.stop(terminate_worker=True)
-        exit_seconds = time.monotonic() - exit_started
-        assert process.returncode == 0
-        assert exit_seconds < 5
-        (tmp_path / "acceptance.json").write_text(json.dumps({
-            "case": "blocked_log_sink", "pid": pid, "restarts": supervisor._restart_count,
-            "transport_timeout_seconds": 30, "blocked_seconds": final["blocked_seconds"],
-            "first_response_seconds": first["first_seconds"], "shutdown_seconds": exit_seconds,
-            "exit_code": process.returncode, "stderr": str(process.stderr_path),
-        }, indent=2), encoding="utf-8")
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-async def test_real_worker_survives_busy_pools_timeout_and_reconnect(
-    tmp_path, monkeypatch, caplog
-):
-    from websockets.asyncio.client import connect as ws_connect
-
-    async with _worker("pool-pressure", tmp_path, monkeypatch) as (supervisor, process):
-        pid = supervisor.worker_pid
-        async with _gateway(supervisor) as (url, gateway, attached):
-            async with _saturated_default_pool() as blockers:
-                started = time.monotonic()
-                async with ws_connect(url) as client:
-                    await asyncio.wait_for(attached.wait(), 2)
-                    lock = gateway["lock"]
-                    await lock.acquire()
-                    dispatch = asyncio.create_task(
-                        supervisor.dispatch_parsed_request(
-                            gateway["ws"],
-                            _request(1),
-                            lock,
-                        )
-                    )
-                    try:
-                        await asyncio.sleep(11)
-                        assert "Gateway forwarding timed out" in caplog.text
-                        assert (
-                            supervisor._restart_count == 0
-                            and process.returncode is None
-                        )
-                    finally:
-                        lock.release()
-                    await asyncio.wait_for(dispatch, 3)
-                    wire = json.loads(await asyncio.wait_for(client.recv(), 3))
-                    assert wire["response_kind"] == "e2a.error"
-                    assert "GATEWAY_FORWARD_FAILED" in json.dumps(wire)
-                    snapshot = json.loads(
-                        supervisor._last_dump_path.read_text(
-                            encoding="utf-8"
-                        ).splitlines()[0]
-                    )
-                    assert snapshot["gateway"]["lock_wait_seconds"] >= 9.5
-                    assert snapshot["ipc"]["last_tx_age"] is not None
-                    assert snapshot["ipc"]["last_rx_age"] is not None
-                    await _traffic(supervisor, gateway, client, 200)
-                attached.clear()
-                async with ws_connect(url) as client:
-                    await asyncio.wait_for(attached.wait(), 2)
-                    await _traffic(supervisor, gateway, client, 200)
-                    await asyncio.sleep(max(0, 36 - (time.monotonic() - started)))
-                    assert all(not blocker.done() for blocker in blockers)
-                    assert supervisor._last_rx > started + 25
-                    assert (
-                        supervisor._restart_count == 0 and supervisor.worker_pid == pid
-                    )
-                    assert process.returncode is None
-                    await _traffic(supervisor, gateway, client, 20)
-        (tmp_path / "acceptance.json").write_text(
-            json.dumps(
-                {
-                    "case": "busy_pools_and_gateway_timeout",
-                    "pid": pid,
-                    "busy_seconds": 36,
-                    "heartbeat_timeout": 30,
-                    "ordered_frames": 420,
-                    "reconnect": "passed",
-                    "restarts": 0,
-                    "stderr": str(process.stderr_path),
-                    "diagnostic_dump": str(supervisor._last_dump_path),
-                },
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-@pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell discovery and pipes")
-async def test_real_worker_keeps_heartbeat_during_slow_shell_probe(
-    tmp_path, monkeypatch, caplog
-):
-    """A real model hook must not stall IPC or process exit on a slow OS probe."""
-    from websockets.asyncio.client import connect as ws_connect
-
-    async with _worker("slow-shell", tmp_path, monkeypatch) as (supervisor, process):
-        pid = supervisor.worker_pid
-        async with _gateway(supervisor) as (url, gateway, attached):
-            async with ws_connect(url) as client:
-                await asyncio.wait_for(attached.wait(), 2)
-                started = time.monotonic()
-                dispatch = asyncio.create_task(
-                    supervisor.dispatch_parsed_request(
-                        gateway["ws"], _request(1), gateway["lock"]
-                    )
-                )
-                first = json.loads(await asyncio.wait_for(client.recv(), 5))
-                assert first["phase"] == "shell_pending"
-                assert first["unknown"] and first["probe_pending"]
-                assert first["first_round_seconds"] < 2
-                assert first["probe_calls"] == first["probe_threads"] == 1
-                assert first["probe_daemon"]
-
-                # No business frames are emitted during this interval, so
-                # last_rx advancing beyond 25 seconds demonstrates heartbeats.
-                await asyncio.sleep(31)
-                assert supervisor._last_rx > started + 25
-                assert supervisor.worker_pid == pid and process.returncode is None
-                assert supervisor._restart_count == 0
-                assert supervisor._readiness.state is ReadinessState.AGENT_READY
-
-                final = json.loads(await asyncio.wait_for(client.recv(), 10))
-                await asyncio.wait_for(dispatch, 3)
-                assert final["phase"] == "final"
-                assert final["unknown"] and final["probe_pending"]
-                assert final["probe_seconds"] >= 35
-                assert final["probe_calls"] == final["probe_threads"] == 1
-                assert final["probe_daemon"]
-                assert final["rails"] == 12 and final["rounds"] >= 30
-                assert supervisor.worker_pid == pid and supervisor._restart_count == 0
-                assert "heartbeat timed out" not in caplog.text
-
-        shutdown_started = time.monotonic()
-        await asyncio.wait_for(supervisor.stop(terminate_worker=True), 7)
-        shutdown_seconds = time.monotonic() - shutdown_started
-        assert process.returncode == 0, "Worker must exit normally without termination"
-        assert shutdown_seconds < 5
-        evidence = {
-            "case": "slow_shell_probe",
-            "pid": pid,
-            "hook": "RuntimePromptRail.before_model_call",
-            "first_round_seconds": first["first_round_seconds"],
-            "heartbeat_timeout": 30,
-            "restarts": 0,
-            "terminal_received": True,
-            "worker_exit_code": process.returncode,
-            "shutdown_seconds": shutdown_seconds,
-            "stderr": str(process.stderr_path),
-            **final,
-        }
-    (tmp_path / "acceptance.json").write_text(
-        json.dumps(evidence, indent=2), encoding="utf-8"
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-@pytest.mark.timeout(120)
-@pytest.mark.parametrize("transport", ["resident", "front_loopback"])
-async def test_real_missing_heartbeats_triggers_transport_watchdog(
-    tmp_path, monkeypatch, caplog, transport,
-):
-    """A genuinely silent transport still expires at the 30s deadline."""
-    from websockets.asyncio.client import connect as ws_connect
-
-    monkeypatch.setenv("JIUWEN_HARMONY_RUNTIME", "1")
-    monkeypatch.setenv("JIUWENSWARM_RUNTIME_IPC", transport)
-    async with _worker("heartbeat-loss", tmp_path, monkeypatch) as (supervisor, process):
-        async with _gateway(supervisor) as (url, gateway, attached):
-            async with ws_connect(url) as client:
-                await asyncio.wait_for(attached.wait(), 2)
-                worker_pid = supervisor.worker_pid
-                assert worker_pid is not None
-                started = time.monotonic()
-                dispatch = asyncio.create_task(
-                    supervisor.dispatch_parsed_request(
-                        gateway["ws"],
-                        _request(1),
-                        gateway["lock"],
-                    )
-                )
-                assert (
-                    json.loads(await asyncio.wait_for(client.recv(), 3))["phase"]
-                    == "heartbeats_muted"
-                )
-                assert process.returncode is None, (
-                    "Fault injection must reach a live child with missing pongs"
-                )
-                await asyncio.wait_for(dispatch, 39)
-                assert time.monotonic() - started >= 29.5
-                assert "runtime worker heartbeat timed out" in caplog.text
-                assert supervisor._readiness.state is ReadinessState.FAILED
-                assert await process.wait(timeout=10) is not None, (
-                    "A confirmed unhealthy Worker must be retired even without a restart budget"
-                )
-                failure = json.loads(await asyncio.wait_for(client.recv(), 3))
-                assert "WORKER_CLOSED" in json.dumps(failure)
-                stderr = process.stderr_path.read_text(encoding="utf-8")
-                assert "Timeout (0:00:25)" in stderr
-                dump = supervisor._last_dump_path.read_text(encoding="utf-8")
-                assert "ASYNCIO TASKS" in dump and "THREAD STACKS" in dump
-                snapshot = json.loads(dump.splitlines()[0])
-                assert snapshot["last_rx_age"] >= 30
-                assert snapshot["ipc"]["last_tx_age"] is not None
-                assert snapshot["worker_stderr"] == str(process.stderr_path)
-                assert "event_loop_lag_seconds" in snapshot
-                (tmp_path / "acceptance.json").write_text(
-                    json.dumps(
-                        {
-                            "case": "missing_transport_heartbeats",
-                            "transport": transport,
-                            "pid": worker_pid,
-                            "worker_exit_code": process.returncode,
-                            "watchdog_seconds": time.monotonic() - started,
-                            "native_stack_dump": "passed",
-                            "async_stack_dump": "passed",
-                            "stderr": str(process.stderr_path),
-                            "diagnostic_dump": str(supervisor._last_dump_path),
-                        },
-                        indent=2,
-                    ),
-                    encoding="utf-8",
-                )
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-@pytest.mark.timeout(150)
-@pytest.mark.parametrize("transport", ["resident", "front_loopback"])
-async def test_real_worker_keeps_heartbeat_with_requests_queued_during_stall(
-    tmp_path, monkeypatch, caplog, transport,
-):
-    """A business frame must not strand heartbeats behind a stalled loop."""
-    from websockets.asyncio.client import connect as ws_connect
-
-    monkeypatch.setenv("JIUWEN_HARMONY_RUNTIME", "1")
-    monkeypatch.setenv("JIUWENSWARM_RUNTIME_IPC", transport)
-    async with _worker("freeze", tmp_path, monkeypatch) as (supervisor, process):
-        pid = supervisor.worker_pid
-        async with _gateway(supervisor) as (url, gateway, attached):
-            async with ws_connect(url, proxy=None) as client:
-                await asyncio.wait_for(attached.wait(), 2)
-                first = _request(1)
-                first.session_id = "stalled-session"
-                tasks = [asyncio.create_task(supervisor.dispatch_parsed_request(
-                    gateway["ws"], first, gateway["lock"],
-                ))]
-                assert json.loads(await asyncio.wait_for(client.recv(), 3))["phase"] == "freezing"
-                began = time.monotonic()
-                await asyncio.sleep(0.5)
-                for index in range(3):
-                    request = _request(8)
-                    request.session_id = f"queued-session-{index}"
-                    request.params["freeze"] = False
-                    tasks.append(asyncio.create_task(supervisor.dispatch_parsed_request(
-                        gateway["ws"], request, gateway["lock"],
-                    )))
-                frames = []
-
-                async def receive():
-                    async for raw in client:
-                        frames.append(json.loads(raw))
-
-                receiver = asyncio.create_task(receive())
-                try:
-                    await asyncio.wait_for(asyncio.gather(*tasks), 80)
-                    async with asyncio.timeout(3):
-                        while sum(frame.get("phase") == "final" for frame in frames) < 3:
-                            await asyncio.sleep(0.01)
-                    assert time.monotonic() - began >= 55
-                    assert supervisor.worker_pid == pid and process.returncode is None
-                    assert supervisor._restart_count == 0
-                    assert "heartbeat timed out" not in caplog.text
-                    assert not any("runtime worker closed" in json.dumps(frame) for frame in frames)
-                    stderr = process.stderr_path.read_text(encoding="utf-8")
-                    assert "Timeout (0:00:25)" in stderr and "dispatch_parsed_request" in stderr
-                    (tmp_path / "acceptance.json").write_text(json.dumps({
-                        "case": "queued_sessions_during_stall", "pid": pid,
-                        "transport": transport,
-                        "stall_seconds": 60, "heartbeat_timeout": 30, "sessions": 4,
-                        "later_requests_completed": 3, "restarts": 0,
-                        "stderr": str(process.stderr_path), "native_stack_dump": True,
-                    }, indent=2), encoding="utf-8")
-                finally:
-                    receiver.cancel()
-                    for task in tasks:
-                        task.cancel()
-                    await asyncio.gather(receiver, *tasks, return_exceptions=True)
-    assert process.returncode == 0
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-@pytest.mark.timeout(150)
-async def test_real_freeze_worker_survives_loop_stall(tmp_path, monkeypatch, caplog):
-    """A blocked business loop keeps transport liveness and must not be killed.
-
-    The freeze fixture blocks the Worker loop for 60 seconds. Off-loop pongs
-    carry the growing stall age, so the Supervisor warns instead of executing
-    the Worker, and the request completes once the loop resumes.
-    """
-    from websockets.asyncio.client import connect as ws_connect
-
-    async with _worker("freeze", tmp_path, monkeypatch) as (supervisor, process):
-        pid = supervisor.worker_pid
-        async with _gateway(supervisor) as (url, gateway, attached):
-            async with ws_connect(url) as client:
-                await asyncio.wait_for(attached.wait(), 2)
-                dispatch = asyncio.create_task(
-                    supervisor.dispatch_parsed_request(
-                        gateway["ws"],
-                        _request(1),
-                        gateway["lock"],
-                    )
-                )
-                assert (
-                    json.loads(await asyncio.wait_for(client.recv(), 3))["phase"]
-                    == "freezing"
-                )
-                started = time.monotonic()
-                await asyncio.wait_for(dispatch, 90)
-                assert time.monotonic() - started >= 55, "loop really froze"
-                assert supervisor.worker_pid == pid
-                assert supervisor._restart_count == 0
-                assert process.returncode is None
-                assert "worker loop unresponsive" in caplog.text
-                assert "heartbeat timed out" not in caplog.text
-                assert "business loop stalled" not in caplog.text
-                (tmp_path / "acceptance.json").write_text(
-                    json.dumps(
-                        {
-                            "case": "transient_loop_stall_survives",
-                            "pid": pid,
-                            "restarts": supervisor._restart_count,
-                            "dispatch": "completed",
-                        },
-                        indent=2,
-                    ),
-                    encoding="utf-8",
-                )
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-@pytest.mark.skipif(
-    os.name != "nt", reason="Windows named-pipe heartbeat fast path"
-)
-@pytest.mark.parametrize("max_restarts", [0, 1])
-async def test_real_sustained_stall_replaces_worker(
-    tmp_path, monkeypatch, caplog, max_restarts
-):
-    """Sustained stalls stay detectable: pongs report the stall, we replace."""
-    from websockets.asyncio.client import connect as ws_connect
-
-    monkeypatch.setattr(supervisor_module, "_WORKER_STALL_RESTART", 40.0)
-    async with _worker("freeze", tmp_path, monkeypatch, max_restarts=max_restarts) as (supervisor, process):
-        pid = supervisor.worker_pid
-        instance = supervisor.worker_instance
-        async with _gateway(supervisor) as (url, gateway, attached):
-            async with ws_connect(url) as client:
-                await asyncio.wait_for(attached.wait(), 2)
-                dispatch = asyncio.create_task(
-                    supervisor.dispatch_parsed_request(
-                        gateway["ws"],
-                        _request(1),
-                        gateway["lock"],
-                    )
-                )
-                assert (
-                    json.loads(await asyncio.wait_for(client.recv(), 3))["phase"]
-                    == "freezing"
-                )
-                started = time.monotonic()
-                await asyncio.wait_for(dispatch, 60)
-                assert time.monotonic() - started >= 35
-                assert "business loop stalled" in caplog.text
-                assert "heartbeat timed out" not in caplog.text
-                failure = json.loads(await asyncio.wait_for(client.recv(), 3))
-                assert "WORKER_CLOSED" in json.dumps(failure)
-                if max_restarts:
-                    assert await supervisor._readiness.wait_agent_ready(15)
-                    assert supervisor.worker_pid != pid
-                    assert supervisor.worker_instance != instance
-                    assert process.returncode is not None
-                    await _traffic(supervisor, gateway, client, 3)
-                else:
-                    async with asyncio.timeout(10):
-                        while supervisor._readiness.state is not ReadinessState.FAILED:
-                            await asyncio.sleep(0.01)
-                    assert supervisor._restart_count == 0
-                    assert await process.wait(timeout=10) is not None
-                (tmp_path / "acceptance.json").write_text(
-                    json.dumps({"case": "confirmed_stall_retires_unhealthy_worker",
-                                "restart_budget": max_restarts, "old_pid": pid,
-                                "old_instance": instance, "old_exit_code": process.returncode,
-                                "current_pid": supervisor.worker_pid,
-                                "current_instance": supervisor.worker_instance,
-                                "ready": supervisor._readiness.state.value,
-                                "fresh_request": "passed" if max_restarts else "not admitted"}, indent=2),
-                    encoding="utf-8",
-                )
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-@pytest.mark.timeout(300)
-async def test_real_loopback_180_second_stall_logs_business_before_replacing_worker(
-    tmp_path, monkeypatch, caplog,
-):
-    """Keep real 30/180-second deadlines and attribute the frozen business request."""
-    from websockets.asyncio.client import connect as ws_connect
-
-    monkeypatch.setenv("JIUWEN_HARMONY_RUNTIME", "1")
-    monkeypatch.setenv("JIUWENSWARM_RUNTIME_IPC", "front_loopback")
-    async with _worker("freeze-long", tmp_path, monkeypatch, max_restarts=1) as (supervisor, process):
-        pid = supervisor.worker_pid
-        creation_time = supervisor._worker_create_time
-        request = _request(1)
-        request.session_id = "diagnostic-blocked-session"
-        async with _gateway(supervisor) as (url, gateway, attached):
-            async with ws_connect(url, proxy=None) as client:
-                await asyncio.wait_for(attached.wait(), 2)
-                dispatch = asyncio.create_task(supervisor.dispatch_parsed_request(
-                    gateway["ws"], request, gateway["lock"],
-                ))
-                assert json.loads(await asyncio.wait_for(client.recv(), 3))["phase"] == "freezing"
-                began = time.monotonic()
-                await asyncio.wait_for(dispatch, 205)
-                elapsed = time.monotonic() - began
-                assert 175 <= elapsed < 205
-                assert "heartbeat timed out" not in caplog.text
-                warning = [record.getMessage() for record in caplog.records
-                           if "worker loop unresponsive" in record.getMessage()]
-                restart = [record.getMessage() for record in caplog.records
-                           if "business loop stalled" in record.getMessage()
-                           and "business=" in record.getMessage()]
-                assert warning and restart
-                for message in (warning[0], restart[0]):
-                    business = json.loads(message.split("business=", 1)[1])
-                    assert business["request_id"] == request.request_id
-                    assert business["session_id"] == request.session_id
-                    assert business["method"] == ReqMethod.CHAT_SEND.value
-                    assert any(frame["function"] == "dispatch_parsed_request" for frame in business["stack"])
-                failure = json.loads(await asyncio.wait_for(client.recv(), 3))
-                assert "WORKER_CLOSED" in json.dumps(failure)
-                assert await supervisor._readiness.wait_agent_ready(20)
-                assert supervisor.worker_pid != pid
-                assert process.returncode is not None
-                await _traffic(supervisor, gateway, client, 3)
-                (tmp_path / "acceptance.json").write_text(json.dumps({
-                    "case": "loopback_real_180_second_stall", "old_pid": pid,
-                    "old_creation_time": creation_time, "old_exit_code": process.returncode,
-                    "new_pid": supervisor.worker_pid, "elapsed_seconds": elapsed,
-                    "request_id": request.request_id, "session_id": request.session_id,
-                    "warning": warning[0], "restart": restart[0],
-                    "fresh_request": "passed", "stderr": str(process.stderr_path),
-                }, indent=2), encoding="utf-8")
-
-
-@pytest.mark.asyncio
-async def test_real_abnormal_exit_keeps_exception_traceback(
-    tmp_path, monkeypatch, caplog
-):
-    from websockets.asyncio.client import connect as ws_connect
-
-    async with _worker("crash", tmp_path, monkeypatch) as (supervisor, process):
-        async with _gateway(supervisor) as (url, gateway, attached):
-            async with ws_connect(url) as client:
-                await asyncio.wait_for(attached.wait(), 2)
-                pid = supervisor.worker_pid
-                assert pid is not None
-                await asyncio.wait_for(
-                    supervisor.dispatch_parsed_request(
-                        gateway["ws"],
-                        _request(1),
-                        gateway["lock"],
-                    ),
-                    5,
-                )
-                assert "WORKER_CLOSED" in await asyncio.wait_for(client.recv(), 3)
-        assert await process.wait(timeout=3) == 1
-        stderr = process.stderr_path.read_text(encoding="utf-8")
-        assert "Traceback" in stderr and "WorkerForceExit" in stderr
-        assert "injected diagnostic exit" in stderr
-        assert "fatal exit" in stderr
-        if supervisor._ipc_mode == supervisor_module.FRONT_LOOPBACK:
-            async with asyncio.timeout(15):
-                while (
-                    f"[Worker stderr pid={pid}]" not in caplog.text
-                    or "injected diagnostic exit" not in caplog.text
-                ):
-                    await asyncio.sleep(0.05)
-        (tmp_path / "acceptance.json").write_text(
-            json.dumps(
-                {
-                    "case": "abnormal_worker_exit",
-                    "exit_code": 1,
-                    "traceback": "passed",
-                    "stderr": str(process.stderr_path),
-                },
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
-
-
-@pytest.mark.asyncio
-async def test_event_loop_lag_dump_is_bounded_and_omits_queue_payload(
-    tmp_path, monkeypatch
-):
-    monkeypatch.setattr(supervisor_module, "_WATCHDOG_INTERVAL", 0.01)
-    monkeypatch.setattr(supervisor_module, "_HEARTBEAT_TIMEOUT", 0.05)
-    supervisor = RuntimeSupervisor(Readiness(), forwarder=EventForwarder())
-    supervisor._generation = 1
-    supervisor._last_rx = time.monotonic()
-    supervisor._process = SimpleNamespace(stderr_path=tmp_path / "worker.stderr.log")
-    supervisor._forward_queue = asyncio.Queue()
-    await supervisor._forward_queue.put(
-        {"payload": "DO_NOT_COPY_BUSINESS_PAYLOAD" * 10000}
-    )
-    task = asyncio.create_task(supervisor._watchdog(1))
-    await asyncio.sleep(0.005)
-    time.sleep(0.1)  # A real short scheduler stall; no artificial last_rx offset.
-    await asyncio.wait_for(task, 1)
-    text = supervisor._last_dump_path.read_text(encoding="utf-8")
-    snapshot = json.loads(text.splitlines()[0])
-    assert snapshot["event_loop_lag_seconds"] >= 0.08
-    assert "ASYNCIO TASKS" in text and "THREAD STACKS" in text
-    assert (
-        text.index("THREAD STACKS")
-        < text.index("in dump_runtime_state")
-        < text.index("ASYNCIO TASKS")
-    )
-    assert "DO_NOT_COPY_BUSINESS_PAYLOAD" not in text
-    assert len(text) < 256 * 1024
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-async def test_real_websocket_send_backpressure_reports_send_timeout(
-    tmp_path, monkeypatch, caplog
-):
-    from websockets.asyncio.client import connect as ws_connect
-
-    async with _worker("pool-pressure", tmp_path, monkeypatch) as (supervisor, process):
-        async with _gateway(supervisor, send_buffer=4096) as (url, gateway, attached):
-            # Stop consuming after the real client's one-frame receive queue
-            # fills. Disable compression so the large frames fill TCP buffers.
-            async with ws_connect(url, max_queue=1, compression=None) as client:
-                await asyncio.wait_for(attached.wait(), 2)
-                dispatch = asyncio.create_task(
-                    supervisor.dispatch_parsed_request(
-                        gateway["ws"],
-                        _request(32, 256 * 1024),
-                        gateway["lock"],
-                    )
-                )
-                async with asyncio.timeout(15):
-                    while "Gateway forwarding timed out" not in caplog.text:
-                        await asyncio.sleep(0.05)
-                snapshot = json.loads(
-                    supervisor._last_dump_path.read_text(encoding="utf-8").splitlines()[
-                        0
-                    ]
-                )
-                assert snapshot["gateway"]["ws_send_seconds"] >= 9.5
-                assert snapshot["gateway"]["lock_wait_seconds"] < 0.5
-                assert supervisor._restart_count == 0 and process.returncode is None
-                assert supervisor._readiness.state is ReadinessState.AGENT_READY
-                async with asyncio.timeout(10):
-                    while True:
-                        wire = json.loads(await client.recv())
-                        if wire.get("response_kind") == "e2a.error":
-                            assert "GATEWAY_FORWARD_FAILED" in json.dumps(wire)
-                            break
-                await asyncio.wait_for(dispatch, 3)
-                (tmp_path / "acceptance.json").write_text(
-                    json.dumps(
-                        {
-                            "case": "real_websocket_backpressure",
-                            "pid": supervisor.worker_pid,
-                            "ws_send_seconds": snapshot["gateway"]["ws_send_seconds"],
-                            "lock_wait_seconds": snapshot["gateway"][
-                                "lock_wait_seconds"
-                            ],
-                            "worker_alive": True,
-                            "restarts": 0,
-                            "diagnostic_dump": str(supervisor._last_dump_path),
-                        },
-                        indent=2,
-                    ),
-                    encoding="utf-8",
-                )

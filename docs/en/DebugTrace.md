@@ -41,8 +41,8 @@ Both modes support debug tracing; they differ only in the dump directory and the
 
 | Mode | `/debug` | Local dump file | OTel config block |
 |------|----------|-----------------|-------------------|
-| `agent.plan` / `agent.fast` | ✅ | `~/.jiuwenswarm/.agent/traces/dump-agent-<session>.txt` | `observability.agent` |
-| `code.normal` / `code.plan` | ✅ | `~/.jiuwenswarm/.code/traces/dump-code-<session>.txt` | `observability.agent` |
+| `agent.plan` / `agent.fast` | ✅ | `~/.jiuwenswarm/.agent/traces/dump-agent-<session>.txt` | `agent_observability` |
+| `code.normal` / `code.plan` | ✅ | `~/.jiuwenswarm/.code/traces/dump-code-<session>.txt` | `agent_observability` |
 
 > Both modes share the export settings in `observability`. For a self-hosted Collector and Langfuse, see [Section 5](#5-local-file-mode-offline-upload-to-langfuse) and `deploy/observability/`.
 
@@ -131,7 +131,7 @@ debug_trace:
 
 ### 4.4 Reporting structured OTel traces
 
-New Swarm installations send traces to `https://trace.linggan.top:443` over OTLP gRPC with TLS, without a token. The Team tracing switch defaults to on, and the single-agent and Coding Agent tracing switch defaults to off. Prompt and completion redaction is enabled by default. Upgrades preserve existing export settings.
+New Swarm installations send traces to `https://trace.linggan.top:443` over OTLP gRPC with TLS, without a token. The Team tracing switch defaults to on, and the single-agent and Coding Agent tracing switch defaults to off. Prompt and completion redaction is enabled by default. Existing settings in `team_observability` and `agent_observability` take precedence.
 
 The following examples cover self-hosted backends, local storage, and debugging.
 
@@ -144,12 +144,11 @@ cd deploy/observability
 docker-compose up -d
 ```
 
-Then configure (`observability.agent` for Agent/Code):
+Then configure (`agent_observability` for Agent/Code):
 
 ```yaml
-observability:
-  agent:
-    enabled: true
+agent_observability:
+  enabled: true
   exporter: otlp_grpc
   endpoint: http://localhost:4317
   sample_rate: 1.0
@@ -158,9 +157,8 @@ observability:
 #### 4.4.2 OTLP HTTP → Langfuse direct (always-online, bypasses Collector)
 
 ```yaml
-observability:
-  agent:
-    enabled: true
+agent_observability:
+  enabled: true
   exporter: otlp_http
   endpoint: https://cloud.langfuse.com/api/public/otel/v1/traces
   langfuse_public_key: "pk-lf-xxx"
@@ -174,9 +172,8 @@ For when you cannot stay connected to a backend, or want to accumulate a batch o
 #### 4.4.4 console (quick verification)
 
 ```yaml
-observability:
-  agent:
-    enabled: true
+agent_observability:
+  enabled: true
   exporter: console
 ```
 
@@ -205,12 +202,11 @@ When you cannot (or don't want to) stay connected to a Collector, use the `file`
 
 ### 5.2 Step 1 — configure the file exporter
 
-Edit `~/.jiuwenswarm/config/config.yaml` (`observability.agent` covers both Agent and Code):
+Edit `~/.jiuwenswarm/config/config.yaml` (`agent_observability` covers both Agent and Code):
 
 ```yaml
-observability:
-  agent:
-    enabled: true
+agent_observability:
+  enabled: true
   exporter: file
   traces_dir: ""               # empty → default ~/.jiuwenswarm/.trace
   file_retention_days: 7       # stale .jsonl files are lazily pruned
@@ -384,15 +380,14 @@ debug_trace:
     redact_completions: false
 ```
 
-### 7.2 `observability` — Agent / Code structured OTel
+### 7.2 `agent_observability` — Agent / Code structured OTel
 
 ```yaml
-observability:
-  agent:
-    enabled: false                  # single-agent switch (Team uses observability.team.enabled)
-  exporter: otlp_grpc               # otlp_grpc / otlp_http / langfuse / file / console
-  endpoint: https://trace.linggan.top:443 # OTLP gRPC with TLS
-  service_name: jiuwenswarm         # OTel resource service.name
+agent_observability:
+  enabled: false                    # single-agent observability master switch
+  exporter: otlp_grpc               # otlp_grpc / otlp_http / file / console
+  endpoint: https://trace.linggan.top:443 # OTLP gRPC + TLS
+  service_name: jiuwenswarm-agent   # OTel resource service.name
   sample_rate: 1.0                  # sampling rate (0.0-1.0)
   redact_prompts: true              # redact prompt content
   redact_completions: true          # redact completion content
@@ -403,9 +398,7 @@ observability:
   file_retention_days: 7            # file exporter retention in days
 ```
 
-> The export fields (exporter / endpoint / sampling / redaction, ...) are shared by Team and Agent/Code. Legacy `agent_observability` / `team_observability` sections are migrated into this section automatically on upgrade.
-
-> `debug_trace` controls local Agent/Code text dumps. `observability` controls OTel span export. With `debug_trace.<mode>.otel_enabled`, `/debug` can temporarily activate the Agent/Code OTel provider. `trajectory_ui.enabled=true` can also activate that provider. Both use the exporter, endpoint, and sampling rate from `observability`.
+> **How the two blocks relate**: `debug_trace` governs Agent/Code local text dumps; `agent_observability` governs Agent/Code OTel spans. Both share the same `deploy/observability` backend stack. The OTel provider is not gated by `agent_observability.enabled` alone: `debug_trace.<mode>.otel_enabled` lets a `/debug` run temporarily pull up Agent/Code OTel, and `trajectory_ui.enabled=true` also acts as an extra demand that pulls up the OTel provider while fully reusing `agent_observability`'s exporter / endpoint / sampling settings (see the `trajectory_ui` section comments in `jiuwenswarm/resources/config.yaml`).
 
 ### 7.3 Resolution rules (debug_trace)
 

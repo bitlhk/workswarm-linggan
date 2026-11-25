@@ -29,12 +29,7 @@ from jiuwenswarm.server.jiuwenmate.group_chat_repository import GroupChatReposit
 from jiuwenswarm.server.jiuwenmate.group_collaboration import build_group_execution_guidance
 from jiuwenswarm.server.jiuwenmate.group_directory import prepare_group_directory_invocation
 from jiuwenswarm.server.jiuwenmate.group_search_cursor_repository import GroupSearchCursorRepository
-from jiuwenswarm.server.jiuwenmate.execution_models import (
-    ExecutionRecord,
-    RequestRecord,
-    RequestState,
-    build_execution_context,
-)
+from jiuwenswarm.server.jiuwenmate.execution_models import ExecutionRecord, RequestRecord, RequestState, build_execution_context
 from jiuwenswarm.server.jiuwenmate.execution_repository import ExecutionRepository
 from jiuwenswarm.server.jiuwenmate.ports.budget import HostBudgetPort
 from jiuwenswarm.server.jiuwenmate.ports.commit import CommitQueue, HostCommitPort
@@ -214,9 +209,7 @@ class ExecutionDriver:
         if (snapshot.agent_id, snapshot.config_version, snapshot.fingerprint) != (
             record.agent_id, record.config_version, record.config_fingerprint,
         ):
-            raise PersistentAgentError(
-                "approval configuration does not match the original request", code="INVALID_CONFIG",
-            )
+            raise PersistentAgentError("approval configuration does not match the original request", code="INVALID_CONFIG")
         spec = snapshot.load_spec()
         if spec.continuation_chain_limit is None:
             spec = spec.model_copy(update={"continuation_chain_limit": CONTINUATION_CHAIN_LIMIT})

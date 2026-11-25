@@ -12,7 +12,7 @@ import pytest
 def _gateway_process(connection, directory):
     async def run():
         from jiuwenswarm.common.e2a.gateway_normalize import e2a_from_agent_fields
-        from e2a.wire_codec import parse_agent_server_wire_chunk
+        from jiuwenswarm.common.e2a.wire_codec import parse_agent_server_wire_chunk
         from jiuwenswarm.common.schema.message import ReqMethod
         from agent_gateway.cron.controller import CronController
         from agent_gateway.cron.store import CronJobStore
@@ -35,7 +35,7 @@ def _gateway_process(connection, directory):
         )
         handler._cron_controller = controller
 
-        async def ack(*, command_id, data, user_id=None, session_id=None):
+        async def ack(*, command_id, data, user_id=None):
             envelope = e2a_from_agent_fields(
                 request_id=command_id, channel_id="", req_method=ReqMethod.CRON_COMMAND_ACK,
                 params={"command_id": command_id, "data": data}, user_id=user_id,
@@ -68,7 +68,7 @@ async def test_remote_query_does_not_read_agent_store(tmp_path, monkeypatch):
     from jiuwenswarm.runtime.host_services import install_runtime_push_handler, restore_runtime_push_handler
     from jiuwenswarm.server.agent_ws_server import AgentWebSocketServer
     from jiuwenswarm.common.e2a.agent_compat import e2a_to_agent_request
-    from e2a.models import E2AEnvelope
+    from jiuwenswarm.common.e2a.models import E2AEnvelope
     from jiuwenswarm.server.gateway_push.wire import build_server_push_wire
 
     gateway_dir, agent_dir = tmp_path / "gateway", tmp_path / "agent"

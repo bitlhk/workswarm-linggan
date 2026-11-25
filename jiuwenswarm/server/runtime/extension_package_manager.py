@@ -97,9 +97,8 @@ _AGENT_TEMPLATE_KIND = "agent_templates"
 _AGENT_GROUP_KIND = "agent_groups"
 _PLUGIN_PACKAGE_KIND = "plugin_packages"
 _HUB_PREVIEW_ARCHIVE_LIMIT = 8
-_EXTERNAL_HARNESS_PROVIDERS = frozenset({"claudecode", "codex", "dsh"})
+_EXTERNAL_HARNESS_PROVIDERS = frozenset({"claudecode", "codex"})
 _EXTERNAL_HARNESS_UNSUPPORTED_FIELDS = ("tools", "rails", "subagents")
-_FORM_HARNESS_PROVIDERS = frozenset({"claudecode", "codex"})
 _EXTERNAL_HARNESS_TAG = {"zh": "三方Harness", "en": "External Harness"}
 
 
@@ -1026,51 +1025,14 @@ def _equipment_workspace(agent_workspace: Path | None = None) -> Path:
     return agent_workspace if agent_workspace is not None else get_agent_workspace_dir()
 
 
-def _agent_group_catalog_bound() -> bool:
-    """False when enterprise has no tenant, so catalog reads stay empty.
-
-    Writes still call ``_agent_group_home`` and raise. Reads must not fall
-    back to the shared domain root.
-    """
-    from jiuwenswarm.enterprise.edition import is_enterprise
-    from jiuwenswarm.enterprise.tenant.tenant_context import TenantContext
-
-    if not is_enterprise():
-        return True
-    return TenantContext.current_tenant_root() is not None
-
-
-def _agent_group_home(*, agent_workspace: Path | None = None) -> Path:
-    """Home directory that owns ``.agent_teams/agent_groups``.
-
-    Personal edition keeps the data root. Enterprise uses the tenant
-    root already bound on this request. An unbound enterprise call must not
-    fall back to the shared data root or the default tenant key.
-    """
-    if agent_workspace is not None:
-        # ``agent_workspace`` is ``<home>/agent/workspace``.
-        return agent_workspace.parent.parent
-    from jiuwenswarm.enterprise.edition import is_enterprise
-    from jiuwenswarm.enterprise.tenant.tenant_context import TenantContext
-
-    if is_enterprise():
-        bound = TenantContext.current_tenant_root()
-        if bound is None:
-            raise AgentGroupPackageError(
-                "agent_group requires a bound tenant",
-                "AGENT_GROUP_TENANT_REQUIRED",
-            )
-        return bound
-    return get_user_workspace_dir()
-
-
 def _kind_root(kind: str, *, agent_workspace: Path | None = None) -> Path:
     if kind == _AGENT_GROUP_KIND:
-        return (
-            _agent_group_home(agent_workspace=agent_workspace)
-            / ".agent_teams"
-            / _AGENT_GROUP_KIND
-        )
+        if agent_workspace is not None:
+            # ``agent_workspace`` is ``<jiuwenswarm-home>/agent/workspace``.
+            home = agent_workspace.parent.parent
+        else:
+            home = get_user_workspace_dir()
+        return home / ".agent_teams" / _AGENT_GROUP_KIND
     return _equipment_workspace(agent_workspace) / "plugins" / kind
 
 
@@ -1209,8 +1171,6 @@ def read_plugin_marketplace_entries() -> list[dict]:
 
 def read_agent_group_marketplace_entries() -> list[dict]:
     """Read AgentGroup marketplace entries."""
-    if not _agent_group_catalog_bound():
-        return []
     return _read_marketplace(_AGENT_GROUP_KIND)
 
 
@@ -1372,12 +1332,6 @@ def resolve_agent_template_dir(name: Any) -> Path:
 
 def get_agent_group_search_roots() -> list[tuple[str, Path | None]]:
     """Return AgentGroup roots in catalog search order."""
-    if not _agent_group_catalog_bound():
-        return [
-            ("local", None),
-            ("built_in", None),
-            ("resources", _resources_root(_AGENT_GROUP_KIND)),
-        ]
     return [
         ("local", get_local_root(_AGENT_GROUP_KIND)),
         ("built_in", _built_in_root(_AGENT_GROUP_KIND)),
@@ -1647,8 +1601,6 @@ def resolve_agent_group_leader_identity(name: Any) -> dict[str, Any] | None:
 
 def _resolve_agent_group_definition_dir(name: Any) -> tuple[Path, str] | None:
     """Resolve an AgentGroup definition for catalog and preview operations."""
-    if not _agent_group_catalog_bound():
-        return None
     return _resolve_show_package_dir(
         str(name or ""),
         kind_label="agent_group",
@@ -1895,8 +1847,8 @@ def _require_form_runtime(params: dict) -> dict[str, Any] | None:
     if not isinstance(runtime, dict):
         raise ValueError("missing or invalid runtime")
     provider_name = runtime.get("provider_name")
-    if provider_name not in _FORM_HARNESS_PROVIDERS:
-        allowed = ", ".join(sorted(_FORM_HARNESS_PROVIDERS))
+    if provider_name not in _EXTERNAL_HARNESS_PROVIDERS:
+        allowed = ", ".join(sorted(_EXTERNAL_HARNESS_PROVIDERS))
         raise ValueError(
             f"runtime.provider_name must be one of: {allowed}; got {provider_name!r}"
         )
@@ -2189,11 +2141,15 @@ def lifecycle_package_id(params: dict, kind: str) -> str:
 
 
 def _apply_list_source_filter(
-    cards: list[dict], params: dict | None
+    cards: list[dict],
+    params: dict | None,
+    *,
+    package_kind: str | None = None,
 ) -> list[dict]:
     """Filter list cards by the catalog/mine source contract.
     local: source is local or builtin and installed
     builtin: source is builtin
+    mine: plugins require installation; other equipment also includes local drafts
     """
     if not isinstance(params, dict):
         return cards
@@ -2205,11 +2161,13 @@ def _apply_list_source_filter(
     if raw == "builtin+hub":
         return [card for card in cards if card.get("source") in {"builtin", "hub"}]
     if raw == "mine":
-        return [
-            card
-            for card in cards
-            if card.get("source") == "local" or bool(card.get("installed"))
-        ]
+        mine_cards: list[dict] = []
+        for card in cards:
+            if bool(card.get("installed")):
+                mine_cards.append(card)
+            elif package_kind != _PLUGIN_PACKAGE_KIND and card.get("source") == "local":
+                mine_cards.append(card)
+        return mine_cards
     filtered: list[dict] = []
     for card in cards:
         source = card.get("source")
@@ -2345,7 +2303,7 @@ async def _list_equipment_with_hub(
 
     source_filter = params.get("filter") if isinstance(params, dict) else None
     if source_filter in {"local", "mine"}:
-        return _apply_list_source_filter(list(cards_by_id.values()), params)
+        return _apply_list_source_filter(list(cards_by_id.values()), params, package_kind=kind)
 
     query = str((params or {}).get("query") or "").strip()
     if query:
@@ -2391,7 +2349,7 @@ async def _list_equipment_with_hub(
                 hub_asset_kind,
                 exc_info=True,
             )
-            return _apply_list_source_filter(list(cards_by_id.values()), params)
+            return _apply_list_source_filter(list(cards_by_id.values()), params, package_kind=kind)
     if query:
         remote_items = [
             item
@@ -2440,7 +2398,7 @@ async def _list_equipment_with_hub(
             continue
         cards_by_id[item.asset_id] = _hub_list_card(item)
     cards = [cards_by_id[key] for key in sorted(cards_by_id)]
-    result = _apply_list_source_filter(cards, params)
+    result = _apply_list_source_filter(cards, params, package_kind=kind)
     if cache_state is not None:
         from jiuwenswarm.server.runtime.marketplace.hub_catalog_cache import CatalogCards
         return CatalogCards(result, cache_state)
@@ -2472,8 +2430,6 @@ async def list_plugin_packages_with_hub(
 
 def list_agent_groups(params: dict | None = None) -> list[dict]:
     """List AgentGroup definitions from resources shelf and user storage."""
-    if not _agent_group_catalog_bound():
-        return []
     from openjiuwen.agent_teams.experts import load_agent_group_package
 
     resources = {path.name: path for path in _iter_resource_package_dirs(_AGENT_GROUP_KIND)}
@@ -2541,8 +2497,6 @@ async def list_agent_groups_with_hub(
     params: dict | None = None, *, hub_port: HubAssetPort | None = None
 ) -> list[dict]:
     """Combine local groups with the separately typed Hub group catalog."""
-    if not _agent_group_catalog_bound():
-        return []
     cards = list_agent_groups(None)
     by_id: dict[str, dict] = {}
     for card in cards:
@@ -2639,7 +2593,7 @@ async def list_agent_groups_with_hub(
 
 def _omit_enterprise_hidden_cards(cards: list[dict]) -> list[dict]:
     """企业版不展示依赖外部连接器的 Hub 包。保留 Hub 缓存标记。"""
-    from jiuwenswarm.enterprise.capabilities.experts.request_packages import (
+    from jiuwenswarm.enterprise.capabilities.experts.allowlist import (
         hidden_from_enterprise,
     )
 
@@ -2658,7 +2612,7 @@ def _omit_enterprise_hidden_cards(cards: list[dict]) -> list[dict]:
 
 def _filter_allowed_cards(kind: str, cards: list[dict]) -> list[dict]:
     """企业版按允许名单收目录。保留 Hub 缓存标记。"""
-    from jiuwenswarm.enterprise.capabilities.experts.request_packages import filter_cards
+    from jiuwenswarm.enterprise.capabilities.experts.allowlist import filter_cards
 
     filtered = filter_cards(kind, list(cards))
     cache = getattr(cards, "cache", None)
@@ -2670,13 +2624,13 @@ def _filter_allowed_cards(kind: str, cards: list[dict]) -> list[dict]:
 
 
 def _require_package_allowed(kind: str, package_id: str) -> None:
-    from jiuwenswarm.enterprise.capabilities.experts.request_packages import require_allowed
+    from jiuwenswarm.enterprise.capabilities.experts.allowlist import require_allowed
 
     require_allowed(kind, package_id)
 
 
 def _package_allowed(kind: str, package_id: str) -> bool:
-    from jiuwenswarm.enterprise.capabilities.experts.request_packages import allows
+    from jiuwenswarm.enterprise.capabilities.experts.allowlist import allows
 
     return allows(kind, package_id)
 
@@ -2850,7 +2804,7 @@ async def show_agent_group_with_hub(
     name: str, *, hub_port: HubAssetPort | None = None
 ) -> dict | None:
     """Return local group details or public Hub metadata before installation."""
-    from jiuwenswarm.enterprise.capabilities.experts.request_packages import (
+    from jiuwenswarm.enterprise.capabilities.experts.allowlist import (
         hidden_from_enterprise,
     )
 
@@ -2901,7 +2855,7 @@ def list_plugin_packages(params: dict | None = None) -> list[dict]:
         built_in_root=_built_in_root(_PLUGIN_PACKAGE_KIND),
         marketplace_by_id=market,
     )
-    return _apply_list_source_filter(cards, params)
+    return _apply_list_source_filter(cards, params, package_kind=_PLUGIN_PACKAGE_KIND)
 
 
 def show_agent_template(name: str) -> dict | None:
@@ -3163,7 +3117,7 @@ async def _show_equipment_with_hub(
 async def show_agent_template_with_hub(
     name: str, *, hub_port: HubAssetPort | None = None, downloader: Any = None
 ) -> dict | None:
-    from jiuwenswarm.enterprise.capabilities.experts.request_packages import (
+    from jiuwenswarm.enterprise.capabilities.experts.allowlist import (
         hidden_from_enterprise,
     )
 
@@ -3212,12 +3166,17 @@ def manifest_connector_names(kind: str, package_id: str) -> list[str]:
             f"{kind_label} package missing/corrupt manifest.json: {pkg_dir.name}"
         )
 
+    return parse_manifest_connector_names(manifest, kind_label=kind_label, package_name=pkg_dir.name)
+
+
+def parse_manifest_connector_names(manifest: dict, *, kind_label: str, package_name: str) -> list[str]:
+    """Validate connector dependencies using the same rules for staged and installed packages."""
     specs = manifest.get("mcps")
     if specs is None:
         return []
     if not isinstance(specs, list):
         raise ValueError(
-            f"{kind_label} package invalid mcps in manifest.json: {pkg_dir.name}"
+            f"{kind_label} package invalid mcps in manifest.json: {package_name}"
         )
 
     names: list[str] = []
@@ -3412,7 +3371,7 @@ async def install_equipment_from_hub_gated(
 ) -> tuple[bool, dict[str, Any]]:
     kind_label = _hub_asset_kind(kind)
     requested_id = lifecycle_package_id(params, kind_label)
-    from jiuwenswarm.enterprise.capabilities.experts.request_packages import (
+    from jiuwenswarm.enterprise.capabilities.experts.allowlist import (
         hidden_from_enterprise,
     )
 
@@ -4818,12 +4777,8 @@ def ensure_builtin_agent_groups_installed() -> list[str]:
     ``.builtin_seeded``); an explicit uninstall is respected on later starts
     instead of being undone by the next startup. A broken shelf entry is
     logged, never raised, so one bad package cannot block startup; a local
-    package of the same name wins. Enterprise has no tenant at process start,
-    so that call returns without touching the shared data root. Seeding still
-    runs once a tenant is bound.
+    package of the same name wins.
     """
-    if not _agent_group_catalog_bound():
-        return []
     marker_path = _kind_root(_AGENT_GROUP_KIND) / ".builtin_seeded"
     try:
         seeded = set(marker_path.read_text(encoding="utf-8").split())
@@ -4855,7 +4810,7 @@ async def install_agent_group_with_hub(
 ) -> None:
     """Acquire a Hub group by its asset ID, then install its local runtime package."""
     requested_id = lifecycle_package_id(params, "agent_group")
-    from jiuwenswarm.enterprise.capabilities.experts.request_packages import (
+    from jiuwenswarm.enterprise.capabilities.experts.allowlist import (
         hidden_from_enterprise,
     )
 

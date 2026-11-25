@@ -11,15 +11,13 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 import pytest_asyncio
+
+from jiuwenswarm.common.schema.message import Message, ReqMethod
 from agent_gateway.channel_manager.base import RobotMessageRouter
 from agent_gateway.channel_manager.channel_manager import ChannelManager
 from agent_gateway.channel_manager.im_platforms.dingtalk.dingtalk_connect import DingTalkChannel, DingTalkConfig
 from agent_gateway.message_handler.message_handler import MessageHandler
 from agent_gateway.routing.keys import ChannelKey
-from openjiuwen.harness import persistent_agent as core
-from agent_gateway.channel_manager.web.app_web_handlers import WebHandlersBindParams, _register_web_handlers
-
-from jiuwenswarm.common.schema.message import Message, ReqMethod
 from jiuwenswarm.server.jiuwenmate.agent_manager import AgentManager
 from jiuwenswarm.server.jiuwenmate.budget_repository import BudgetRepository
 from jiuwenswarm.server.jiuwenmate.delivery_service import ResultDeliveryService
@@ -38,8 +36,10 @@ from jiuwenswarm.server.jiuwenmate.group_chat_repository import GroupChatReposit
 from jiuwenswarm.server.jiuwenmate.models import ConnectionRecord
 from jiuwenswarm.server.jiuwenmate.ports.window_backend import WindowBackendStore
 from jiuwenswarm.server.jiuwenmate.ports.workspace_access import WorkspaceStore
+from openjiuwen.harness import persistent_agent as core
 from tests.unit_tests.server.jiuwenmate.test_session_scheduler import FakeCore, FakeService, settle, stub_invocation_builder
 from tests.unit_tests.gateway.test_app_web_handlers import FakeWebChannel, FakeChannelManager
+from agent_gateway.channel_manager.web.app_web_handlers import WebHandlersBindParams, _register_web_handlers
 
 NOW = datetime(2026, 10, 25, tzinfo=timezone.utc)
 DINGTALK_APP = {"client_id": "app-dingtalk", "client_secret": "fake-secret", "persistent_agent_id": "agent-dingtalk",
@@ -895,7 +895,7 @@ async def test_only_dingtalk_binding_starts_the_existing_im_runtime(monkeypatch)
 async def test_server_dispatches_dingtalk_without_personal_chat(monkeypatch):
     from jiuwenswarm.server import agent_ws_server as module
     from jiuwenswarm.common.e2a.agent_compat import e2a_to_agent_request
-    from e2a.models import E2AEnvelope
+    from jiuwenswarm.common.e2a.models import E2AEnvelope
 
     inbound = SimpleNamespace(handle=AsyncMock(return_value=InboundDisposition.HANDLED))
     server = object.__new__(module.AgentWebSocketServer)
@@ -1111,6 +1111,80 @@ async def test_nothing_is_saved_when_agent_server_refuses_or_cannot_answer(web, 
     })
     assert refused["ok"] is False and refused["code"] == code
     assert [app["client_id"] for app in web.saved()["apps"]] == ["ordinary"]
+
+
+@pytest.mark.asyncio
+async def test_unbinding_deletes_only_that_jm_app_and_leaves_the_agent_to_agent_server(web):
+    web.seed({"apps": [
+        {"client_id": "ordinary", "client_secret": "fake"},
+        {"client_id": "jm-a", "client_secret": "fake", "persistent_agent_id": "agent-jm-a"},
+        {"client_id": "jm-b", "client_secret": "fake", "persistent_agent_id": "agent-jm-b"},
+    ]})
+    assert (await _call(web, "channel.dingtalk.unbind_agent", {"client_id": "jm-a"}))["ok"]
+    # An ordinary app is not a colleague's connection and is left alone.
+    assert (await _call(web, "channel.dingtalk.unbind_agent", {"client_id": "ordinary"}))["ok"]
+    assert [app["client_id"] for app in web.saved()["apps"]] == ["ordinary", "jm-b"]
+    assert web.cm.configs["dingtalk"]["apps"] == web.saved()["apps"]
+    assert [(request.method, request.params) for request in web.server.envelopes if request.method.startswith('jiuwenmate.')] == [
+        (ReqMethod.JIUWENMATE_DINGTALK_AUTH_DISCONNECT.value,
+         {"agent_id": "agent-jm-a", "connection_key": "jm-a"}),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_dingtalk_unbind_clears_private_login_before_removal_and_rebinding(web, tmp_path):
+    from jiuwenswarm.server.jiuwenmate.dingtalk_cli_local_provider import LocalDingTalkCliRuntime
+    from jiuwenswarm.server.jiuwenmate.dingtalk_cli_runtime import DingTalkCliScope
+
+    web.seed({"apps": [
+        {"client_id": "jm-a", "client_secret": "fake", "persistent_agent_id": "agent-jm-a"},
+        {"client_id": "jm-b", "client_secret": "fake", "persistent_agent_id": "agent-jm-b"},
+    ]})
+    runtime = LocalDingTalkCliRuntime(
+        root=tmp_path / 'private-oauth', config_loader=lambda: {"channels": {"dingtalk": web.saved()}},
+    )
+    scope = DingTalkCliScope('local', 'agent-jm-a', app_id='jm-a')
+    other_scope = DingTalkCliScope('local', 'agent-jm-b', app_id='jm-b')
+    private = runtime._oauth_root(scope)
+    (private / 'private-account').write_text('fake-login', encoding='utf-8')
+    other = runtime._oauth_root(other_scope) / 'private-account'
+    other.write_text('other-fake-login', encoding='utf-8')
+    send = web.server.send_request
+    async def handle(envelope):
+        if envelope.method == ReqMethod.JIUWENMATE_DINGTALK_AUTH_DISCONNECT.value:
+            assert any(app['client_id'] == 'jm-a' for app in web.saved()['apps'])
+            assert envelope.params == {'agent_id': 'agent-jm-a', 'connection_key': 'jm-a'}
+            result = await runtime.dingtalk_auth_disconnect(scope)
+            return SimpleNamespace(ok=True, payload={'dingtalk_auth': result})
+        return await send(envelope)
+    web.server.send_request = handle
+    assert (await _call(web, 'channel.dingtalk.unbind_agent', {'client_id': 'jm-a'}))['ok']
+    assert not private.exists()
+    assert other.read_text(encoding='utf-8') == 'other-fake-login'
+    assert (await _call(web, 'channel.dingtalk.unbind_agent', {'client_id': 'jm-a'}))['ok']
+    assert (await _call(web, 'channel.dingtalk.bind_agent', {
+        'client_id': 'jm-a', 'client_secret': 'fake', 'config_id': 'colleague-a',
+    }))['ok']
+    assert not (runtime._oauth_root(scope) / 'private-account').exists()
+    assert (await runtime.dingtalk_auth_status(scope))['status'] == 'not_connected'
+
+
+@pytest.mark.parametrize('failure', ['unavailable', 'refused', 'not_cleared'])
+@pytest.mark.asyncio
+async def test_dingtalk_unbind_keeps_the_binding_when_authorization_cleanup_is_unconfirmed(web, failure):
+    web.seed({'apps': [{'client_id': 'jm-a', 'client_secret': 'fake', 'persistent_agent_id': 'agent-jm-a'}]})
+    if failure == 'unavailable':
+        web.server.running = False
+    elif failure == 'refused':
+        web.server.refuse = 'DINGTALK_CLI_AUTH_CLEANUP_FAILED'
+    else:
+        async def connected(envelope):
+            return SimpleNamespace(ok=True, payload={'dingtalk_auth': {'status': 'connected'}})
+        web.server.send_request = connected
+    result = await _call(web, 'channel.dingtalk.unbind_agent', {'client_id': 'jm-a'})
+    assert not result['ok']
+    assert [app['client_id'] for app in web.saved()['apps']] == ['jm-a']
+    assert web.cm.configs['dingtalk']['apps'][0]['persistent_agent_id'] == 'agent-jm-a'
 
 
 @pytest.mark.parametrize("mode", ["unbind", "purge"])

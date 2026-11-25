@@ -88,21 +88,21 @@ export function UagAuditPanel({ sessionId, onClose }: { sessionId: string; onClo
   for (const row of visible) counts[row.outcome] += 1;
 
   return (
-    <section className="uag-audit-panel" aria-label={t('uagAudit.title')}>
+    <section className="uag-audit-panel" data-testid="tool-panel-uag-audit" aria-label={t('uagAudit.title')}>
       <header className="uag-audit-header">
         <div className="uag-audit-title">
           <h2>{t('uagAudit.title')}</h2>
-          <button type="button" className="ml-auto rounded px-2 py-1 text-sm" onClick={onClose}>
+          <button type="button" className="ml-auto rounded px-2 py-1 text-sm" data-testid="tool-panel-uag-audit-back" onClick={onClose}>
             {t('uagAudit.back')}
           </button>
         </div>
         {applications.size > 0 && (
           <div className="uag-audit-apps" role="group" aria-label={t('uagAudit.filter')}>
-            <button type="button" aria-pressed={!filter} onClick={() => setSelectedApp('')}>
+            <button type="button" data-testid="tool-panel-uag-audit-filter-all" aria-pressed={!filter} onClick={() => setSelectedApp('')}>
               {t('uagAudit.all')} {rows.length}
             </button>
             {[...applications].map(([id, app]) => (
-              <button key={id} type="button" title={id} aria-pressed={filter === id} onClick={() => setSelectedApp(id)}>
+              <button key={id} type="button" data-testid="tool-panel-uag-audit-filter-app" data-variant={id} title={id} aria-pressed={filter === id} onClick={() => setSelectedApp(id)}>
                 {app.name} {app.count}
               </button>
             ))}
@@ -117,7 +117,7 @@ export function UagAuditPanel({ sessionId, onClose }: { sessionId: string; onClo
         )}
       </header>
       <div className="uag-audit-list">
-        {visible.length === 0 && <p className="uag-audit-empty" role="status">{t(`uagAudit.${status}`)}</p>}
+        {visible.length === 0 && <p className="uag-audit-empty" data-testid="tool-panel-uag-audit-status" data-variant={status} role="status">{t(`uagAudit.${status}`)}</p>}
         {visible.map(row => {
           const released = row.outcome === 'released';
           const appColor = [...row.appId].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 4, 0);
@@ -125,9 +125,9 @@ export function UagAuditPanel({ sessionId, onClose }: { sessionId: string; onClo
           const receiptFields = [['callId', row.callId], ['traceId', row.traceId], ['appId', row.appId],
             ['phase', row.phase], ['reason', row.reasonCode]];
           return (
-            <article key={row.callId} data-call-id={row.callId} data-outcome={row.outcome} className="uag-audit-card">
+            <article key={row.callId} data-testid="tool-panel-uag-audit-receipt" data-call-id={row.callId} data-outcome={row.outcome} className="uag-audit-card">
               <details className={`uag-audit-details${released ? ' uag-audit-compact' : ''}`}>
-                <summary>
+                <summary data-testid="tool-panel-uag-audit-receipt-details">
                   <span className="uag-audit-app" data-app-color={appColor} title={row.appId}>
                     <i className="uag-audit-app-dot" />{row.appName}
                   </span>
