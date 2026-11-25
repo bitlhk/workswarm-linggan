@@ -1,20 +1,29 @@
 # Desktop Linggan SSO (version 1)
 
-This opt-in integration requires Electron with its managed backend. Set
-`JIUWENSWARM_SSO_ENABLED=1` before starting the application. Sign-in completes
-before backend services start. Browser-only WebUI and FrontendOnly packages
-are not supported.
+SSO defaults to on in the full Electron desktop build. Linggan sign-in completes
+before the backend starts. Set `JIUWENSWARM_SSO_ENABLED=0` to switch it off.
+The frontend development server does not enable SSO by default. Browser-only
+WebUI and FrontendOnly builds do not support desktop SSO.
 
-| Environment variable | Default |
+| Environment variable | Full desktop default |
 | --- | --- |
+| `JIUWENSWARM_SSO_ENABLED` | `1` |
 | `JIUWENSWARM_SSO_LOGIN_URL` | `https://www.linggan.top/` |
 | `JIUWENSWARM_SSO_CHECK_URL` | `https://www.linggan.top/api/embed/auth-check` |
 | `JIUWENSWARM_UAG_ORIGINS` | `https://gateway.linggan.top` |
+| `JIUWENSWARM_UAG_AUDIT_ORIGIN` | `https://gateway.linggan.top` |
+| `JIUWENSWARM_UAG_AUDIT_TENANT` | `linggan` |
 
-Setting any of these configuration values also enables SSO. UAG origins are
-comma-separated HTTPS origins with exact host and port matching. Paths,
-wildcards and implicit subdomains are not allowed. An explicitly empty UAG
-allowlist disables injection.
+The identity allowlist accepts exact, comma-separated HTTPS origins. An empty
+allowlist disables injection. Audit settings do not toggle SSO or determine
+whether a business request can be sent. Set the audit origin to an empty value
+to hide the audit entry. When configuring a different audit gateway, include
+its exact origin in the identity allowlist.
+
+The right sidebar contains the built-in Gateway audit panel. It updates with
+WorkSwarm and queries UAG for the current conversation's receipts after
+sign-in. Older bundled Viewer files are backed up on desktop startup. A
+manually installed copy remains available to uninstall from Extensions.
 
 An isolated, memory-only Electron session holds the `app_session_id` cookie.
 The sign-in window uses the WorkSwarm icon and the title “登录灵感 · WorkSwarm”.

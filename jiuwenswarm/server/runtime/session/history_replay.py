@@ -74,21 +74,6 @@ def _identity(stat: os.stat_result) -> tuple[int, int, int, int, int]:
     return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
 
 
-def _open_file_matches(opened: os.stat_result, named: os.stat_result) -> bool:
-    """Whether an open handle still names the same durable file bytes.
-
-    Compare only device, inode and size. On Windows, ``os.fstat`` and
-    ``Path.stat`` disagree on ``st_ctime_ns`` for the same path, so a full
-    identity equality falsely reports HISTORY_RESTORE_CHANGED on every read.
-    """
-
-    return (
-        opened.st_dev == named.st_dev
-        and opened.st_ino == named.st_ino
-        and opened.st_size == named.st_size
-    )
-
-
 def _is_voice(record: dict[str, Any]) -> bool:
     return record.get("channel_id") == "video_duplex"
 
@@ -317,6 +302,11 @@ def _read_prefix(
         records.append(record)
 
     with path.open("rb") as source:
+        opened_identity = _identity(os.fstat(source.fileno()))
+        # Match the device, inode and size across APIs. Windows can report
+        # different timestamps for the same file through a path and a handle.
+        if opened_identity[:3] != identity[:3]:
+            raise HistoryReplayError("History changed before restore", code="HISTORY_RESTORE_CHANGED")
         if path.suffix.lower() != ".jsonl":
             if start or end > limits.max_record_bytes:
                 raise HistoryReplayError("Legacy history requires bounded migration", code="HISTORY_RESTORE_LIMIT")
@@ -344,12 +334,7 @@ def _read_prefix(
                 keep(record, len(raw), offset)
                 if _is_voice(record):
                     voice_end = source.tell()
-        named = path.stat()
-        opened = os.fstat(source.fileno())
-        # Named-path identity catches append/rewrite/touch during the read.
-        # Open-handle matching is intentionally weaker than full identity:
-        # Windows fstat/path.stat ctime diverge for an unchanged file.
-        if _identity(named) != identity or not _open_file_matches(opened, named):
+        if _identity(os.fstat(source.fileno())) != opened_identity or _identity(path.stat()) != identity:
             raise HistoryReplayError("History changed during restore", code="HISTORY_RESTORE_CHANGED")
     if voice_end is not None and path.suffix.lower() == ".jsonl":
         _remember(path, _HistoryHead(identity, voice_end))

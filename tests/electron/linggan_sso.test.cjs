@@ -1,20 +1,40 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { readConfig, validCookie, createLingganSso } = require('../../jiuwenswarm/channels/desktop/electron/linggan_sso.cjs');
+const { readConfig, auditEnvironment, validCookie, createLingganSso } = require('../../jiuwenswarm/channels/desktop/electron/linggan_sso.cjs');
 
 const config = { login: 'https://login.example/', check: 'https://login.example/api/embed/auth-check', origins: 'https://uag.example' };
 const goodCookie = { name: 'app_session_id', value: 'synthetic-session', secure: true, httpOnly: true, expirationDate: Date.now() / 1000 + 3600 };
 
-test('disabled by default, explicit enable uses confirmed Linggan and UAG sites', () => {
+test('normal full desktop enables SSO by default and development mode opts in', () => {
   assert.equal(readConfig({}), null);
-  const result = readConfig({ JIUWENSWARM_SSO_ENABLED: '1' });
-  assert.equal(result.login, 'https://www.linggan.top/');
-  assert.equal(result.origins, 'https://gateway.linggan.top');
+  assert.equal(readConfig({}, { defaultEnabled: true }).login, 'https://www.linggan.top/');
+  assert.equal(readConfig({ JIUWENSWARM_SSO_ENABLED: '1' }).origins, 'https://gateway.linggan.top');
   assert.equal(readConfig({ JIUWENSWARM_SSO_ENABLED: '1', JIUWENSWARM_UAG_ORIGINS: '' }).origins, '');
+  assert.equal(readConfig({ JIUWENSWARM_SSO_ENABLED: '0' }, { defaultEnabled: true }), null);
+  assert.throws(() => readConfig({ JIUWENSWARM_SSO_ENABLED: 'invalid' }));
   for (const origin of ['http://uag.example', 'https://*.example', 'https://uag.example/mcp', 'https://user@uag.example', 'https://uag.example?q=1']) {
-    assert.throws(() => readConfig({ JIUWENSWARM_UAG_ORIGINS: origin }));
+    assert.throws(() => readConfig({ JIUWENSWARM_UAG_ORIGINS: origin }, { defaultEnabled: true }));
   }
+});
+
+test('audit scope does not enable SSO or change its destination allowlist', () => {
+  const env = {
+    JIUWENSWARM_UAG_AUDIT_ORIGIN: 'https://audit.example:8443',
+    JIUWENSWARM_UAG_AUDIT_TENANT: 'finance-lab',
+    JIUWENSWARM_UAG_ORIGINS: 'https://audit.example:8443,https://another.example',
+  };
+  assert.equal(readConfig(env), null);
+  assert.equal(readConfig(env, { defaultEnabled: true }).origins, env.JIUWENSWARM_UAG_ORIGINS);
+  assert.equal(readConfig({ ...env, JIUWENSWARM_SSO_ENABLED: '0' }, { defaultEnabled: true }), null);
+  assert.equal(readConfig({ JIUWENSWARM_UAG_AUDIT_ORIGIN: '' }, { defaultEnabled: true }).origins, 'https://gateway.linggan.top');
+  assert.deepEqual(auditEnvironment({}), {
+    JIUWENSWARM_UAG_AUDIT_ORIGIN: 'https://gateway.linggan.top', JIUWENSWARM_UAG_AUDIT_TENANT: 'linggan',
+  });
+  assert.deepEqual(auditEnvironment(env), {
+    JIUWENSWARM_UAG_AUDIT_ORIGIN: 'https://audit.example:8443', JIUWENSWARM_UAG_AUDIT_TENANT: 'finance-lab',
+  });
+  assert.equal(auditEnvironment({ JIUWENSWARM_UAG_AUDIT_ORIGIN: '' }).JIUWENSWARM_UAG_AUDIT_ORIGIN, '');
 });
 
 test('accept only live secure HttpOnly cookie values', () => {

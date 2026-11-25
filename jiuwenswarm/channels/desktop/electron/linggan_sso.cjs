@@ -1,12 +1,17 @@
 const http = require('node:http');
 const { randomBytes, timingSafeEqual } = require('node:crypto');
 
-function readConfig(env) {
-  if (env.JIUWENSWARM_SSO_ENABLED !== '1' && !env.JIUWENSWARM_SSO_LOGIN_URL
-    && !env.JIUWENSWARM_SSO_CHECK_URL && !env.JIUWENSWARM_UAG_ORIGINS) return null;
+const DEFAULT_GATEWAY = 'https://gateway.linggan.top';
+const DEFAULT_TENANT = 'linggan';
+
+function readConfig(env, { defaultEnabled = false } = {}) {
+  const enabled = env.JIUWENSWARM_SSO_ENABLED ?? (defaultEnabled ? '1' : '0');
+  if (enabled === '0') return null;
+  if (enabled !== '1') throw new Error('JIUWENSWARM_SSO_ENABLED must be 0 or 1');
+
   const login = env.JIUWENSWARM_SSO_LOGIN_URL || 'https://www.linggan.top/';
   const check = env.JIUWENSWARM_SSO_CHECK_URL || 'https://www.linggan.top/api/embed/auth-check';
-  const origins = env.JIUWENSWARM_UAG_ORIGINS ?? 'https://gateway.linggan.top';
+  const origins = env.JIUWENSWARM_UAG_ORIGINS ?? DEFAULT_GATEWAY;
   const allowed = origins.split(',').map(item => item.trim()).filter(Boolean);
   for (const value of [login, check, ...allowed]) {
     const url = new URL(value);
@@ -15,10 +20,19 @@ function readConfig(env) {
     }
   }
   for (const value of allowed) {
-    const url = new URL(value.trim());
-    if (url.pathname !== '/' || url.search) throw new Error('UAG origins cannot contain paths or queries');
+    const url = new URL(value);
+    if (url.pathname !== '/' || url.search || url.port === '0') {
+      throw new Error('UAG origins require a valid port and cannot contain paths or queries');
+    }
   }
   return { login, check, origins };
+}
+
+function auditEnvironment(env) {
+  return {
+    JIUWENSWARM_UAG_AUDIT_ORIGIN: (env.JIUWENSWARM_UAG_AUDIT_ORIGIN ?? DEFAULT_GATEWAY).trim(),
+    JIUWENSWARM_UAG_AUDIT_TENANT: (env.JIUWENSWARM_UAG_AUDIT_TENANT ?? DEFAULT_TENANT).trim(),
+  };
 }
 
 function validCookie(cookie) {
@@ -193,4 +207,4 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
   };
 }
 
-module.exports = { readConfig, validCookie, createLingganSso };
+module.exports = { readConfig, auditEnvironment, validCookie, createLingganSso };

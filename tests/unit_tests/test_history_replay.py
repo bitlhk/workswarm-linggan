@@ -46,6 +46,44 @@ def test_restore_stable_file_after_modification_time_is_updated(stored):
     assert replay.read_history_replay(sid).records == [record]
 
 
+@pytest.mark.parametrize("changed_during_read", [False, True])
+def test_history_replay_compares_path_and_handle_timestamps_separately(stored, monkeypatch, changed_during_read):
+    sid, path, write = stored
+    record = user()
+    write([record])
+    handle_reads = 0
+
+    def fstat(fd):
+        nonlocal handle_reads
+        handle_reads += 1
+        stat = os.fstat(fd)
+        ctime = path.stat().st_ctime_ns + 1
+        if changed_during_read and handle_reads > 1:
+            ctime += 1
+        return SimpleNamespace(st_dev=stat.st_dev, st_ino=stat.st_ino, st_size=stat.st_size,
+                               st_mtime_ns=stat.st_mtime_ns + 1, st_ctime_ns=ctime)
+
+    monkeypatch.setattr(replay, "os", SimpleNamespace(fstat=fstat))
+    if changed_during_read:
+        with pytest.raises(replay.HistoryReplayError, match="HISTORY_RESTORE_CHANGED"):
+            replay.read_history_replay(sid)
+    else:
+        assert replay.read_history_replay(sid).records == [record]
+
+
+def test_history_append_during_restore_rejects_the_prefix(stored):
+    sid, path, write = stored
+    write([user()])
+
+    def append_while_reading(_record):
+        with path.open("ab") as stream:
+            stream.write(b'{"role":"user","content":"later"}\n')
+        return True
+
+    with pytest.raises(replay.HistoryReplayError, match="HISTORY_RESTORE_CHANGED"):
+        replay.read_history_replay(sid, is_restorable=append_while_reading)
+
+
 def test_large_audit_events_do_not_become_restored_context(stored, monkeypatch):
     sid, path, write = stored
     first = user()

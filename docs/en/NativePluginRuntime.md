@@ -40,15 +40,14 @@ not a user ID; decoding it locally does not establish a trusted identity.
 
 ### Prerequisites
 
-- The host includes desktop SSO, `JIUWENSWARM_SSO_ENABLED=1` is enabled, and the
-  user has signed in to Linggan.
+- The full desktop enables SSO by default. The user must sign in to Linggan.
+  `JIUWENSWARM_SSO_ENABLED=0` explicitly disables desktop SSO.
 - The tool runs in the Electron-managed Python backend with access to the host's
   credential bridge. Importing the helper in browser-only WebUI, a standalone
   script, a sandbox or a remote MCP server does not grant desktop login state.
-- UAG implements credential verification and business authorization. The default
-  permitted origin is `https://gateway.linggan.top`. Other origins require host
-  configuration through `JIUWENSWARM_UAG_ORIGINS`; the model or tool arguments
-  must not control this allowlist.
+- UAG checks the caller, registered application and business permissions. The
+  desktop injects identity only into the exact HTTPS origins in
+  `JIUWENSWARM_UAG_ORIGINS`. The default is `https://gateway.linggan.top`.
 
 ### Tool function example
 
@@ -85,7 +84,7 @@ the credential, and business services use verified identity to enforce access.
 | Situation | Behavior and tool handling |
 | --- | --- |
 | Exact allowed HTTPS host and port | Credential injected; default is only `gateway.linggan.top:443` |
-| Other hosts, subdomains, HTTP or ports | No automatic identity forwarding; requests can still be sent, so this is not a general outbound firewall |
+| Other hosts, subdomains, HTTP or ports | The request can still be sent, without the desktop SSO identity header. |
 | Empty allowlist or SSO disabled | No automatic injection; request success alone does not prove authentication |
 | Injection enabled but login missing, signed out, verification failed or bridge unavailable | `RuntimeError` before the business request is sent; ask the user to check desktop login and sign in again if needed |
 | UAG responds with 401 / 403 | The example's `raise_for_status()` raises `httpx.HTTPStatusError`; distinguish authentication failure from insufficient permissions and avoid endless retries |

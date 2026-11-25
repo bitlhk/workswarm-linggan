@@ -4798,6 +4798,25 @@ def install_plugin_package(params: dict) -> None:
     )
 
 
+def retire_desktop_audit_viewer() -> None:
+    """Move the previous bundled viewer out of the active plugin catalog."""
+    package_id = "uag-audit-viewer"
+    legacy = Path(extended_path(_built_in_root(_PLUGIN_PACKAGE_KIND) / package_id))
+    if not legacy.is_dir():
+        return
+    backup = Path(tempfile.mkdtemp(prefix=f".{package_id}-retired-", dir=legacy.parent)) / package_id
+    legacy.rename(backup)
+    try:
+        if _package_dir_if_present(get_local_root(_PLUGIN_PACKAGE_KIND), package_id):
+            upsert_plugin_marketplace_entry(package_id, installed=is_plugin_allowed(package_id), source="local")
+        else:
+            remove_plugin_marketplace_entry(package_id)
+    except Exception:
+        backup.rename(legacy)
+        backup.parent.rmdir()
+        raise
+
+
 def _locate_user_package_dir(
     package_id: str, *, kind: str, kind_label: str
 ) -> Path:
