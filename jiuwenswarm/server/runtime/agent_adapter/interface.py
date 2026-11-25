@@ -6139,6 +6139,23 @@ class JiuWenSwarm:
         if inspect.isawaitable(runtime_binding):
             runtime_binding = await runtime_binding
         request.trusted_runtime_binding = runtime_binding
+        # Resolve before MCP reconciliation so the default plugins' connectors
+        # and runtime reservations follow the ordinary explicit selection path.
+        if (
+            params.pop("use_default_plugins", False) is True
+            and "plugin_names" not in params
+            and runtime_binding
+            and runtime_binding.get("kind") == "deep_agent"
+        ):
+            mode = str(params.get("mode") or "").strip().lower()
+            if mode != "auto_harness" and not is_team_runtime_mode(mode):
+                params["plugin_names"] = [
+                    card["id"]
+                    for card in package_manager.list_plugin_packages({"filter": "mine"})
+                    if card.get("connection_state") == "connected"
+                    and not card["id"].startswith("rsi-harness-")
+                    and (card["id"] != "ttse" or params.get("work_mode") == "code")
+                ]
         return runtime_binding
 
     def sync_mcp_credentials(self) -> bool:

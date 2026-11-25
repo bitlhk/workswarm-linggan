@@ -13,11 +13,13 @@ files:
   - jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MyMarketCard.tsx
   - jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MarketCard.tsx
   - jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/PluginDetailPage.tsx
+  - jiuwenswarm/channels/web/frontend/src/components/ChatPanel/ExtensionPickerPanel.tsx
+  - jiuwenswarm/server/runtime/agent_adapter/interface.py
 ---
 
 # 插件市场列表归属与操作契约
 
-最近修订日期：2026-11-17。
+最近修订日期：2026-11-25。
 
 ## 范围与事实源
 
@@ -38,6 +40,12 @@ files:
 - 广场未安装插件保留“安装”；已安装插件保留“使用”。
 - 从我的扩展进入详情时不提供“安装”。实际使用仍要求插件已安装且依赖已就绪。
 - 我的连接器继续保留其安装、连接、使用流程，不套用插件的按钮规则。
+
+## 新会话默认选择
+
+- 桌面端和 Web 的普通单智能体新会话通过 `chat.send.use_default_plugins` 请求默认插件。服务端在对话运行和连接器装配前按本地安装记录解析已安装、已就绪的插件，沿用 `plugin_names` 的运行时装载及存档流程。显式或已保存的列表优先，包括空列表。
+- RSI Harness 版本包继续由专用入口选择。Work 模式沿用 TTSE 限制。Team、Auto Harness、Design 和三方专家会话跳过此默认选择。
+- 用户打开扩展面板时沿用面板已有的列表请求，默认开启符合条件的插件。修改开关后保存明确选择，草稿恢复和首条消息沿用这份选择。扩展页「使用插件」提供的明确选择优先，历史会话从 `session_equipment` 恢复。
 
 ## 已知限制
 
