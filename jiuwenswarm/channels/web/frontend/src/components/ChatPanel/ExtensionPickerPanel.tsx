@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 import { useChatStore, useSessionStore } from '../../stores';
+import { useAgentCatalogStore } from '../../stores/agentCatalogStore';
 import { useConnectorStore } from '../../stores/connectorStore';
 import { usePluginPackageStore } from '../../stores/pluginPackageStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
@@ -19,6 +20,8 @@ import { usePendingConnectorFlow, PendingConnectorModals } from '../ConnectorMar
 import { Switch } from '../Switch';
 import { Tabs, toast } from '../ui';
 import { isPluginBlockedInWorkMode, resolvePluginPickerIdentifiers } from '../../features/equipmentMarketplace';
+import { isExternalHarnessCatalogItem } from '../../features/agentManagement/port';
+import { NEW_CONVERSATION_ID } from '../../multi-session/state/newConversationLifecycle';
 import { pruneEnabledExtensions } from '../../utils/enabledExtensions';
 import PlusIcon from '../../assets/agent-management/agent-plus.svg?react';
 import { PickerSearchInput } from './PickerSearchInput';
@@ -48,8 +51,12 @@ export function ExtensionPickerPanel({ onClose, panelRef, direction }: Extension
   const { t, i18n } = useTranslation();
   const activeSessionId = useChatStore((s) => s.activeSessionId);
   const workMode = useWorkspaceStore((s) => s.workMode);
-  const enabledPlugins = useSessionStore((s) => s.runtimes[activeSessionId ?? '']?.enabledPlugins ?? []);
-  const enabledMcps = useSessionStore((s) => s.runtimes[activeSessionId ?? '']?.enabledMcps ?? []);
+  const runtime = useSessionStore((s) => s.runtimes[activeSessionId ?? '']);
+  const agentSelection = runtime?.agentSelectionIntent;
+  const selectedAgent = useAgentCatalogStore((s) => agentSelection?.kind === 'select'
+    ? s.catalog?.find((item) => item.id === agentSelection.id || item.runtimePackageName === agentSelection.id)
+    : undefined);
+  const enabledMcps = runtime?.enabledMcps ?? [];
   const [tab, setTab] = useState<'plugin' | 'mcp'>('plugin');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -64,6 +71,16 @@ export function ExtensionPickerPanel({ onClose, panelRef, direction }: Extension
   const loadPluginList = usePluginPackageStore((s) => s.loadList);
   const loadPluginDetail = usePluginPackageStore((s) => s.loadDetail);
   const installPlugin = usePluginPackageStore((s) => s.install);
+  const useDefaultPlugins = activeSessionId === NEW_CONVERSATION_ID
+    && runtime?.mode === 'agent' && !runtime.extensionsHydrated && workMode !== 'design'
+    && (agentSelection?.kind !== 'select' || Boolean(selectedAgent && !isExternalHarnessCatalogItem(selectedAgent)));
+  const enabledPlugins = useMemo(() => {
+    if (!useDefaultPlugins) return runtime?.enabledPlugins ?? [];
+    return packages
+      .filter((pkg) => installedMap[pkg.id] && pluginConnectionStateMap[pkg.id] === 'connected')
+      .map((pkg) => pkg.runtimePackageName)
+      .filter((name) => !name.startsWith('rsi-harness-') && !isPluginBlockedInWorkMode(name, workMode));
+  }, [useDefaultPlugins, packages, installedMap, pluginConnectionStateMap, workMode, runtime?.enabledPlugins]);
   // 当前正在走连接续跑（安装或重连）的插件 id——用 ref 不用 state，原因同 PluginDetailPage.tsx
   // 头注释：handleConnectPlugin/handleReconnectPlugin 里"记下 id"和"起串行连接"是同一个事件
   // 处理函数内的同步调用，若用 state，串行连接内部的收尾闭包会读到这次渲染里还没生效的旧值。
@@ -199,6 +216,9 @@ export function ExtensionPickerPanel({ onClose, panelRef, direction }: Extension
       });
       return;
     }
+    if (useDefaultPlugins) {
+      store.restoreSessionEquipment(sid, { plugin_names: enabledPlugins, mcp: enabledMcps });
+    }
     if (enabledPlugins.includes(id)) store.removeEnabledPlugin(sid, id);
     else store.addEnabledPlugin(sid, id);
   }
@@ -207,6 +227,9 @@ export function ExtensionPickerPanel({ onClose, panelRef, direction }: Extension
     const sid = useChatStore.getState().activeSessionId;
     if (!sid) return;
     const store = useSessionStore.getState();
+    if (useDefaultPlugins) {
+      store.restoreSessionEquipment(sid, { plugin_names: enabledPlugins, mcp: enabledMcps });
+    }
     if (enabledMcps.includes(name)) store.removeEnabledMcp(sid, name);
     else store.addEnabledMcp(sid, name);
   }

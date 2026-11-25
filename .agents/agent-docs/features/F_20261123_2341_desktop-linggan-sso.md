@@ -94,3 +94,14 @@ GitCode PR #1 合入提交为 `b85220f73`。将合入结果迁到 `feat/workswar
 桌面打包契约和历史恢复，均通过。6 项 Electron SSO 测试和 39 项前端回归通过。
 Chromium 使用模拟网关回执验证入口、当前会话查询、应用筛选、展开与关闭。
 正式 UAG、真实账号和 Windows/macOS 安装包仍需实机验证。
+
+## UAG 租户 Header（2026-11-25）
+
+按确认的网关契约，现有受保护客户端发送 `X-UAG-TENANT-ID`。租户来自
+`JIUWENSWARM_UAG_AUDIT_TENANT`，与审计请求体的 `tenantId` 共享校验和配置。
+业务 MCP、使用该客户端的自定义工具、审计查询均通过同一请求钩子装配。
+请求按目标地址检查并清除旧租户头，原有应用 ID 配置和业务路由保持原有语义。
+
+在 0.2.9 锁定依赖下，152 项定向回归通过。模拟 HTTP 接收端验证了 SSE、
+Streamable HTTP、自定义请求和审计读取的 Header，以及跨域重定向去头。
+生产 UAG 未在本次联调。

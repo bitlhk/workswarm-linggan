@@ -36,10 +36,13 @@ validation URL; validation redirects are rejected. Restarting requires a new
 login. The account menu supports sign-in and sign-out. Invalid credentials
 block subsequent UAG requests until the user signs in again.
 
-SSE, Streamable HTTP and MCP preflight requests receive
-`X-UAG-USER-IDENTITY: <raw app_session_id value>` only at permitted destinations.
-Existing Authorization headers remain intact. Redirected requests to other
-origins lose the identity header. The random local bridge secret authenticates
+SSE, Streamable HTTP, MCP preflight requests, and custom tools using the
+shared client send `X-UAG-USER-IDENTITY` and `X-UAG-TENANT-ID` to allowed UAG
+origins. The identity header contains the raw `app_session_id` value. The tenant
+header contains the valid organization code from `JIUWENSWARM_UAG_AUDIT_TENANT`,
+which defaults to `linggan` in the full desktop app. Existing Authorization headers
+remain intact. Redirects to other origins lose both headers. Audit reads send the
+same tenant code and retain `tenantId` in the JSON body. The random local bridge secret authenticates
 process-to-process communication; it is not a new UAG business token.
 
 Custom Python tools must explicitly use

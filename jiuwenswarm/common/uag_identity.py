@@ -8,6 +8,7 @@ including redirects. Custom Python tools can use ``create_uag_http_client``.
 import json
 import logging
 import os
+import re
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from urllib.parse import urlsplit
@@ -15,6 +16,8 @@ from urllib.parse import urlsplit
 import httpx
 
 IDENTITY_HEADER = "X-UAG-USER-IDENTITY"
+TENANT_ID_HEADER = "X-UAG-TENANT-ID"
+_TENANT_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 _PATCHED = False
 _UAT_MCP_LEGACY_PATHS = "JIUWENSWARM_UAG_MCP_20250326_PATHS"
 
@@ -58,6 +61,14 @@ def is_uag_url(url: httpx.URL) -> bool:
     )
 
 
+def configured_uag_tenant() -> str | None:
+    """Read the desktop tenant code shared by UAG routing and audit."""
+    tenant = os.environ.get("JIUWENSWARM_UAG_AUDIT_TENANT", "").strip()
+    if len(tenant) > 32 or not _TENANT_ID.fullmatch(tenant):
+        return None
+    return tenant
+
+
 async def _credential() -> str:
     endpoint = os.environ.get("JIUWENSWARM_SSO_BRIDGE_URL", "")
     secret = os.environ.get("JIUWENSWARM_SSO_BRIDGE_TOKEN", "")
@@ -87,7 +98,11 @@ async def _credential() -> str:
 async def inject_uag_identity(request: httpx.Request) -> None:
     """Run after auth and on every redirect, stripping stale reserved headers."""
     request.headers.pop(IDENTITY_HEADER, None)
+    request.headers.pop(TENANT_ID_HEADER, None)
     if is_uag_url(request.url):
+        tenant = configured_uag_tenant()
+        if tenant is not None:
+            request.headers[TENANT_ID_HEADER] = tenant
         request.headers[IDENTITY_HEADER] = await _credential()
         if _offers_uat_mcp_version(request.url) and request.method == "POST":
             try:

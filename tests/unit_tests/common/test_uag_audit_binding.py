@@ -153,6 +153,8 @@ async def check_conversation_receipts(monkeypatch, tmp_path):
         payload = json.loads(request.content)
         assert request.url.path == "/v1/audit/receipts"
         assert payload["tenantId"] == TENANT
+        assert request.headers["X-UAG-TENANT-ID"] == TENANT
+        assert request.headers["X-UAG-USER-IDENTITY"] == "audit-session"
         if set(payload["callIds"]) == {call_a, call_c}:
             # The reader may omit an otherwise requested receipt. A response must
             # never supply another conversation's receipt or duplicate a card.
@@ -167,8 +169,11 @@ async def check_conversation_receipts(monkeypatch, tmp_path):
     def client_factory(**options):
         return async_client(transport=httpx.MockTransport(respond), **options)
 
+    async def credential():
+        return "audit-session"
+
     monkeypatch.setattr(httpx, "AsyncClient", client_factory)
-    monkeypatch.setattr(uag_identity, "protect_client", lambda client: client)
+    monkeypatch.setattr(uag_identity, "_credential", credential)
     assert await uag_audit.read_conversation(session_a) == [{"callId": call_a, "appId": "same-package"}]
     assert await uag_audit.read_conversation(session_b) == [{"callId": call_b, "appId": "same-package"}]
     assert await uag_audit.read_conversation("web_session_c") == []

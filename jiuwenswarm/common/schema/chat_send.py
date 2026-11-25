@@ -45,6 +45,7 @@ class ChatSendParams(TypedDict, total=False):
     - agent_template_name: 当前会话期望专家名；缺失保持，非空 load/切换，"" 卸载当前专家。
     - agent_group_name: 首次 Team 构建时选择的专家团包；会话建立后不可切换。
     - plugin_names: 当前会话期望插件名全集；缺失保持，list[str] 差量同步，[] 卸载全部插件。
+    - use_default_plugins: 新会话尚无插件选择时，挂载本地已安装且可用的普通插件。
     """
 
     content: str
@@ -209,6 +210,7 @@ class ChatSendParams(TypedDict, total=False):
     """
 
     plugin_names: NotRequired[list[str]]
+    use_default_plugins: NotRequired[bool]
     """Desired plugin package names for this turn ([] clears all)."""
 
     enable_swarmflow: NotRequired[bool]

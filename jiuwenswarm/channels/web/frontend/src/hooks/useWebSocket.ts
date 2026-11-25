@@ -758,6 +758,7 @@ interface UseWebSocketReturn {
     mediaItems?: MediaItem[],
     options?: ChatSendOptions,
     provenance?: ChatInputProvenance,
+    useDefaultPlugins?: boolean,
   ) => Promise<boolean>;
   sendStructuredChatContent: (content: unknown, sessionId: string) => Promise<void>;
   interrupt: (
@@ -2110,6 +2111,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
         input_origin: 'manual_free_text',
         assistance_origin: 'none',
       },
+      useDefaultPlugins = false,
     ): Promise<boolean> => {
       if (!options?.queuedTaskId && selectedExpertTeamId(sessionId)) {
         if (!content.trim() && !mediaItems.length) return false;
@@ -2441,6 +2443,9 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
           // plugin_names/mcp 的组装+字段语义说明见 utils/enabledExtensions.ts 的
           // buildExtensionSendPayload 头注释（未恢复时省略，恢复后发送完整装备快照）。
           ...extensionPayload,
+          ...(useDefaultPlugins && !isEnterprise() && currentMode === 'agent' && extensionPayload.plugin_names === undefined
+            ? { use_default_plugins: true }
+            : {}),
           input_origin: provenance.input_origin,
           assistance_origin: provenance.assistance_origin,
           ...(provenance.topic_starter ? { topic_starter: provenance.topic_starter } : {}),

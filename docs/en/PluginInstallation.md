@@ -14,6 +14,10 @@ In the plugin marketplace, select **Import plugin**, enter a public npm package 
 
 Publishers include the native WorkSwarm plugin archive as `workswarm.zip` at the npm package root. Users can also import that ZIP directly. WorkSwarm fetches `@linggan/` packages from the Linggan registry and all other packages from the public npm registry. It checks the selected registry's SHA-512 integrity value and extracts only that ZIP from the npm tarball. Existing import conflict rules apply when the plugin ID already exists.
 
+## Using plugins in a new conversation
+
+The Extensions page stays open after installation. New single-agent conversations in the desktop and web apps enable installed plugins with ready dependencies by default, starting with the first message. To disable a plugin for the current conversation, open **+ → Extensions → Plugins** in the composer and turn it off. Complete connector authorization for plugins that require it. Existing conversations keep their own choices.
+
 ## Replacing a local plugin with a marketplace plugin
 
 When a marketplace package has the same plugin ID as an existing local package, installation first asks for confirmation. Cancel preserves the local package. Replace local version overwrites it with the marketplace package, including local edits, regardless of version ordering.
