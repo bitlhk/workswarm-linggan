@@ -6,24 +6,32 @@ author: EagleZhou
 author_email: zhousai5@huawei.com
 modules:
   - jiuwenswarm/channels/desktop
+  - jiuwenswarm/channels/web
   - jiuwenswarm/common
 files:
   - jiuwenswarm/channels/desktop/electron/linggan_sso.cjs
   - jiuwenswarm/channels/desktop/electron/main.cjs
   - jiuwenswarm/channels/desktop/electron/preload.cjs
+  - jiuwenswarm/channels/web/app_web.py
   - jiuwenswarm/channels/web/frontend/src/components/SessionSidebar/LingganAccount.tsx
+  - jiuwenswarm/common/uag_audit.py
   - jiuwenswarm/common/uag_identity.py
   - jiuwenswarm/common/mcp_config.py
 ---
 
 # 当前契约
 
-- 显式启用时桌面启动先登录；默认禁用。仅支持 Electron 管理的后端。
+- 内置后端的完整 Electron 桌面版默认启用 SSO，启动应用服务前先完成灵感登录；
+  显式设置 `JIUWENSWARM_SSO_ENABLED=0` 可关闭。前端开发模式默认不启用；
+  仅支持 Electron 管理的后端，登录开关独立于审计配置。
 - 独立内存 partition 保存安全、HttpOnly 的 app_session_id，不写入前端存储。
 - 官方灵感登录与校验 origin 下，主进程在登录后向固定的 auth.me 读取显示名；查询失败不阻断启动。渲染层只接收登录状态和显示名，退出清除姓名。
 - 主进程提供随机认证密钥保护的 IPv4 loopback GET /credential；拒绝带 Origin
   的请求。每次取凭据向固定 HTTPS 校验端点发送 Cookie，要求 204，拒绝跳转。
-- 仅 agent/gateway 子服务获桥接连接配置；SSO 原始凭据不作为环境变量传入。
+- Agent、Gateway 和桌面 Web 子服务获本地桥接连接配置；SSO 原始凭据不作为环境变量传入。
+  桌面 Web 服务通过该桥接获取当前登录凭据，仅向身份允许列表中的 HTTPS 审计地址查询
+  当前对话的调用回执，不把凭据交给渲染层。身份透传未启用或审计地址不在允许列表时，
+  不显示审计入口；可查询但当前对话没有回执时仍返回空列表。
 - MCP SSE、Streamable HTTP、预检与显式使用 create_uag_http_client 的自定义
   Python 工具在实际发送前精确匹配 HTTPS 域名及端口。非目标移除保留身份头。
 - X-UAG-USER-IDENTITY 使用原始 Cookie 值，无 Bearer 前缀；其他认证不变。

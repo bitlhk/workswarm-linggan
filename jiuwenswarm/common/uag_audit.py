@@ -50,6 +50,17 @@ def audit_binding() -> AuditBinding | None:
         return None
 
 
+def readable_audit_binding() -> AuditBinding | None:
+    """Return the configured reader only when desktop identity can be forwarded."""
+    from jiuwenswarm.common.uag_identity import is_uag_url
+
+    binding = audit_binding()
+    try:
+        return binding if binding is not None and is_uag_url(binding.reader) else None
+    except (ValueError, httpx.InvalidURL):
+        return None
+
+
 @contextmanager
 def bind_conversation(session_id: str):
     token = _SESSION.set(session_id if _SESSION_ID.fullmatch(session_id or "") else "")
@@ -120,11 +131,11 @@ async def observe(response: httpx.Response) -> None:
 
 
 async def read_conversation(session_id: str) -> list[dict]:
-    from jiuwenswarm.common.uag_identity import is_uag_url, protect_client
+    from jiuwenswarm.common.uag_identity import protect_client
     import ssl
 
-    binding = audit_binding()
-    if binding is None or not is_uag_url(binding.reader) or not _SESSION_ID.fullmatch(session_id):
+    binding = readable_audit_binding()
+    if binding is None or not _SESSION_ID.fullmatch(session_id):
         raise ValueError("Audit unavailable")
     try:
         with closing(_database(binding)) as db:
@@ -153,6 +164,15 @@ async def read_conversation(session_id: str) -> list[dict]:
         response = await client.post(binding.reader, json={"tenantId": binding.tenant, "callIds": calls})
         response.raise_for_status()
         rows = response.json()["rows"]
-        if not isinstance(rows, list) or len(rows) > len(calls):
+        if not isinstance(rows, list):
             raise ValueError("Invalid gateway audit projection")
-        return rows
+        requested = set(calls)
+        matched = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            call_id = row.get("callId")
+            if isinstance(call_id, str) and call_id in requested:
+                requested.remove(call_id)
+                matched.append(row)
+        return matched

@@ -1,6 +1,8 @@
 import asyncio
 import json
 import sqlite3
+from types import SimpleNamespace
+from urllib.parse import urlparse
 
 import httpx
 import pytest
@@ -95,6 +97,37 @@ def test_disabled_sso_does_not_send_receipts_to_the_audit_origin(configured, mon
         asyncio.run(uag_audit.read_conversation("web_session_A"))
 
 
+@pytest.mark.parametrize(("sso", "allowed_origin", "enabled"), [
+    ("1", "https://gateway.example.test", True),
+    ("0", "https://gateway.example.test", False),
+    ("1", "https://gateway.example.test:8443", False),
+    ("1", "https://other.example.test", False),
+    ("1", "", False),
+    ("1", "https://gateway.example.test/invalid", False),
+])
+def test_audit_endpoint_config_matches_read_availability(
+    configured, monkeypatch, tmp_path, sso, allowed_origin, enabled,
+):
+    from jiuwenswarm.channels.web.app_web import _SpaStaticHandler
+
+    monkeypatch.setenv("JIUWENSWARM_SSO_ENABLED", sso)
+    monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", allowed_origin)
+    monkeypatch.setattr(uag_audit, "_database", lambda binding: sqlite3.connect(tmp_path / "receipts.sqlite3"))
+    replies = []
+    handler = SimpleNamespace(
+        desktop_token="local-test",
+        headers={"Sec-Fetch-Site": "same-origin"},
+        _check_desktop_access=lambda: False,
+        _write_json=lambda status, payload, *, no_store: replies.append((status, payload, no_store)),
+    )
+    _SpaStaticHandler._handle_uag_audit(handler, urlparse("/api/uag/audit/config"))
+    _SpaStaticHandler._handle_uag_audit(handler, urlparse("/api/uag/audit/receipts?session=web_session_a"))
+    assert replies == [
+        (200, {"enabled": enabled}, True),
+        (200, {"rows": []}, True) if enabled else (503, {"code": "AUDIT_NOT_CONFIGURED"}, True),
+    ]
+
+
 def test_same_package_receipts_are_read_by_conversation(configured, monkeypatch, tmp_path):
     asyncio.run(check_conversation_receipts(monkeypatch, tmp_path))
 
@@ -104,9 +137,10 @@ async def check_conversation_receipts(monkeypatch, tmp_path):
     monkeypatch.setattr(uag_audit, "_database", lambda binding: sqlite3.connect(database))
     call_a = "037ac42e-0ac1-4048-9a81-000000000001"
     call_b = "037ac42e-0ac1-4048-9a81-000000000002"
+    call_c = "037ac42e-0ac1-4048-9a81-000000000003"
     session_a, session_b = "web_session_a", "web_session_b"
     url = f"https://gateway.example.test/gateway/{TENANT}/same-package/mcp"
-    for session, call in ((session_a, call_a), (session_b, call_b)):
+    for session, call in ((session_a, call_a), (session_a, call_c), (session_b, call_b)):
         request = httpx.Request("POST", url, json={"method": "tools/call"}, extensions={
             uag_audit.MCP_REQUEST_EXTENSION: True,
             uag_audit.MCP_SESSION_EXTENSION: session,
@@ -119,9 +153,16 @@ async def check_conversation_receipts(monkeypatch, tmp_path):
         payload = json.loads(request.content)
         assert request.url.path == "/v1/audit/receipts"
         assert payload["tenantId"] == TENANT
-        return httpx.Response(200, json={"rows": [
-            {"callId": call, "appId": "same-package"} for call in payload["callIds"]
-        ]})
+        if set(payload["callIds"]) == {call_a, call_c}:
+            # The reader may omit an otherwise requested receipt. A response must
+            # never supply another conversation's receipt or duplicate a card.
+            return httpx.Response(200, json={"rows": [
+                {"callId": call_b, "appId": "same-package"},
+                {"callId": call_a, "appId": "same-package"},
+                {"callId": call_a, "appId": "duplicate"},
+            ]})
+        assert payload["callIds"] == [call_b]
+        return httpx.Response(200, json={"rows": [{"callId": call_b, "appId": "same-package"}]})
 
     def client_factory(**options):
         return async_client(transport=httpx.MockTransport(respond), **options)

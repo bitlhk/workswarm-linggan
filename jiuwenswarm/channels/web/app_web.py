@@ -1197,7 +1197,7 @@ class _SpaStaticHandler(SimpleHTTPRequestHandler):
         """Serve the built-in desktop panel, scoped to the requested conversation."""
         import asyncio
 
-        from jiuwenswarm.common.uag_audit import audit_binding, read_conversation
+        from jiuwenswarm.common.uag_audit import readable_audit_binding, read_conversation
 
         if not self.desktop_token:
             self._write_json(404, {"code": "AUDIT_UNAVAILABLE"}, no_store=True)
@@ -1207,7 +1207,7 @@ class _SpaStaticHandler(SimpleHTTPRequestHandler):
         if self.headers.get("Sec-Fetch-Site") != "same-origin":
             self._write_json(403, {"code": "AUDIT_SCOPE_REQUIRED"}, no_store=True)
             return
-        configured = audit_binding() is not None
+        configured = readable_audit_binding() is not None
         if parsed.path.endswith("/config"):
             self._write_json(200, {"enabled": configured}, no_store=True)
             return
