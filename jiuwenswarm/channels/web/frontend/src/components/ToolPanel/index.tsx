@@ -50,6 +50,7 @@ import { useSubagentStore, selectSubagents } from '../../stores/subagentStore';
 import { useMinWidth } from '../../hooks/useResponsive';
 import { DesktopBrowserPane } from '../DesktopBrowserPane';
 import './ToolPanel.css';
+import { UagAuditPanel, useUagAuditEnabled } from './UagAuditPanel';
 import { SessionAssetList } from '../../features/sessionAssets/SessionAssetList';
 import { selectSessionAssets, useSessionAssetsStore } from '../../features/sessionAssets/sessionAssets';
 import { applicationTasksToTeamTasks, EMPTY_APPLICATION_TASKS, useApplicationTaskStore } from '../../applicationPlugins/taskProgressStore';
@@ -490,6 +491,12 @@ export function ToolPanel({
   ]);
 
   const panelExpanded = mode === 'team' ? teamAreaExpanded : singleAgentPanelExpanded;
+  const auditEnabled = useUagAuditEnabled(panelExpanded && /^web_[A-Za-z0-9_]{8,96}$/.test(resolvedSessionId));
+  const [auditSession, setAuditSession] = useState<string | null>(null);
+  useEffect(() => {
+    setAuditSession(null);
+  }, [panelExpanded, resolvedSessionId]);
+
 
   if (panelExpanded && mode !== 'auto_harness') {
     const isTeam = mode === 'team';
@@ -500,7 +507,17 @@ export function ToolPanel({
         data-testid={testId}
         className="bg-panel h-full overflow-hidden flex flex-1 flex-col min-w-[320px]"
       >
+        {auditEnabled && auditSession === resolvedSessionId ? (
+          <UagAuditPanel key={resolvedSessionId} sessionId={resolvedSessionId} onClose={() => setAuditSession(null)} />
+        ) : (
         <div className="h-full bg-panel flex flex-col overflow-hidden">
+          {auditEnabled && (
+            <div className="flex justify-end px-4 py-2">
+              <button type="button" className="rounded px-2 py-1 text-sm" onClick={() => setAuditSession(resolvedSessionId)}>
+                {t('uagAudit.title')}
+              </button>
+            </div>
+          )}
           <ExpandedPanel
             activeTab={isTeam ? teamAreaActiveTab : singleAgentPanelActiveTab}
             onTabChange={
@@ -588,6 +605,7 @@ export function ToolPanel({
             renderBrowserContent={() => <DesktopBrowserPane sessionId={resolvedSessionId} />}
           />
         </div>
+        )}
       </div>
     );
   }

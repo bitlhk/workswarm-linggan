@@ -44,6 +44,31 @@ def _run(coro):
     return _asyncio.run(coro)
 
 
+@pytest.mark.parametrize("local_copy,bundled_copy", [(True, False), (False, True), (True, True)])
+def test_retire_legacy_viewer_keeps_extension_catalog_readable(extension_workspace, local_copy, bundled_copy):
+    package_id = "uag-audit-viewer"
+    if local_copy:
+        local = seed_package(extension_workspace, PLUGIN_PACKAGES, package_id, installed=True)
+    if bundled_copy:
+        bundled = seed_package(extension_workspace, PLUGIN_PACKAGES, package_id, under="built_in", installed=True)
+        (bundled / "conversation-panel.html").write_text("Legacy Viewer", encoding="utf-8")
+
+    catalog.retire_desktop_audit_viewer()
+    catalog.retire_desktop_audit_viewer()
+
+    cards = catalog.list_plugin_packages({"filter": "mine"})
+    assert [card["id"] for card in cards].count(package_id) == int(local_copy)
+    if bundled_copy:
+        backups = list(bundled.parent.glob(f".{package_id}-retired-*/{package_id}/conversation-panel.html"))
+        assert [backup.read_text(encoding="utf-8") for backup in backups] == ["Legacy Viewer"]
+        assert not bundled.exists()
+    if local_copy:
+        assert catalog.show_plugin_package(package_id)["source"] == "local"
+        assert (local / "manifest.json").is_file()
+        catalog.uninstall_plugin_package({"id": package_id})
+    assert catalog.show_plugin_package(package_id) is None
+
+
 def test_normalize_agent_group_display_identity_preserves_binding_and_asset_id():
     identity = catalog.normalize_agent_group_display_identity(
         {

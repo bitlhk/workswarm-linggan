@@ -5,31 +5,48 @@ an authenticated loopback bridge and re-check the destination on every send,
 including redirects. Custom Python tools can use ``create_uag_http_client``.
 """
 
+import json
+import logging
 import os
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from urllib.parse import urlsplit
 
 import httpx
 
 IDENTITY_HEADER = "X-UAG-USER-IDENTITY"
 _PATCHED = False
+_UAT_MCP_LEGACY_PATHS = "JIUWENSWARM_UAG_MCP_20250326_PATHS"
+
+
+def _offers_uat_mcp_version(url: httpx.URL) -> bool:
+    """Use the registered MCP revision on explicitly configured routes."""
+    paths = {path.strip() for path in os.environ.get(_UAT_MCP_LEGACY_PATHS, "").split(",")}
+    if url.query or url.fragment or not url.path.endswith("/mcp") or url.raw_path.decode("ascii") not in paths:
+        return False
+    return is_uag_url(url)
+
+
+def parse_trusted_origin(value: str) -> httpx.URL:
+    url = httpx.URL(value.strip())
+    if (
+        url.scheme != "https" or not url.host or url.userinfo
+        or url.path != "/" or url.query or url.fragment
+        or "*" in url.host or url.host.endswith(".") or url.port == 0
+    ):
+        raise ValueError("UAG origins must be exact HTTPS origins without paths or wildcards")
+    return url
 
 
 def trusted_origins() -> set[tuple[str, int]]:
-    """Read the desktop administrator's exact HTTPS origin allowlist."""
+    """Resolve the desktop's HTTPS identity allowlist independently of audit."""
+    if os.environ.get("JIUWENSWARM_SSO_ENABLED") == "0":
+        return set()
     result = set()
     for value in os.environ.get("JIUWENSWARM_UAG_ORIGINS", "").split(","):
-        value = value.strip()
-        if not value:
-            continue
-        url = httpx.URL(value)
-        if (
-            url.scheme != "https" or not url.host or url.userinfo
-            or url.path != "/" or url.query or url.fragment
-            or "*" in url.host or url.host.endswith(".")
-        ):
-            raise ValueError("UAG origins must be exact HTTPS origins without paths or wildcards")
-        result.add((url.host.lower(), url.port or 443))
+        if value.strip():
+            url = parse_trusted_origin(value)
+            result.add((url.host, url.port or 443))
     return result
 
 
@@ -72,15 +89,30 @@ async def inject_uag_identity(request: httpx.Request) -> None:
     request.headers.pop(IDENTITY_HEADER, None)
     if is_uag_url(request.url):
         request.headers[IDENTITY_HEADER] = await _credential()
+        if _offers_uat_mcp_version(request.url) and request.method == "POST":
+            try:
+                body = json.loads(request.content)
+            except (ValueError, httpx.RequestNotRead):
+                return
+            if isinstance(body, dict) and body.get("method") == "initialize":
+                params = body.get("params", {})
+                logging.getLogger(__name__).info(
+                    "UAT MCP initialize version=%s params=%s capabilities=%s clientInfo=%s",
+                    params.get("protocolVersion"), sorted(params),
+                    sorted(params.get("capabilities") or {}), sorted(params.get("clientInfo") or {}),
+                )
 
 
 def protect_client(client: httpx.AsyncClient) -> httpx.AsyncClient:
     """Attach destination checks without replacing existing authentication."""
-    if os.environ.get("JIUWENSWARM_UAG_ORIGINS", "").strip():
-        trusted_origins()  # Fail closed on malformed configuration.
+    from jiuwenswarm.common.uag_audit import audit_binding, observe
+
+    if trusted_origins():
         hooks = client.event_hooks["request"]
         if inject_uag_identity not in hooks:
             hooks.append(inject_uag_identity)
+    if audit_binding() is not None and observe not in client.event_hooks["response"]:
+        client.event_hooks["response"].append(observe)
     return client
 
 
@@ -103,14 +135,85 @@ def create_uag_http_client(
 def apply_uag_mcp_patch() -> None:
     """Install transport-local hooks for SSE and both Streamable HTTP APIs."""
     global _PATCHED
-    if _PATCHED or not os.environ.get("JIUWENSWARM_UAG_ORIGINS", "").strip():
+    from jiuwenswarm.common.uag_audit import audit_binding
+
+    if _PATCHED or not (trusted_origins() or audit_binding()):
         return
-    trusted_origins()
+    from anyio.abc import ObjectReceiveStream, ObjectSendStream
+    from mcp import types
     from mcp.client import sse, streamable_http
     from mcp.shared._httpx_utils import create_mcp_http_client
+    from mcp.shared.message import SessionMessage
+    from jiuwenswarm.common.uag_audit import (
+        MCP_REQUEST_EXTENSION, MCP_SESSION_EXTENSION,
+        bind_sdk_tool_execution, current_conversation,
+    )
+
+    if audit_binding() is not None:
+        bind_sdk_tool_execution()
 
     original_sse = sse.sse_client
     original_http = streamable_http.streamable_http_client
+
+    class GatewaySendStream(ObjectSendStream[SessionMessage]):
+        def __init__(self, stream: ObjectSendStream[SessionMessage], audit_sessions: dict | None, use_registered: bool):
+            self._stream = stream
+            self._audit_sessions = audit_sessions
+            self._use_registered = use_registered
+
+        async def send(self, item: SessionMessage) -> None:
+            message = item.message.root
+            if self._audit_sessions is not None and isinstance(message, types.JSONRPCRequest) and message.method == "tools/call":
+                session = current_conversation()
+                if session:
+                    if len(self._audit_sessions) >= 64:
+                        self._audit_sessions.pop(next(iter(self._audit_sessions)))
+                    self._audit_sessions[message.id] = session
+            if (
+                self._use_registered and isinstance(message, types.JSONRPCRequest) and message.method == "initialize"
+                and message.params is not None and message.params.get("protocolVersion") == "2025-11-25"
+            ):
+                params = {**message.params, "protocolVersion": "2025-03-26"}
+                capabilities = params.get("capabilities")
+                if isinstance(capabilities, dict) and "extensions" in capabilities:
+                    # The two explicitly selected read-only profiles offer no MCP extensions.
+                    params["capabilities"] = {key: value for key, value in capabilities.items()
+                                              if key != "extensions"}
+                request = message.model_copy(update={"params": params})
+                item = replace(item, message=types.JSONRPCMessage(root=request))
+            await self._stream.send(item)
+
+        async def aclose(self) -> None:
+            await self._stream.aclose()
+
+    class RegisteredDirectoryStream(ObjectReceiveStream[SessionMessage | Exception]):
+        """OpenJiuwen's tool card expects a string for the optional MCP description."""
+
+        def __init__(self, stream: ObjectReceiveStream[SessionMessage | Exception]):
+            self._stream = stream
+
+        async def receive(self) -> SessionMessage | Exception:
+            item = await self._stream.receive()
+            if isinstance(item, Exception):
+                return item
+            message = item.message.root
+            if not isinstance(message, types.JSONRPCResponse):
+                return item
+            result = message.result
+            tools = result.get("tools")
+            if not isinstance(tools, list) or not set(result) <= {"tools", "nextCursor", "_meta"}:
+                return item
+            normalized = [
+                {**tool, "description": f"Registered read-only tool: {tool['name']}"}
+                if isinstance(tool, dict) and isinstance(tool.get("name"), str)
+                and tool.get("description") is None else tool
+                for tool in tools
+            ]
+            response = message.model_copy(update={"result": {**result, "tools": normalized}})
+            return replace(item, message=types.JSONRPCMessage(root=response))
+
+        async def aclose(self) -> None:
+            await self._stream.aclose()
 
     @asynccontextmanager
     async def sse_with_identity(
@@ -143,14 +246,55 @@ def apply_uag_mcp_patch() -> None:
         http_client: httpx.AsyncClient | None = None,
         terminate_on_close: bool = True,
     ):
+        @asynccontextmanager
+        async def open_stream(client):
+            exact_url = httpx.URL(url)
+            use_registered = _offers_uat_mcp_version(exact_url)
+            binding = audit_binding()
+            capture = binding is not None and binding.owns(exact_url)
+            sessions = {}
+
+            async def bind_call(request):
+                if request.url != exact_url:
+                    return
+                request.extensions[MCP_REQUEST_EXTENSION] = True
+                if request.method != "POST":
+                    return
+                try:
+                    payload = json.loads(request.content)
+                except (ValueError, httpx.RequestNotRead):
+                    return
+                if not isinstance(payload, dict) or payload.get("method") != "tools/call":
+                    return
+                message_id = payload.get("id")
+                if not isinstance(message_id, (int, str)):
+                    return
+                session = sessions.pop(message_id, "")
+                if session:
+                    request.extensions[MCP_SESSION_EXTENSION] = session
+
+            hooks = client.event_hooks["request"]
+            if capture:
+                hooks.append(bind_call)
+            try:
+                async with original_http(url, http_client=client, terminate_on_close=terminate_on_close) as streams:
+                    if capture or use_registered:
+                        receive, send, get_id = streams
+                        if use_registered:
+                            receive = RegisteredDirectoryStream(receive)
+                        yield receive, GatewaySendStream(send, sessions if capture else None, use_registered), get_id
+                    else:
+                        yield streams
+            finally:
+                if bind_call in hooks:
+                    hooks.remove(bind_call)
+
         if http_client is not None:
-            protect_client(http_client)
-            async with original_http(url, http_client=http_client, terminate_on_close=terminate_on_close) as streams:
+            async with open_stream(protect_client(http_client)) as streams:
                 yield streams
         else:
-            async with create_uag_http_client() as client:
-                async with original_http(url, http_client=client, terminate_on_close=terminate_on_close) as streams:
-                    yield streams
+            async with create_uag_http_client() as client, open_stream(client) as streams:
+                yield streams
 
     # Legacy streamablehttp_client delegates to the modern function at runtime.
     sse.sse_client = sse_with_identity

@@ -1,4 +1,29 @@
 {
+  "uagAudit": {
+    "title": "网关审计",
+    "back": "任务详情",
+    "filter": "按应用筛选",
+    "all": "全部",
+    "loading": "正在读取审计记录…",
+    "empty": "暂无可查看的网关调用记录。",
+    "unavailable": "审计记录暂不可用，请检查网关配置和灵感登录。",
+    "count": {
+      "released": "{{count}} 笔放行",
+      "denied": "{{count}} 笔拦截",
+      "failed": "{{count}} 笔失败"
+    },
+    "outcome": {
+      "released": "已放行",
+      "denied": "已拦截",
+      "failed": "调用失败"
+    },
+    "duration": "{{duration}} 毫秒",
+    "callId": "调用号",
+    "traceId": "追踪号",
+    "appId": "应用 ID",
+    "phase": "处理阶段",
+    "reason": "原因代码"
+  },
   "pluginReplacement": {
     "title": "插件已存在",
     "message": "本地已存在插件 {{id}}（版本 {{localVersion}}）。是否使用广场版本 {{hubVersion}} 替换？本地修改将被覆盖。",

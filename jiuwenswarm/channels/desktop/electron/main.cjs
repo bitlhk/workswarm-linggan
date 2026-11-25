@@ -17,8 +17,9 @@ const { SHARED_BROWSER_PARTITION, panelIdentity, hasLiveLease, evictionCandidate
 const { createBrowserDownloadService } = require('./browser_downloads.cjs');
 const { createDownloadBubbleController } = require('./browser_download_bubble.cjs');
 const { createShutdownReceipt, completeShutdownReceipt, recordShutdownOutcome } = require('./update_shutdown.cjs');
-const { readConfig: readSsoConfig, createLingganSso } = require('./linggan_sso.cjs');
+const { readConfig: readSsoConfig, auditEnvironment, createLingganSso } = require('./linggan_sso.cjs');
 let desktopSso = null;
+let desktopAuditEnvironment = {};
 let macUpdateInProgress = false;
 let updateShutdownReceipt = null;
 
@@ -267,7 +268,9 @@ function spawnService(name, ports, extraArgs = []) {
     ...process.env,
     JIUWENSWARM_DESKTOP: '1',
     JIUWENSWARM_ELECTRON: '1',
-    ...((name === 'agent' || name === 'gateway') ? desktopSso?.environment : {}),
+    ...desktopAuditEnvironment,
+    ...((name === 'agent' || name === 'gateway' || (name === 'web' && !VITE_DEV_MODE))
+      ? desktopSso?.environment : {}),
   };
   if (hasCdp && browserTargetResolver && !forceManagedBrowser) {
     const targetMcpDiagnosticLog = path.join(
@@ -3092,7 +3095,9 @@ async function createMainWindow() {
       sandbox: true,
     },
   });
-  const ssoConfig = readSsoConfig(process.env);
+  const completeDesktop = !isFrontendOnly && !VITE_DEV_MODE;
+  desktopAuditEnvironment = completeDesktop ? auditEnvironment(process.env) : {};
+  const ssoConfig = readSsoConfig(process.env, { defaultEnabled: completeDesktop });
   if (ssoConfig) {
     if (isFrontendOnly) throw new Error('Desktop SSO requires the desktop-managed backend');
     desktopSso = await createLingganSso({

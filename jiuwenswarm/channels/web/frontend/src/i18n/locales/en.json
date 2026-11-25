@@ -1,4 +1,29 @@
 {
+  "uagAudit": {
+    "title": "Gateway audit",
+    "back": "Task details",
+    "filter": "Filter by application",
+    "all": "All",
+    "loading": "Loading audit receipts…",
+    "empty": "No gateway calls to display.",
+    "unavailable": "Audit receipts are unavailable. Check the gateway configuration and Linggan sign-in.",
+    "count": {
+      "released": "{{count}} released",
+      "denied": "{{count}} denied",
+      "failed": "{{count}} failed"
+    },
+    "outcome": {
+      "released": "Released",
+      "denied": "Denied",
+      "failed": "Failed"
+    },
+    "duration": "{{duration}} ms",
+    "callId": "Call ID",
+    "traceId": "Trace ID",
+    "appId": "Application ID",
+    "phase": "Phase",
+    "reason": "Reason code"
+  },
   "pluginReplacement": {
     "title": "Plugin already exists",
     "message": "Local plugin {{id}} (version {{localVersion}}) already exists. Replace it with marketplace version {{hubVersion}}? Local changes will be overwritten.",
