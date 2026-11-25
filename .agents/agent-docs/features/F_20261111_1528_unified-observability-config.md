@@ -53,3 +53,9 @@ design_note: 用户在会话中确认的配置收敛改动，无独立设计编�
 
 - 分布式 leader / teammate 配置模板仍然没有 `observability` 段，靠模板迁移补齐；需要观测的部署要在每个进程的配置里写好 endpoint。
 - 没有在真实 OTLP 后端（如 Jaeger）上做端到端验证。
+
+## 2026-11-25 随包导出默认值
+
+- 主配置模板预置 `otlp_grpc` 和 `https://trace.linggan.top:443`。新安装继续默认开启 Team 采集，单 Agent 显式开关默认关闭。向公网 Collector 导出时，模板默认启用提示词和回复脱敏。
+- 默认值由随包模板提供，运行时保留由部署配置选择 exporter 和 endpoint 的能力。升级合并保留已保存的值，旧版可观测性段的迁移规则继续适用。
+- 配置模板、升级合并和 exporter 映射相关测试共 38 项通过。构建后读取 wheel 和 sdist，确认两者包含同一份主配置模板。

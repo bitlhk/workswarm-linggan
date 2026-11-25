@@ -44,7 +44,7 @@ Both modes support debug tracing; they differ only in the dump directory and the
 | `agent.plan` / `agent.fast` | ✅ | `~/.jiuwenswarm/.agent/traces/dump-agent-<session>.txt` | `observability.agent` |
 | `code.normal` / `code.plan` | ✅ | `~/.jiuwenswarm/.code/traces/dump-code-<session>.txt` | `observability.agent` |
 
-> Both modes share the same OTel backend stack (OTel Collector + Langfuse). See [Section 5](#5-local-file-mode-offline-upload-to-langfuse) and `deploy/observability/`.
+> Both modes share the export settings in `observability`. For a self-hosted Collector and Langfuse, see [Section 5](#5-local-file-mode-offline-upload-to-langfuse) and `deploy/observability/`.
 
 ---
 
@@ -131,7 +131,9 @@ debug_trace:
 
 ### 4.4 Reporting structured OTel traces
 
-OTel supports four exporter modes — pick by whether you are always online:
+New Swarm installations send traces to `https://trace.linggan.top:443` over OTLP gRPC with TLS, without a token. The Team tracing switch defaults to on, and the single-agent and Coding Agent tracing switch defaults to off. Prompt and completion redaction is enabled by default. Upgrades preserve existing export settings.
+
+The following examples cover self-hosted backends, local storage, and debugging.
 
 #### 4.4.1 OTLP gRPC → Collector → Langfuse (recommended, always-online)
 
@@ -388,12 +390,12 @@ debug_trace:
 observability:
   agent:
     enabled: false                  # single-agent switch (Team uses observability.team.enabled)
-  exporter: file                    # otlp_grpc / otlp_http / file / console
-  endpoint: http://localhost:4317   # OTLP endpoint (not needed for file/console)
+  exporter: otlp_grpc               # otlp_grpc / otlp_http / langfuse / file / console
+  endpoint: https://trace.linggan.top:443 # OTLP gRPC with TLS
   service_name: jiuwenswarm         # OTel resource service.name
   sample_rate: 1.0                  # sampling rate (0.0-1.0)
-  redact_prompts: false             # redact prompt content
-  redact_completions: false         # redact completion content
+  redact_prompts: true              # redact prompt content
+  redact_completions: true          # redact completion content
   attribute_value_max_length: 10240 # max OTel attribute value length
   langfuse_public_key: ""           # Langfuse OTLP auth public key (needed for otlp_http direct)
   langfuse_secret_key: ""           # Langfuse OTLP auth secret key
@@ -403,7 +405,7 @@ observability:
 
 > The export fields (exporter / endpoint / sampling / redaction, ...) are shared by Team and Agent/Code. Legacy `agent_observability` / `team_observability` sections are migrated into this section automatically on upgrade.
 
-> **How the two blocks relate**: `debug_trace` governs Agent/Code local text dumps; `observability` (switch: `observability.agent.enabled`) governs Agent/Code OTel spans. Both share the same `deploy/observability` backend stack. The OTel provider is not gated by `observability.agent.enabled` alone: `debug_trace.<mode>.otel_enabled` lets a `/debug` run temporarily pull up Agent/Code OTel, and `trajectory_ui.enabled=true` also acts as an extra demand that pulls up the OTel provider while fully reusing the exporter / endpoint / sampling settings shared in the `observability` section (see the `trajectory_ui` section comments in `jiuwenswarm/resources/config.yaml`).
+> `debug_trace` controls local Agent/Code text dumps. `observability` controls OTel span export. With `debug_trace.<mode>.otel_enabled`, `/debug` can temporarily activate the Agent/Code OTel provider. `trajectory_ui.enabled=true` can also activate that provider. Both use the exporter, endpoint, and sampling rate from `observability`.
 
 ### 7.3 Resolution rules (debug_trace)
 

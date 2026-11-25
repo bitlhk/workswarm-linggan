@@ -587,8 +587,7 @@ telemetry:
 # 旧版的 team_observability / agent_observability 两段会在升级时自动迁移到
 # 本段（各自的 enabled 迁到 team.enabled / agent.enabled）。
 #
-# 前置条件（otlp 模式）：启动 OTLP 后端（OTel Collector + Langfuse，或
-# 直接使用 Jaeger 等原生支持 OTLP 的后端）。
+# 随包预置 OTLP gRPC + TLS Collector。使用自建后端时可改 endpoint。
 # skill_evolution / symphony evolution / react.ttse.enabled 任一开启时，
 # 即使 agent.enabled 为 false，也会自动 acquire 以采集演进所需轨迹 span。
 # ============================================================
@@ -597,12 +596,12 @@ observability:
     enabled: true                   # Team 可观测性开关
   agent:
     enabled: false                  # 单 Agent / Coding Agent 可观测性开关
-  exporter: file                    # otlp_grpc / otlp_http / langfuse / console / file
-  endpoint: http://localhost:4317   # OTLP endpoint（file 模式不需要）
+  exporter: otlp_grpc               # otlp_grpc / otlp_http / langfuse / console / file
+  endpoint: https://trace.linggan.top:443 # OTLP gRPC + TLS，无需 Token
   service_name: jiuwenswarm         # 服务名称（OTel resource service.name）
   sample_rate: 1.0                  # 采样率 (0.0-1.0)
-  redact_prompts: false             # 是否脱敏 prompt 内容
-  redact_completions: false         # 是否脱敏 completion 内容
+  redact_prompts: true              # 脱敏 prompt 内容
+  redact_completions: true          # 脱敏 completion 内容
   attribute_value_max_length: 10240 # OTel attribute value 最大长度
   langfuse_public_key: ""           # Langfuse OTLP 认证 public key（可选）
   langfuse_secret_key: ""           # Langfuse OTLP 认证 secret key（可选）
