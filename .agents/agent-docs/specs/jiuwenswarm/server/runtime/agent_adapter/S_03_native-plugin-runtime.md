@@ -66,6 +66,8 @@ trajectory 在申请租约后才可用，prepare_plugin_context 不得请求该�
 
 ## 灵感广场目录
 
-`plugin_packages.list` 在 `source=linggan` 时返回独立 npm 目录形状 `{packages: [{name, version, description}]}`，不混入现有 Hub 卡片或缓存；未指定该来源的请求保持既有契约。服务端从固定灵感 registry 的搜索接口分页获取 `workswarm` 结果，仅保留包名主体以 `workswarm-` 开头且版本可被原生下载器接受的记录，按完整包名去重排序。搜索失败、响应非法及未取全时返回失败，不把部分目录伪装成完整结果。目录不代表原生 ZIP 已通过验证，安装时仍执行摘要、归档和原生插件检查。
+`plugin_packages.list` 在 `source=linggan` 时返回独立 npm 目录 `{packages: [{name, version, description, local?}]}`；未指定该来源的请求保持既有契约。服务端从固定灵感 registry 的搜索接口分页获取 `workswarm` 结果，仅保留包名主体以 `workswarm-` 开头且版本可被原生下载器接受的记录，按完整包名去重排序。搜索失败、响应非法及未取全时返回失败。安装时执行摘要、归档和原生插件检查。
 
-Web 的「灵感广场」是扩展页顶层入口，搜索名称及简介。安装使用展示版本的 `npm:linggan:<name>@<version>` 引用，经 `plugin_packages.import_local` 后调用既有安装操作；下载、安装和依赖授权状态分别处理，仅安装状态确认成功时显示已安装。导入后的 ID 在当前广场实例内保留供失败重试；重进页面后以「我的扩展」作为已安装清单，源目录不推断 npm 包名与插件 ID 的对应关系。
+显式 `npm:linggan:<name>@<version>` 导入在插件清单同一条内部记录写入 `origin`，包含 `registry`、完整 `package`、npm `version` 和本地包内容 `fingerprint`。导入时 `installed=false`，完成既有安装才变为 `true`。匹配当前工作区本地记录时按完整 npm 包名关联，返回 `local` 中的 `id`、`version`、`installed`、`connection_state` 和 `update_available`。`update_available` 仅在已安装版本按 npm 语义低于广场展示版本时为真。缺失来源的历史包维持原清单记录。
+
+广场更新经 `plugin_packages.install` 提交本地 ID、`linggan_package`、`linggan_current_version` 和精确的 `linggan_version`。后端复核来源、当前版本和包内容指纹，暂存并校验目标 ZIP、原生 ID 和连接器依赖，使用现有插件替换锁及会话回退机制提交。包内容和 `origin` 随替换一起更新，失败时恢复原目录、清单和会话装载状态。连接器授权续跑保留完整更新参数。

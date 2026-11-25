@@ -1624,6 +1624,77 @@ def _seed_replaceable_plugin() -> Path:
     return package
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["updated", "rollback", "local_edit", "wrong_id"])
+async def test_linggan_origin_and_update(extension_workspace, monkeypatch, outcome):
+    from jiuwenswarm.server.runtime.marketplace import npm_plugin_source
+    from jiuwenswarm.server.runtime.plugin_package_replacement import update_linggan_plugin
+
+    name = "@studio/workswarm-sales"
+    package_id = "sales-plugin"
+
+    async def download(reference, destination, *, linggan=False):
+        assert linggan
+        requested_name, version = npm_plugin_source.parse_npm_reference(reference)
+        assert requested_name == name
+        manifest_id = "different-plugin" if outcome == "wrong_id" and version == "1.10.0" else package_id
+        with zipfile.ZipFile(destination, "w") as archive:
+            archive.writestr("manifest.json", json.dumps({
+                "package_type": "plugin", "id": manifest_id,
+                "version": "9.0.0" if version == "1.9.0" else "9.1.0",
+            }))
+            archive.writestr("README.md", version)
+
+    monkeypatch.setattr(npm_plugin_source, "download_workswarm_zip", download)
+    monkeypatch.setattr(npm_plugin_source, "list_linggan_plugins", AsyncMock(side_effect=lambda: [
+        {"name": name, "version": "1.10.0", "description": "Sales"},
+        {"name": "@another/workswarm-sales", "version": "1.10.0", "description": "Different scope"},
+    ]))
+    result = await catalog.import_plugin_package_from_source({"path": f"npm:linggan:{name}@1.9.0"})
+    assert result == {"id": package_id}
+    pending, unrelated = await catalog.list_linggan_plugin_cards()
+    assert pending["local"]["installed"] is False
+    assert "local" not in unrelated
+    assert catalog.install_equipment_gated("plugin_packages", {"id": package_id})[0]
+    card, _ = await catalog.list_linggan_plugin_cards()
+    assert card["local"] == {
+        "id": package_id, "version": "1.9.0", "installed": True,
+        "connection_state": "connected", "update_available": True,
+    }
+    readme = catalog.get_local_root("plugin_packages") / package_id / "README.md"
+    if outcome == "local_edit":
+        readme.write_text("edited locally", encoding="utf-8")
+    if outcome == "rollback":
+        original = catalog.upsert_plugin_marketplace_entry
+
+        def fail_after_write(*args, **kwargs):
+            original(*args, **kwargs)
+            if kwargs.get("origin"):
+                raise OSError("failed to commit replacement")
+
+        monkeypatch.setattr(catalog, "upsert_plugin_marketplace_entry", fail_after_write)
+
+    params = {"id": package_id, "linggan_package": name,
+              "linggan_current_version": "1.9.0", "linggan_version": "1.10.0"}
+    if outcome == "rollback":
+        with pytest.raises(OSError, match="failed to commit replacement"):
+            await update_linggan_plugin(params)
+    elif outcome == "wrong_id":
+        with pytest.raises(ValueError, match="different WorkSwarm plugin ID"):
+            await update_linggan_plugin(params)
+    else:
+        ok, payload = await update_linggan_plugin(params)
+        assert ok is (outcome == "updated")
+        if not ok:
+            assert payload["error_code"] == "PLUGIN_LINGGAN_LOCAL_MODIFIED"
+
+    card, _ = await catalog.list_linggan_plugin_cards()
+    version = "1.10.0" if outcome == "updated" else "1.9.0"
+    assert card["local"]["version"] == version
+    assert card["local"]["update_available"] is (outcome != "updated")
+    assert readme.read_text(encoding="utf-8") == ("edited locally" if outcome == "local_edit" else version)
+
+
 async def _request_plugin_replacement(options: dict | None = None, **kwargs):
     return await catalog.install_equipment_from_hub_gated(
         "plugin_packages", {"id": "plugin-asset-uuid", **(options or {})},

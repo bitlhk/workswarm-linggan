@@ -314,13 +314,14 @@ export const usePluginPackageStore = create<PluginPackageState>((set, get) => ({
       scheduleQuickRefresh();
     } catch (error) {
       if (error instanceof PluginReplacementError) {
+        const message = error.code === 'PLUGIN_LINGGAN_LOCAL_MODIFIED'
+          ? 'connectorMarket.linggan.localModified'
+          : error.code === 'PLUGIN_REPLACEMENT_BUSY' ? 'pluginReplacement.busy' : 'pluginReplacement.stale';
         set((state) => ({
           installingIds: { ...state.installingIds, [id]: false },
           replacement: error.conflict ? { id, conflict: error.conflict } : null,
           replacementRetries: { ...state.replacementRetries, [id]: undefined },
-          error: error.conflict ? null : i18n.t(
-            error.code === 'PLUGIN_REPLACEMENT_BUSY' ? 'pluginReplacement.busy' : 'pluginReplacement.stale',
-          ),
+          error: error.conflict ? null : i18n.t(message),
         }));
         return;
       }

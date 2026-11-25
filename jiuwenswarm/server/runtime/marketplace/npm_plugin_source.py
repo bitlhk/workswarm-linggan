@@ -33,6 +33,30 @@ _VERSION = rf"{_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+
 _PACKAGE_SPEC = re.compile(rf"(?P<name>(?:@{_NAME}/)?{_NAME})@(?P<version>{_VERSION})")
 
 
+def parse_npm_reference(spec: str) -> tuple[str, str]:
+    """Return the name and version of a pinned npm reference."""
+    match = _PACKAGE_SPEC.fullmatch(spec) if len(spec) <= 320 else None
+    if match is None:
+        raise ValueError("Enter an npm package name and exact version, e.g. @scope/package@1.0.0.")
+    return match.group("name", "version")
+
+
+def _npm_version_key(version: str) -> tuple:
+    core, separator, prerelease = version.partition("-")
+    identifiers = tuple(
+        (0, int(part)) if part.isdigit() else (1, part)
+        for part in prerelease.split(".")
+    )
+    return tuple(map(int, core.split("."))), not separator, identifiers
+
+
+def is_npm_upgrade(current: str, target: str) -> bool:
+    """Check npm precedence for two supported pinned versions."""
+    if any(len(value) > 320 or not re.fullmatch(_VERSION, value) for value in (current, target)):
+        return False
+    return _npm_version_key(target) > _npm_version_key(current)
+
+
 async def _read_response(client: httpx.AsyncClient, url: str, limit: int) -> bytes:
     async with client.stream("GET", url, headers={"Accept-Encoding": "identity"}) as response:
         response.raise_for_status()
@@ -67,10 +91,7 @@ def _extract_zip(tarball: bytes) -> bytes:
 
 async def download_workswarm_zip(spec: str, destination: Path, *, linggan: bool = False) -> None:
     """Download npm name@version and write just the verified native ZIP."""
-    match = _PACKAGE_SPEC.fullmatch(spec) if len(spec) <= 320 else None
-    if match is None:
-        raise ValueError("Enter an npm package name and exact version, e.g. @scope/package@1.0.0.")
-    name, version = match.group("name", "version")
+    name, version = parse_npm_reference(spec)
     if linggan and not name.rsplit("/", 1)[-1].startswith("workswarm-"):
         raise ValueError("The npm package basename must start with workswarm-.")
     registry = _LINGGAN_REGISTRY if linggan or name.startswith("@linggan/") else REGISTRY

@@ -2,7 +2,9 @@
 
 ## Linggan Square
 
-Open **Extensions → Linggan Square** to browse registry packages whose basename starts with `workswarm-`, with or without a scope. Cards show the registry version and description. Search by name or description, then select **Install** to download and install that exact version. Complete connector authorization if required; installed plugins are available in **My extensions**. Registry failures are shown explicitly; select **Refresh** to retry. Manual installation of a specific version remains available.
+Open **Extensions → Linggan Square** to browse registry packages whose basename starts with `workswarm-`, with or without a scope. Search by name or description, or filter by **Installed** or **Updates available**. Select **Install** to download the version shown on the card. Complete connector authorization if required. Installed plugins are available in **My extensions**.
+
+Plugins imported through Linggan Square or **Install from Linggan npm registry** retain their release origin. Cards show the installed version when you reopen the square. When a newer release is available, the card shows both versions and offers **Update**. If a task is using the plugin, retry after the task ends. Local edits or a failed update leave the current version in place. Earlier imports without a recorded origin remain available in **My extensions**. If the registry is unavailable, select **Refresh** to retry.
 
 ## Importing a plugin from npm
 

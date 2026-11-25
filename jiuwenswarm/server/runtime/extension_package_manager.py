@@ -1130,6 +1130,13 @@ def _slim_marketplace_entry(entry: dict) -> dict:
     if isinstance(source, str) and source:
         slim["source"] = source
     slim["installed"] = bool(entry.get("installed", False))
+    origin = entry.get("origin")
+    if source == "local" and isinstance(origin, dict) and origin.get("registry") == "linggan":
+        slim["origin"] = {
+            key: origin[key]
+            for key in ("registry", "package", "version", "fingerprint")
+            if isinstance(origin.get(key), str)
+        }
     updated_at_ns = entry.get("updated_at_ns")
     if isinstance(updated_at_ns, int):
         slim["updated_at_ns"] = updated_at_ns
@@ -1223,13 +1230,13 @@ def upsert_plugin_marketplace_entry(
     *,
     installed: bool,
     source: str = "local",
+    origin: dict[str, str] | None = None,
 ) -> None:
     """Update one plugin marketplace entry."""
-    _upsert_marketplace_entry(
-        _PLUGIN_PACKAGE_KIND,
-        package_id,
-        fields={"installed": installed, "source": source},
-    )
+    fields: dict[str, Any] = {"installed": installed, "source": source}
+    if origin is not None or source != "local":
+        fields["origin"] = origin
+    _upsert_marketplace_entry(_PLUGIN_PACKAGE_KIND, package_id, fields=fields)
 
 
 def upsert_agent_group_marketplace_entry(
@@ -4476,10 +4483,9 @@ def _validate_agent_group_import_skill_paths(manifest: dict, pkg_root: Path) -> 
     _validate_manifest_import_skill_paths(manifest, pkg_root, kind_label="agent_group")
 
 
-def _commit_imported_package(
+def _validate_imported_package(
     pkg_root: Path, *, kind: str, kind_label: str, package_type: str
-) -> dict:
-    """Validate, copy into local/{id}/, and upsert marketplace installed=false."""
+) -> tuple[dict, str]:
     _validate_package_manifest(pkg_root, kind_label, package_type)
     manifest = read_package_manifest(pkg_root)
     if manifest is None:
@@ -4496,6 +4502,24 @@ def _commit_imported_package(
         _validate_manifest_import_skill_paths(manifest, pkg_root, kind_label="agent_template")
     if kind == _PLUGIN_PACKAGE_KIND:
         _validate_manifest_import_skill_paths(manifest, pkg_root, kind_label="plugin")
+    return manifest, package_id
+
+
+def validate_linggan_plugin(pkg_root: Path) -> tuple[dict, str]:
+    """Apply the native plugin import checks to a staged Linggan update."""
+    return _validate_imported_package(
+        pkg_root, kind=_PLUGIN_PACKAGE_KIND, kind_label="plugin", package_type="plugin",
+    )
+
+
+def _commit_imported_package(
+    pkg_root: Path, *, kind: str, kind_label: str, package_type: str,
+    origin: dict[str, str] | None = None,
+) -> dict:
+    """Validate, copy into local/{id}/, and upsert marketplace installed=false."""
+    manifest, package_id = _validate_imported_package(
+        pkg_root, kind=kind, kind_label=kind_label, package_type=package_type,
+    )
     if kind == _AGENT_GROUP_KIND:
         from openjiuwen.agent_teams.experts import load_agent_group_package
 
@@ -4511,6 +4535,10 @@ def _commit_imported_package(
         _validate_agent_group_import_skill_paths(manifest, pkg_root)
         load_agent_group_package(pkg_root)
     local_root = get_local_root(kind)
+    if origin is not None:
+        previous = _linggan_local_packages().get(origin["package"])
+        if previous is not None and previous["id"] != package_id:
+            raise ValueError("The Linggan package is already associated with another local plugin ID.")
     _assert_package_id_available(
         package_id,
         local_root=local_root,
@@ -4526,9 +4554,13 @@ def _commit_imported_package(
     staged = staging_parent / package_id
     try:
         shutil.copytree(pkg_root, staged)
+        if origin is not None:
+            from jiuwenswarm.server.runtime.plugin_package_lifecycle import package_fingerprint
+
+            origin = {**origin, "fingerprint": package_fingerprint(staged)}
         staged.replace(dest)
         if kind == _PLUGIN_PACKAGE_KIND:
-            upsert_plugin_marketplace_entry(package_id, installed=False, source="local")
+            upsert_plugin_marketplace_entry(package_id, installed=False, source="local", origin=origin)
         elif kind == _AGENT_GROUP_KIND:
             upsert_agent_group_marketplace_entry(
                 package_id, installed=False, source="local"
@@ -4556,14 +4588,15 @@ def _commit_imported_package(
 
 
 def _import_package_from_path(
-    params: dict, *, kind: str, kind_label: str, package_type: str
+    params: dict, *, kind: str, kind_label: str, package_type: str,
+    origin: dict[str, str] | None = None,
 ) -> dict:
     """Import a zip/tar/dir package into local/{id}/. Raises ValueError on failure."""
     src = _resolve_import_source_path(params)
     if src.is_dir():
         pkg_root = _find_package_root(src, kind_label)
         return _commit_imported_package(
-            pkg_root, kind=kind, kind_label=kind_label, package_type=package_type
+            pkg_root, kind=kind, kind_label=kind_label, package_type=package_type, origin=origin,
         )
     if src.is_file():
         with tempfile.TemporaryDirectory(prefix="jiuwenswarm_pkg_import_") as tmp:
@@ -4584,7 +4617,7 @@ def _import_package_from_path(
                     pkg_root.rename(canonical_root)
                     pkg_root = canonical_root
             return _commit_imported_package(
-                pkg_root, kind=kind, kind_label=kind_label, package_type=package_type
+                pkg_root, kind=kind, kind_label=kind_label, package_type=package_type, origin=origin,
             )
     raise ValueError(f"不支持的路径类型: {src}")
 
@@ -4627,6 +4660,7 @@ async def import_plugin_package_from_source(params: dict) -> dict:
         LINGGAN_NPM_IMPORT_PREFIX,
         NPM_IMPORT_PREFIX,
         download_workswarm_zip,
+        parse_npm_reference,
     )
 
     source = params.get("path") if isinstance(params, dict) else None
@@ -4636,8 +4670,52 @@ async def import_plugin_package_from_source(params: dict) -> dict:
         archive = Path(tmp) / "workswarm.zip"
         linggan = source.startswith(LINGGAN_NPM_IMPORT_PREFIX)
         prefix = LINGGAN_NPM_IMPORT_PREFIX if linggan else NPM_IMPORT_PREFIX
-        await download_workswarm_zip(source.removeprefix(prefix), archive, linggan=linggan)
-        return import_plugin_package({"path": str(archive)})
+        reference = source.removeprefix(prefix)
+        await download_workswarm_zip(reference, archive, linggan=linggan)
+        if not linggan:
+            return import_plugin_package({"path": str(archive)})
+        name, version = parse_npm_reference(reference)
+        return _import_package_from_path(
+            {"path": str(archive)}, kind=_PLUGIN_PACKAGE_KIND, kind_label="plugin", package_type="plugin",
+            origin={"registry": "linggan", "package": name, "version": version},
+        )
+
+
+def _linggan_local_packages() -> dict[str, dict]:
+    root = get_local_root(_PLUGIN_PACKAGE_KIND)
+    return {
+        origin["package"]: entry
+        for entry in read_plugin_marketplace_entries()
+        if isinstance(origin := entry.get("origin"), dict)
+        and origin.get("registry") == "linggan" and isinstance(origin.get("package"), str)
+        and isinstance(origin.get("version"), str) and isinstance(entry.get("id"), str)
+        and entry.get("source") == "local" and (root / entry["id"]).is_dir()
+    }
+
+
+async def list_linggan_plugin_cards() -> list[dict]:
+    """Join the registry catalog to the current workspace's plugin state."""
+    from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import is_npm_upgrade, list_linggan_plugins
+
+    packages = await list_linggan_plugins()
+    local_packages = _linggan_local_packages()
+    for package in packages:
+        entry = local_packages.get(package["name"])
+        if entry is None:
+            continue
+        package_id = entry["id"]
+        local_version = entry["origin"]["version"]
+        installed = bool(entry.get("installed"))
+        directory = get_local_root(_PLUGIN_PACKAGE_KIND) / package_id
+        manifest = read_package_manifest(directory) or {}
+        package["local"] = {
+            "id": package_id,
+            "version": local_version,
+            "installed": installed,
+            "connection_state": _package_connection_state(manifest, installed=installed),
+            "update_available": installed and is_npm_upgrade(local_version, package["version"]),
+        }
+    return packages
 
 
 def _install_package(

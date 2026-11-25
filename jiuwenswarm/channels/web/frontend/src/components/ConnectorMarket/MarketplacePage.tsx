@@ -233,7 +233,7 @@ export function MarketplacePage({
       const id = pendingInstallIdRef.current;
       if (!id) return;
       pendingInstallIdRef.current = null;
-      clearPluginInstallPending(id);
+      clearPluginInstallPending(id, true);
       void installPlugin(id);
     },
     () => {

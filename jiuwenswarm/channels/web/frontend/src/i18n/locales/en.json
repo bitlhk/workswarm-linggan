@@ -5390,7 +5390,6 @@
       "loadFailed": "Failed to load details. Please try again."
     },
     "linggan": {
-      "description": "Discover WorkSwarm plugins from Linggan and install them in one click.",
       "refresh": "Refresh",
       "loading": "Loading Linggan Square…",
       "loadFailed": "Unable to load Linggan Square. Refresh to retry.",
@@ -5398,7 +5397,17 @@
       "noDescription": "No description available",
       "install": "Install",
       "installing": "Installing…",
-      "installed": "Installed · View",
+      "installed": "View details",
+      "installedVersion": "Installed {{version}}",
+      "versionChange": "{{current}} → {{target}}",
+      "update": "Update",
+      "updating": "Updating…",
+      "updateFailed": "The update did not finish. Please try again.",
+      "localModified": "This plugin has local changes. The update stopped to preserve them.",
+      "connectionRequired": "Connection required",
+      "connect": "Complete connection",
+      "filterLabel": "Filter Linggan plugins",
+      "filter": { "all": "All", "installed": "Installed", "updatable": "Updates available" },
       "empty": "No matching WorkSwarm plugins found."
     }
   },

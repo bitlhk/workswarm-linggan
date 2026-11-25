@@ -30,16 +30,22 @@ let calls = [];
 let loadFails = false;
 let installFails = false;
 let holdImport;
+let listed = [pkg];
 globalThis.squareApi = {
-  listLinggan: async () => { if (loadFails) throw new Error('offline'); return [pkg]; },
+  listLinggan: async () => { if (loadFails) throw new Error('offline'); return listed; },
   importLocal: async (params) => { calls.push(params); if (holdImport) await holdImport; return {id:'wealth'}; },
 };
 globalThis.squareState = {
   installed:{}, installingIds:{}, installPendingMap:{}, replacement:null, error:null,
-  install: async (id) => {
-    calls.push({install:id});
+  install: async (id, options) => {
+    calls.push(options ? {install:id, options} : {install:id});
     if (installFails) globalThis.squareStore.setState({error:'Installation failed'});
-    else globalThis.squareStore.setState({installed:{[id]:true}});
+    else {
+      if (options) listed = [{ ...pkg, local: {
+        id, installed:true, version:options.linggan_version, connection_state:'connected', update_available:false,
+      } }];
+      globalThis.squareStore.setState({installed:{[id]:true}});
+    }
   },
   loadList: async () => {},
 };
@@ -98,4 +104,27 @@ test('repeated clicks cannot start duplicate downloads', async () => {
   await act(async () => {release();await holdImport;});
   holdImport=undefined;
   await act(async () => root.unmount());
+});
+
+test('persisted local install supplies the exact update after reopening', async () => {
+  listed = [{ ...pkg, local: {
+    id:'wealth', installed:true, version:'1.1.0', connection_state:'connected', update_available:true,
+  } }];
+  await mount();
+  assert.equal(button().textContent, 'connectorMarket.linggan.update');
+  const filter = document.querySelector('[data-testid="connector-market-linggan-filter"]');
+  await act(async () => {
+    filter.value = 'updatable';
+    filter.dispatchEvent(new window.Event('change', {bubbles:true}));
+  });
+  await act(async () => button().click());
+  assert.deepEqual(calls, [{install:'wealth', options:{
+    linggan_package:pkg.name, linggan_current_version:'1.1.0', linggan_version:'1.2.3',
+  }}]);
+  assert.equal(button(), null);
+  await act(async () => root.unmount());
+  await mount();
+  assert.equal(button().textContent, 'connectorMarket.linggan.installed');
+  await act(async () => root.unmount());
+  listed = [pkg];
 });

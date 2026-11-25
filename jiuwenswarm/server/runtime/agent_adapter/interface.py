@@ -3120,11 +3120,7 @@ class JiuWenSwarm:
                 )
             elif method == ReqMethod.PLUGIN_PACKAGES_LIST:
                 if params.get("source") == "linggan":
-                    from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import (
-                        list_linggan_plugins,
-                    )
-
-                    payload = {"packages": await list_linggan_plugins()}
+                    payload = {"packages": await package_manager.list_linggan_plugin_cards()}
                 else:
                     cards = await package_manager.list_plugin_packages_with_hub(params)
                     payload = {"packages": cards}
@@ -3151,13 +3147,16 @@ class JiuWenSwarm:
                         metadata=request.metadata,
                     )
             elif method == ReqMethod.PLUGIN_PACKAGES_INSTALL:
-                ok, payload = await asyncio.wait_for(
-                    package_manager.install_equipment_from_hub_gated(
+                if "linggan_version" in params:
+                    from jiuwenswarm.server.runtime.plugin_package_replacement import update_linggan_plugin
+
+                    install = update_linggan_plugin(params, before_replace=self._prepare_live_plugin_replacement)
+                else:
+                    install = package_manager.install_equipment_from_hub_gated(
                         "plugin_packages", params,
                         before_replace=self._prepare_live_plugin_replacement,
-                    ),
-                    timeout=120,
-                )
+                    )
+                ok, payload = await asyncio.wait_for(install, timeout=120)
                 if not ok:
                     return AgentResponse(
                         request_id=request.request_id,

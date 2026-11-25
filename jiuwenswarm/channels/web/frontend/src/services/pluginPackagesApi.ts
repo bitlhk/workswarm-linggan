@@ -64,6 +64,9 @@ export interface PluginInstallOptions {
   from_hub?: boolean;
   replace_local?: boolean;
   local_fingerprint?: string;
+  linggan_package?: string;
+  linggan_current_version?: string;
+  linggan_version?: string;
 }
 
 export class PluginReplacementError extends Error {
@@ -154,6 +157,13 @@ export interface LingganPlugin {
   name: string;
   version: string;
   description: string;
+  local?: {
+    id: string;
+    version: string;
+    installed: boolean;
+    connection_state: string;
+    update_available: boolean;
+  };
 }
 
 export const pluginPackagesApi = {

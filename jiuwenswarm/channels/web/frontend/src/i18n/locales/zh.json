@@ -5387,7 +5387,6 @@
       "loadFailed": "详情加载失败，请重试"
     },
     "linggan": {
-      "description": "发现灵感源中的 WorkSwarm 插件，点击即可下载安装。",
       "refresh": "刷新",
       "loading": "正在加载灵感广场…",
       "loadFailed": "暂时无法加载灵感广场，请点击刷新重试。",
@@ -5395,7 +5394,17 @@
       "noDescription": "暂无描述",
       "install": "安装",
       "installing": "正在安装…",
-      "installed": "已安装 · 查看",
+      "installed": "查看详情",
+      "installedVersion": "已安装 {{version}}",
+      "versionChange": "{{current}} → {{target}}",
+      "update": "更新",
+      "updating": "正在更新…",
+      "updateFailed": "更新未完成，请重试。",
+      "localModified": "插件在本机已修改，更新已停止以保留这些修改。",
+      "connectionRequired": "待连接",
+      "connect": "完成连接",
+      "filterLabel": "筛选灵感插件",
+      "filter": { "all": "全部", "installed": "已安装", "updatable": "可更新" },
       "empty": "没有找到匹配的 WorkSwarm 插件。"
     }
   },
