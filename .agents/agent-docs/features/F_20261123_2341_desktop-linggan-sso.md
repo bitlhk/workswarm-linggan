@@ -67,3 +67,17 @@ Electron 使用独立内存登录会话，以固定 issuer 校验 Cookie，再�
 文档行为已与 common/uag_identity.py、桌面 SSO 配置及现有单元测试核对；
 示例 /your-api 为明确占位地址，不代表已有业务接口或生产验证结果。
 本次仅文档更新，不重复运行实现测试；真实登录与 UAG 联调仍待完成。
+
+## 固定 WorkSwarm 0.2.9 发布基线（2026-11-25）
+
+`feat/workswarm-0.2.9` 从官方 `v0.2.9` 标签（`453dce3054babf7f3a7000c8e57e068de01d8d2e`）
+迁移原 `feat/npm-plugin-import` 的六个提交。版本号与依赖锁沿用正式发布。迁移时保留新版的文件上传提示、
+会话使用按钮条件与窗口退出处理，补齐 Windows 和 macOS 安装包的 `linggan_sso.cjs` 文件并加入打包必需项。
+插件导入与灵感广场的原实施记录见 [npm 插件导入](F_20261116_1248_npm-plugin-import.md)。
+仍在评审的 UAG 审计 PR #1 另行处理。
+
+使用发布锁定的 Python 3.12 依赖（openJiuwen 0.1.21、MCP SDK 1.30.0），
+插件导入和安装、MCP 认证及桌面契约共 333 项 Python 测试通过，
+其中 44 项桌面契约在补齐打包清单后重跑通过。Node 22 下 SSO 模块 5 项通过；
+灵感广场、插件替换、连接器续跑和我的插件操作共 35 项前端测试通过。
+打包配置解析为 0.2.9。Windows 和 macOS 安装包构建、真实账号登录及生产 UAG 未在本次联调。
