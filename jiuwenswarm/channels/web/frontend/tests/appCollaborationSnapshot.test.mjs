@@ -34,6 +34,7 @@ await build({
     contents: `
       import { applyMultiModelCollaborationSnapshot, getMultiModelCollaborationRevision,
         isMultiModelCollaborationEnabled } from './src/features/multiModelCollaboration/featureConfig';
+      import { readDesktopStartupConfig } from './src/services/desktopStartupConfig';
       export * from './src/features/multiModelCollaboration/featureConfig';
       export function createAppFetchConfig({ ${dependencyNames.join(', ')} }) { return ${callback}; }
       export function createAppStartupUpdateEffect({ isEnterprise, FEATURE_APP_UPDATER_UI, isConnected,
@@ -53,23 +54,30 @@ const { createAppFetchConfig, createAppStartupUpdateEffect, isMultiModelCollabor
 
 function deferred() {
   let resolve;
-  const promise = new Promise((done) => { resolve = done; });
-  return { resolve, promise };
+  let reject;
+  const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
+  return { resolve, reject, promise };
 }
 function appFixture(reads, { enterprise = false, preview = false, guideEvaluated = true } = {}) {
   const serverConfigs = [];
+  const configErrors = [];
+  const configRequests = [];
   const dispatchSnapshots = [];
   const guideSteps = [];
   const noop = () => {};
   const dependencies = Object.fromEntries(dependencyNames.map((name) => [name, noop]));
   let index = 0;
   Object.assign(dependencies, {
-    request: async (method) => {
-      if (method === 'config.get') return reads[index++].promise;
+    request: async (method, _params, options) => {
+      if (method === 'config.get') {
+        configRequests.push(options);
+        return reads[index++].promise;
+      }
       assert.equal(method, 'models.list');
       return { models: [], model_groups: [] };
     },
     setServerConfig: (config) => serverConfigs.push(config),
+    setConfigError: (error) => configErrors.push(error),
     setTeamScheduledDispatchEnabled: (enabled) => dispatchSnapshots.push(enabled),
     isEnterprise: () => enterprise,
     modelSetupGuideEvaluatedRef: { current: guideEvaluated },
@@ -77,9 +85,71 @@ function appFixture(reads, { enterprise = false, preview = false, guideEvaluated
     isSetupGuideEnabled: (value) => value === true,
     setModelSetupGuideStep: (step) => guideSteps.push(step),
     parseModelGroups: (value) => value,
+    t: (key) => key,
   });
-  return { fetchConfig: createAppFetchConfig(dependencies), serverConfigs, dispatchSnapshots, guideSteps };
+  return { fetchConfig: createAppFetchConfig(dependencies), serverConfigs, configErrors, configRequests, dispatchSnapshots, guideSteps };
 }
+
+test('desktop startup retries a transient config failure without showing defaults', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const unavailable = deferred();
+  const warming = deferred();
+  const ready = deferred();
+  const app = appFixture([unavailable, warming, ready]);
+  const pending = app.fetchConfig(true);
+  unavailable.reject({ code: 'SERVICE_UNAVAILABLE' });
+  await new Promise(setImmediate);
+  assert.deepEqual(app.configErrors, []);
+  assert.equal(app.configRequests.length, 1);
+
+  t.mock.timers.tick(1_000);
+  await new Promise(setImmediate);
+  warming.reject({ code: 'RUNTIME_WARMING' });
+  await new Promise(setImmediate);
+  assert.deepEqual(app.configErrors, []);
+  assert.equal(app.configRequests.length, 2);
+
+  t.mock.timers.tick(1_000);
+  ready.resolve({ a2ui_enabled: true });
+  await pending;
+  assert.equal(app.configRequests.length, 3);
+  assert.equal(app.serverConfigs.at(-1).a2ui_enabled, true);
+  assert.deepEqual(app.configErrors, [null]);
+});
+
+test('desktop startup falls back when its retry window expires', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  t.mock.method(console, 'error', () => {});
+  const reads = [deferred(), deferred(), deferred()];
+  const app = appFixture(reads);
+  const pending = app.fetchConfig(true);
+  for (const [index, read] of reads.entries()) {
+    t.mock.timers.tick(app.configRequests[index].timeoutMs);
+    read.reject({ code: 'REQUEST_TIMEOUT' });
+    await new Promise(setImmediate);
+    if (index < reads.length - 1) {
+      assert.deepEqual(app.configErrors, []);
+      t.mock.timers.tick(1_000);
+      await new Promise(setImmediate);
+    }
+  }
+  await pending;
+  assert.deepEqual(app.configRequests.map(({ timeoutMs }) => timeoutMs), [10_000, 10_000, 8_000]);
+  assert.deepEqual(app.configErrors, ['app.configError']);
+});
+
+test('terminal desktop errors and web config errors fall back without retrying', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  for (const [desktopStartup, code] of [[true, 'RUNTIME_FAILED'], [false, 'REQUEST_TIMEOUT']]) {
+    const read = deferred();
+    const app = appFixture([read]);
+    const pending = app.fetchConfig(desktopStartup);
+    read.reject({ code });
+    await pending;
+    assert.equal(app.configRequests.length, 1);
+    assert.deepEqual(app.configErrors, ['app.configError']);
+  }
+});
 
 test('late App config read cannot revert a confirmed settings save in either feature store or serverConfig', async () => {
   setMultiModelCollaborationEnabled(false);

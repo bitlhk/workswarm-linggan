@@ -94,6 +94,7 @@ import { normalizeTeamLeaderIdentity } from './features/teamLeaderIdentity';
 import { normalizeTeamGroupIdentity } from './features/teamGroupIdentity';
 import { useWebSocket, mergePersistedGoalCompletionMessages, stampGoalObjectiveMessages, useResponsiveLayout, useResponsivePanelResize } from './hooks';
 import { webClient, webRequest } from './services/webClient';
+import { readDesktopStartupConfig } from './services/desktopStartupConfig';
 import { attachTeamSession, resetTeamAttachments } from './services/teamAttach';
 import type { WorkflowRun } from './components/teamArea/workflowTypes';
 import { useTeamPanelState } from './features/teamPanelState';
@@ -571,6 +572,7 @@ function AppContent({
   const trajectoryDiagnosisEnabled = useTrajectoryDiagnosisEnabled();
   const [configError, setConfigError] = useState<string | null>(null);
   const [initialDataLoaded, setInitialDataLoaded] = useState(false);
+  const desktopStartupConfigStartedRef = useRef(false);
   const [restartModalOpen, setRestartModalOpen] = useState(false);
   const [restartSuccess, setRestartSuccess] = useState(false);
   const [exportingShareSessionIds, setExportingShareSessionIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -2279,10 +2281,14 @@ function AppContent({
   }, [designModelGate, isConnected, loadSessionMetadata, route]);
 
   // 获取服务端配置（通过 WS 方法）
-  const fetchConfig = useCallback(async () => {
+  const fetchConfig = useCallback(async (desktopStartup = false) => {
     try {
       const collaborationRevision = getMultiModelCollaborationRevision();
-      const config = await request<Record<string, unknown>>('config.get');
+      const config = desktopStartup
+        ? await readDesktopStartupConfig((timeoutMs) =>
+            request<Record<string, unknown>>('config.get', undefined, { timeoutMs }),
+          )
+        : await request<Record<string, unknown>>('config.get');
       setA2UIFeatureEnabled(normalizeA2UIEnabled(config.a2ui_enabled));
       setRSIFeatureEnabled(normalizeRSIEnabled(config.rsi_enabled));
       setTrajectoryDiagnosisEnabled(
@@ -2652,14 +2658,15 @@ function AppContent({
   }, [clearRestartAutoCloseTimer, clearSaveToastTimer]);
 
   useEffect(() => {
-    if (!isConnected || initialDataLoaded) {
+    if (!isConnected || initialDataLoaded || (isElectron && desktopStartupConfigStartedRef.current)) {
       return;
     }
+    if (isElectron) desktopStartupConfigStartedRef.current = true;
     void (async () => {
-      await fetchConfig();
+      await fetchConfig(isElectron);
       setInitialDataLoaded(true);
     })();
-  }, [fetchConfig, initialDataLoaded, isConnected]);
+  }, [fetchConfig, initialDataLoaded, isConnected, isElectron]);
 
   const initialProjectsLoadedRef = useRef(false);
 
@@ -4955,14 +4962,28 @@ const showWorkspaceDivider = effectiveTeamAreaExpanded && !showConversationNotFo
 
       {/* Main Content */}
       <main className={`content ${activeNav === 'chat' ? 'content--chat' : ''} ${effectiveTeamAreaExpanded ? 'content--team-expanded' : ''}`}>
+        {isElectron && !initialDataLoaded && !serverConfig && !configError && (
+          <div className="card mb-4 text-sm text-text-muted" role="status" data-testid="app-config-status" data-variant="loading">
+            {t('app.desktopConfigLoading')}
+          </div>
+        )}
         {configError && (
-          <div className="card mb-4" data-testid="app-config-error">
+          <div
+            className="card mb-4"
+            role={isElectron ? 'alert' : undefined}
+            data-testid={isElectron ? 'app-config-status' : 'app-config-error'}
+            data-variant={isElectron ? 'error' : undefined}
+          >
             <div className="text-sm text-text-muted">
-              {configError}. {t('app.configErrorHint')}
-              <span className="mono"> python -m tests.web_gateway_jiuwenclaw_integration </span>
-              {t('app.configErrorDefault')}
-              <span className="mono"> jiuwenswarm/channels/web/frontend/.env.local </span>
-              {t('app.configErrorEnv')} <span className="mono">VITE_API_BASE</span> {t('common.and')} <span className="mono">VITE_WS_BASE</span>.
+              {isElectron ? t('app.desktopConfigError') : (
+                <>
+                  {configError}. {t('app.configErrorHint')}
+                  <span className="mono"> python -m tests.web_gateway_jiuwenclaw_integration </span>
+                  {t('app.configErrorDefault')}
+                  <span className="mono"> jiuwenswarm/channels/web/frontend/.env.local </span>
+                  {t('app.configErrorEnv')} <span className="mono">VITE_API_BASE</span> {t('common.and')} <span className="mono">VITE_WS_BASE</span>.
+                </>
+              )}
             </div>
           </div>
         )}

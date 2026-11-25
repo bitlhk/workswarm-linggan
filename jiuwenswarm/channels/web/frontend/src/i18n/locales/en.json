@@ -4976,6 +4976,8 @@
     "unknownError": "Unknown error",
     "reload": "Reload page",
     "configError": "Failed to fetch config via WebSocket, using defaults",
+    "desktopConfigLoading": "Connecting to the local service and loading settings…",
+    "desktopConfigError": "Could not load settings from the local service. Default settings are in use. Reload the window to retry.",
     "configErrorHint": "Please start the backend first (e.g.",
     "configErrorDefault": ", default port 19000). If backend is remote, set",
     "configErrorEnv": "in",
