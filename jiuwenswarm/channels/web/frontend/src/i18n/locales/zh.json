@@ -1,5 +1,10 @@
 {
   "uagAudit": {
+    "stages": {
+      "request": "请求阶段",
+      "response": "响应阶段",
+      "upstreamResponse": "接收上游响应"
+    },
     "title": "网关审计",
     "back": "任务详情",
     "filter": "按应用筛选",
@@ -18,6 +23,19 @@
       "failed": "调用失败"
     },
     "duration": "{{duration}} 毫秒",
+    "details": "调用详情",
+    "toolName": "工具标识",
+    "reasons": {
+      "upstreamMcpFailed": "上游 MCP 服务返回失败",
+      "upstreamHttpFailed": "上游 HTTP 服务返回失败",
+      "denied": "当前授权不允许调用此工具",
+      "responseDenied": "响应未获准释放",
+      "legacySourceDenied": "源端授权拒绝，未释放业务数据",
+      "responseRejected": "响应未通过保护检查，未释放数据",
+      "upstreamTimeout": "上游服务超时",
+      "approvalRequired": "需要审批",
+      "failed": "本次调用未能完成，请查看调用详情"
+    },
     "callId": "调用号",
     "traceId": "追踪号",
     "appId": "应用 ID",

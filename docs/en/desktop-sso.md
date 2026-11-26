@@ -25,6 +25,11 @@ WorkSwarm and queries UAG for the current conversation's receipts after
 sign-in. Older bundled Viewer files are backed up on desktop startup. A
 manually installed copy remains available to uninstall from Extensions.
 
+Successful calls use compact cards. Source authorization denials, gateway policy
+denials and other failures show their actual reason and time, with identifiers
+and the original reason code available in the call details. Switching a
+conversation does not display receipts from the previous conversation.
+
 An isolated, memory-only Electron session holds the `app_session_id` cookie.
 The sign-in window uses the WorkSwarm icon and the title “登录灵感 · WorkSwarm”.
 With desktop SSO enabled, the Linggan account control at the bottom of the left
