@@ -51,6 +51,8 @@ test('upstream MCP and HTTP failures identify the source and stage', () => {
   const http = render({outcome:'failed',phase:'REQUEST',resourceName:'HTTP API',reasonCode:'UPSTREAM_HTTP_403'});
   assert.match(http,/上游 HTTP 服务返回失败/);
   assert.match(http,/接收上游响应/);
+  assert.match(http,/<code>REQUEST<\/code>/);
+  assert.doesNotMatch(http,/<code>接收上游响应<\/code>/);
   const denied = render({outcome:'denied',phase:'REQUEST',reasonCode:'REQUEST_DENIED'});
   assert.match(denied,/当前授权不允许调用此工具/);
   assert.match(denied,/请求阶段/);
@@ -62,6 +64,18 @@ test('unknown failure stays a failure, ordinary response denial has separate exp
   assert.match(html,/UPSTREAM_UNKNOWN/);
   assert.match(html,/本次调用未能完成/);
   assert.match(render({outcome:'denied',reasonCode:'RESPONSE_DENIED'}),/响应未获准释放/);
+});
+test('legacy source denial, UAG response denial and new upstream failure stay distinct', () => {
+  const legacy = render({ outcome: 'denied', reasonCode: 'UPSTREAM_AUTHORIZATION_REJECTED' });
+  assert.match(legacy, /源端授权拒绝，未释放业务数据/);
+  assert.doesNotMatch(legacy, /响应未获准释放/);
+  const response = render({ outcome: 'denied', reasonCode: 'RESPONSE_DENIED' });
+  assert.match(response, /响应未获准释放/);
+  assert.doesNotMatch(response, /源端授权拒绝/);
+  const mcp = render({ outcome: 'failed', phase: 'REQUEST', reasonCode: 'UPSTREAM_MCP_TOOL_FAILED' });
+  assert.match(mcp, /上游 MCP 服务返回失败/);
+  assert.match(mcp, /接收上游响应/);
+  assert.match(mcp, /<code>REQUEST<\/code>/);
 });
 test('exception details retain duration and known reasons use distinct localized labels', async () => {
   await i18n.changeLanguage('zh');

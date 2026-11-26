@@ -34,10 +34,13 @@ export function UagAuditCard({ row }: { row: Receipt }) {
     : '';
   const mcpToolFailed = row.outcome === 'failed' && row.reasonCode === 'UPSTREAM_MCP_TOOL_FAILED';
   const upstreamHttpFailed = row.outcome === 'failed' && /^UPSTREAM_HTTP_[1-5]\d{2}$/.test(row.reasonCode ?? '');
+  const legacySourceDenied = row.outcome === 'denied' && row.phase === 'RESPONSE'
+    && row.reasonCode === 'UPSTREAM_AUTHORIZATION_REJECTED';
   const reason = mcpToolFailed ? t('uagAudit.reasons.upstreamMcpFailed')
     : upstreamHttpFailed ? t('uagAudit.reasons.upstreamHttpFailed')
     : row.reasonCode === 'UPSTREAM_TIMEOUT' ? t('uagAudit.reasons.upstreamTimeout')
     : row.reasonCode === 'APPROVAL_REQUIRED' ? t('uagAudit.reasons.approvalRequired')
+    : legacySourceDenied ? t('uagAudit.reasons.legacySourceDenied')
     : row.outcome === 'denied' && row.phase === 'RESPONSE' ? t('uagAudit.reasons.responseDenied')
     : row.outcome === 'denied' ? t('uagAudit.reasons.denied')
     : row.reasonCode === 'RESPONSE_SCOPE_REJECTED' ? t('uagAudit.reasons.responseRejected')
@@ -46,7 +49,7 @@ export function UagAuditCard({ row }: { row: Receipt }) {
     : row.phase === 'REQUEST' ? t('uagAudit.stages.request')
     : row.phase === 'RESPONSE' ? t('uagAudit.stages.response') : '';
   const receiptFields = [['callId', row.callId], ['traceId', row.traceId], ['appId', row.appId],
-    ['toolName', row.toolName], ['phase', stage || row.phase], ['reason', row.reasonCode]];
+    ['toolName', row.toolName], ['phase', row.phase], ['reason', row.reasonCode]];
   const label = applicationLabel(row);
   const app = <span className="uag-audit-app" data-app-color={appColor(row.appId)} title={label}>
     <i className="uag-audit-app-dot" aria-hidden="true" />{label}

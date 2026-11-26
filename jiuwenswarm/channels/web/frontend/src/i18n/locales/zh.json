@@ -30,6 +30,7 @@
       "upstreamHttpFailed": "上游 HTTP 服务返回失败",
       "denied": "当前授权不允许调用此工具",
       "responseDenied": "响应未获准释放",
+      "legacySourceDenied": "源端授权拒绝，未释放业务数据",
       "responseRejected": "响应未通过保护检查，未释放数据",
       "upstreamTimeout": "上游服务超时",
       "approvalRequired": "需要审批",

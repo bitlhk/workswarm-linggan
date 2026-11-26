@@ -30,6 +30,7 @@
       "upstreamHttpFailed": "The upstream HTTP service returned a failure",
       "denied": "Current authorization does not permit this tool",
       "responseDenied": "Response release was not authorized",
+      "legacySourceDenied": "The upstream service denied access",
       "responseRejected": "Response did not pass protection checks; no data released",
       "upstreamTimeout": "Upstream service timed out",
       "approvalRequired": "Approval required",
