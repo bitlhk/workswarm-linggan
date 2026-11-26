@@ -9,6 +9,7 @@ export type Receipt = {
   traceId: string;
   appId: string;
   appName: string;
+  agentName?: string | null;
   resourceName: string;
   toolName: string;
   outcome: Outcome;
@@ -21,6 +22,8 @@ export type Receipt = {
 type PanelData = { sessionId: string; rows: Receipt[]; status: 'loading' | 'empty' | 'unavailable' };
 
 const appColor = (id: string) => [...id].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 4, 0);
+const applicationLabel = (row: Receipt) =>
+  row.agentName?.trim() ? `${row.appName} / ${row.agentName}` : row.appName;
 
 export function UagAuditCard({ row }: { row: Receipt }) {
   const { t, i18n } = useTranslation();
@@ -29,28 +32,27 @@ export function UagAuditCard({ row }: { row: Receipt }) {
   const dateText = Number.isFinite(time.getTime())
     ? time.toLocaleString(i18n.language, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
     : '';
-  const labels: Record<string, string> = {
-    read: t('uagAudit.tools.read'),
-    wealth_assistant_customer_detail: t('uagAudit.tools.customerDetail'),
-    wealth_assistant_customer_list: t('uagAudit.tools.customerList'),
-    wealth_assistant_context_probe: t('uagAudit.tools.customerContext'),
-  };
-  const tool = Object.prototype.hasOwnProperty.call(labels, row.toolName) ? labels[row.toolName] : row.toolName;
-  const sourceDenied = row.outcome === 'denied' && row.reasonCode === 'UPSTREAM_AUTHORIZATION_REJECTED';
-  const reason = sourceDenied ? t('uagAudit.reasons.sourceDenied')
+  const mcpToolFailed = row.outcome === 'failed' && row.reasonCode === 'UPSTREAM_MCP_TOOL_FAILED';
+  const upstreamHttpFailed = row.outcome === 'failed' && /^UPSTREAM_HTTP_[1-5]\d{2}$/.test(row.reasonCode ?? '');
+  const reason = mcpToolFailed ? t('uagAudit.reasons.upstreamMcpFailed')
+    : upstreamHttpFailed ? t('uagAudit.reasons.upstreamHttpFailed')
     : row.reasonCode === 'UPSTREAM_TIMEOUT' ? t('uagAudit.reasons.upstreamTimeout')
     : row.reasonCode === 'APPROVAL_REQUIRED' ? t('uagAudit.reasons.approvalRequired')
     : row.outcome === 'denied' && row.phase === 'RESPONSE' ? t('uagAudit.reasons.responseDenied')
     : row.outcome === 'denied' ? t('uagAudit.reasons.denied')
     : row.reasonCode === 'RESPONSE_SCOPE_REJECTED' ? t('uagAudit.reasons.responseRejected')
     : t('uagAudit.reasons.failed');
+  const stage = mcpToolFailed || upstreamHttpFailed ? t('uagAudit.stages.upstreamResponse')
+    : row.phase === 'REQUEST' ? t('uagAudit.stages.request')
+    : row.phase === 'RESPONSE' ? t('uagAudit.stages.response') : '';
   const receiptFields = [['callId', row.callId], ['traceId', row.traceId], ['appId', row.appId],
-    ['toolName', row.toolName], ['phase', row.phase], ['reason', row.reasonCode]];
-  const app = <span className="uag-audit-app" data-app-color={appColor(row.appId)} title={row.appId}>
-    <i className="uag-audit-app-dot" aria-hidden="true" />{row.appName}
+    ['toolName', row.toolName], ['phase', stage || row.phase], ['reason', row.reasonCode]];
+  const label = applicationLabel(row);
+  const app = <span className="uag-audit-app" data-app-color={appColor(row.appId)} title={label}>
+    <i className="uag-audit-app-dot" aria-hidden="true" />{label}
   </span>;
   const operation = <span className="uag-audit-operation" title={`${row.resourceName} · ${row.toolName}`}>
-    <span>{row.resourceName}</span><strong>{tool}</strong>
+    <span>{row.resourceName}</span><strong>{row.toolName}</strong>
   </span>;
   const Icon = released ? Check : row.outcome === 'denied' ? ShieldAlert : AlertCircle;
   const badge = <span className="uag-audit-outcome"><Icon size={13} aria-hidden="true" />{t(`uagAudit.outcome.${row.outcome}`)}</span>;
@@ -74,7 +76,7 @@ export function UagAuditCard({ row }: { row: Receipt }) {
           <div className="uag-audit-exception-heading">{app}{badge}</div>
           {operation}
           <p className="uag-audit-reason">{reason}</p>
-          <p className="uag-audit-meta">{dateText}</p>
+          <p className="uag-audit-meta">{[stage, dateText].filter(Boolean).join(' · ')}</p>
           <details className="uag-audit-details uag-audit-expanded">
             <summary data-testid="tool-panel-uag-audit-receipt-details"><ChevronRight className="uag-audit-chevron" size={14} aria-hidden="true" />{t('uagAudit.details')}</summary>
             <div className="uag-audit-compact-receipt">
@@ -108,6 +110,7 @@ function isReceipt(value: unknown): value is Receipt {
   return Boolean(typeof row.callId === 'string' && row.callId && typeof row.appId === 'string' && row.appId &&
     typeof row.appName === 'string' && typeof row.resourceName === 'string' && typeof row.toolName === 'string' &&
     typeof row.traceId === 'string' && typeof row.occurredAt === 'string' && typeof row.durationMs === 'number' &&
+    (row.agentName == null || typeof row.agentName === 'string') &&
     (row.phase == null || typeof row.phase === 'string') && (row.reasonCode == null || typeof row.reasonCode === 'string') &&
     (row.outcome === 'released' || row.outcome === 'denied' || row.outcome === 'failed'));
 }
@@ -154,7 +157,7 @@ export function UagAuditPanel({ sessionId, onClose }: { sessionId: string; onClo
 
   const applications = new Map<string, { name: string; count: number }>();
   for (const row of rows) {
-    applications.set(row.appId, { name: row.appName, count: (applications.get(row.appId)?.count ?? 0) + 1 });
+    applications.set(row.appId, { name: applicationLabel(row), count: (applications.get(row.appId)?.count ?? 0) + 1 });
   }
   const filter = applications.has(selectedApp) ? selectedApp : '';
   const visible = filter ? rows.filter(row => row.appId === filter) : rows;
@@ -176,7 +179,7 @@ export function UagAuditPanel({ sessionId, onClose }: { sessionId: string; onClo
               {t('uagAudit.all')} {rows.length}
             </button>
             {[...applications].map(([id, app]) => (
-              <button key={id} type="button" data-testid="tool-panel-uag-audit-filter-app" data-variant={id} title={id} data-app-color={appColor(id)} aria-pressed={filter === id} onClick={() => setSelectedApp(id)}>
+              <button key={id} type="button" data-testid="tool-panel-uag-audit-filter-app" data-variant={id} title={app.name} data-app-color={appColor(id)} aria-pressed={filter === id} onClick={() => setSelectedApp(id)}>
                 <i className="uag-audit-app-dot" aria-hidden="true" />{app.name} {app.count}
               </button>
             ))}

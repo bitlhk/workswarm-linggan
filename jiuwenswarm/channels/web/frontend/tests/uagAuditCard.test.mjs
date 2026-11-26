@@ -20,24 +20,40 @@ await i18n.init({ lng: 'zh', resources: {
   zh: { translation: JSON.parse(readFileSync(path.join(frontend, 'src/i18n/locales/zh.json'))) },
   en: { translation: JSON.parse(readFileSync(path.join(frontend, 'src/i18n/locales/en.json'))) },
 } });
-const base = { callId:'synthetic-call',traceId:'synthetic-trace',appId:'app-1',appName:'财富助手',resourceName:'MCP',
+const base = { callId:'synthetic-call',traceId:'synthetic-trace',appId:'app-1',appName:'财富顾问工作台',agentName:'财富助手',resourceName:'MCP',
   toolName:'wealth_assistant_customer_detail',occurredAt:'2026-11-25T09:19:00Z',durationMs:123, phase:'RESPONSE' };
 const render = (extra) => renderToStaticMarkup(React.createElement(I18nextProvider,{i18n},React.createElement(UagAuditCard,{row:{...base,...extra}})));
-test('released card is compact and has readable tool and details', () => {
+test('released card is compact and displays the registered tool identifier', () => {
   const html=render({outcome:'released'});
   assert.match(html,/data-outcome="released"/);
   assert.match(html,/uag-audit-compact/);
-  assert.match(html,/客户详情查询/);
+  assert.match(html,/<strong>wealth_assistant_customer_detail<\/strong>/);
   assert.match(html,/已放行/);
   assert.doesNotMatch(html,/uag-audit-exception/);
   assert.match(html,/synthetic-call/);
+  assert.match(html,/财富顾问工作台 \/ 财富助手/);
 });
-test('source denial is explicitly distinguished and retains the technical reason in details', () => {
-  const html=render({outcome:'denied',reasonCode:'UPSTREAM_AUTHORIZATION_REJECTED'});
-  assert.match(html,/data-outcome="denied"/);
-  assert.match(html,/源端授权拒绝，未释放业务数据/);
+test('older receipts display the available name without a separator', () => {
+  const html = render({ outcome: 'released', appName: '旧版应用', agentName: undefined });
+  assert.match(html, /旧版应用/);
+  assert.doesNotMatch(html, /旧版应用 \/ /);
+});
+test('upstream MCP and HTTP failures identify the source and stage', () => {
+  const html=render({outcome:'failed',reasonCode:'UPSTREAM_MCP_TOOL_FAILED'});
+  assert.match(html,/data-outcome="failed"/);
+  assert.match(html,/上游 MCP 服务返回失败/);
+  assert.match(html,/接收上游响应/);
   assert.match(html,/调用详情/);
-  assert.match(html,/UPSTREAM_AUTHORIZATION_REJECTED/);
+  assert.match(html,/UPSTREAM_MCP_TOOL_FAILED/);
+  const otherTool = render({outcome:'failed',toolName:'documents_search',reasonCode:'UPSTREAM_MCP_TOOL_FAILED'});
+  assert.match(otherTool,/<strong>documents_search<\/strong>/);
+  assert.match(otherTool,/上游 MCP 服务返回失败/);
+  const http = render({outcome:'failed',phase:'REQUEST',resourceName:'HTTP API',reasonCode:'UPSTREAM_HTTP_403'});
+  assert.match(http,/上游 HTTP 服务返回失败/);
+  assert.match(http,/接收上游响应/);
+  const denied = render({outcome:'denied',phase:'REQUEST',reasonCode:'REQUEST_DENIED'});
+  assert.match(denied,/当前授权不允许调用此工具/);
+  assert.match(denied,/请求阶段/);
 });
 test('unknown failure stays a failure, ordinary response denial has separate explanation', () => {
   const html=render({outcome:'failed',reasonCode:'UPSTREAM_UNKNOWN'});
@@ -57,11 +73,12 @@ test('exception details retain duration and known reasons use distinct localized
   assert.match(approval,/需要审批/);
   assert.match(approval,/APPROVAL_REQUIRED/);
   assert.match(approval,/<details[^>]*>[\s\S]*123 毫秒/);
-  assert.match(render({outcome:'denied',reasonCode:'UPSTREAM_AUTHORIZATION_REJECTED'}),/<details[^>]*>[\s\S]*123 毫秒/);
+  assert.match(render({outcome:'failed',reasonCode:'UPSTREAM_MCP_TOOL_FAILED'}),/<details[^>]*>[\s\S]*123 毫秒/);
   await i18n.changeLanguage('en');
   try {
     assert.match(render({outcome:'failed',reasonCode:'UPSTREAM_TIMEOUT'}),/Upstream service timed out/);
     assert.match(render({outcome:'failed',reasonCode:'APPROVAL_REQUIRED'}),/Approval required/);
+    assert.match(render({outcome:'failed',reasonCode:'UPSTREAM_MCP_TOOL_FAILED'}),/The upstream MCP service returned a failure/);
   } finally { await i18n.changeLanguage('zh'); }
 });
 process.on('exit', () => { unlinkSync(outfile); rmdirSync(temp); });
