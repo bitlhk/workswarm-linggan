@@ -2,13 +2,13 @@
 
 ## Linggan Square
 
-Open **Extensions → Linggan Square** to browse registry packages whose basename starts with `workswarm-`, with or without a scope. Search by name or description, or filter by **Installed** or **Updates available**. Select **Install** to download the version shown on the card. Complete connector authorization if required. Installed plugins are available in **My extensions**.
+Open **Extensions → Linggan Square** to browse packages identified for WorkSwarm by the platform catalog. Search by name or description, or filter by **Installed** or **Updates available**. Select **Install** to download the version shown on the card. Complete connector authorization if required. Installed plugins are available in **My extensions**.
 
 Plugins imported through Linggan Square or **Install from Linggan npm registry** retain their release origin. Cards show the installed version when you reopen the square. When a newer release is available, the card shows both versions and offers **Update**. If a task is using the plugin, retry after the task ends. Local edits or a failed update leave the current version in place. Earlier imports without a recorded origin remain available in **My extensions**. If the registry is unavailable, select **Refresh** to retry.
 
 ## Importing a plugin from npm
 
-In **Extensions → My Extensions → Plugins → Create**, choose **Install from Linggan npm registry**. Enter a package and exact version, such as `@linggan-studio-872/workswarm-wealth-assistant@0.1.0`. This entry always fetches from the Linggan registry. It accepts any scope or an unscoped package whose basename starts with `workswarm-`.
+In **Extensions → My Extensions → Plugins → Create**, choose **Install from Linggan npm registry**. Enter a package and exact version, such as `@linggan-studio-872/workswarm-wealth-assistant@0.1.0`. This entry always fetches from the Linggan registry. It accepts scoped and unscoped package names and validates the native WorkSwarm plugin archive during installation.
 
 In the plugin marketplace, select **Import plugin**, enter a public npm package name and an exact version such as `@linggan/workswarm-wealth-assistant@0.1.0`, and confirm. WorkSwarm continues through the existing installation flow. Once installed, the plugin can be selected in agent settings.
 

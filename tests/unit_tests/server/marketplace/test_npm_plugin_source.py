@@ -96,6 +96,7 @@ async def test_registry_import_requires_an_exact_version(tmp_path, spec):
         ("@linggan-studio-872/workswarm-wealth-assistant", True),
         ("@example/workswarm-wealth-assistant", True),
         ("workswarm-wealth-assistant", True),
+        ("@studio/wealth-assistant", True),
     ],
 )
 @pytest.mark.asyncio
@@ -129,7 +130,6 @@ async def test_linggan_registry(monkeypatch, tmp_path, name, linggan):
 @pytest.mark.parametrize(
     ("spec", "message"),
     [
-        ("@workswarm-team/wealth-assistant@1.0.0", "basename must start with workswarm-"),
         ("@any/workswarm-wealth-assistant@latest", "exact version"),
         ("@any/workswarm-wealth-assistant@^1.0.0", "exact version"),
         ("@any/workswarm-wealth-assistant", "exact version"),
@@ -146,22 +146,25 @@ async def test_invalid_linggan_reference_fails_before_fetch(monkeypatch, tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_linggan_catalog_reads_all_pages_and_filters_package_basename(monkeypatch):
+async def test_linggan_catalog_reads_platform_cursor_pages(monkeypatch):
     pages = [
-        {"objects": [
-            {"package": {"name": "@workswarm/not-a-plugin", "version": "1.0.0"}},
-            {"package": {"name": "@studio/workswarm-first", "version": "1.2.0", "description": "First"}},
-        ], "total": 4},
-        {"objects": [
-            {"package": {"name": "workswarm-second", "version": "2.0.0"}},
-            {"package": {"name": "workswarm-invalid", "version": "latest"}},
-        ], "total": 4},
+        {"packages": [
+            {"name": "workswarm-other-platform", "version": "1.0.0", "platforms": ["dsh"]},
+            {"name": "@studio/first", "version": "1.2.0", "description": "First", "platforms": ["workswarm"]},
+        ], "total": 4, "hasMore": True, "nextCursor": "snapshot:2/+"},
+        {"packages": [
+            {"name": "second", "version": "2.0.0", "platforms": ["dsh", "workswarm"]},
+            {"name": "workswarm-invalid", "version": "latest", "platforms": ["workswarm"]},
+        ], "total": 4, "hasMore": False, "nextCursor": None},
     ]
     offsets = []
 
     def registry(request):
         assert request.url.host == "registry.linggan.top"
-        offsets.append(request.url.params["from"])
+        assert request.url.path == "/platform-catalog/api/packages"
+        assert request.url.params["platform"] == "workswarm"
+        assert request.url.params["limit"] == "50"
+        offsets.append(request.url.params.get("cursor"))
         return httpx.Response(200, json=pages.pop(0))
 
     factory = httpx.AsyncClient
@@ -169,21 +172,28 @@ async def test_linggan_catalog_reads_all_pages_and_filters_package_basename(monk
         transport=httpx.MockTransport(registry), **options
     ))
     result = await npm_plugin_source.list_linggan_plugins()
-    assert offsets == ["0", "2"]
+    assert offsets == [None, "snapshot:2/+"]
     assert result == [
-        {"name": "@studio/workswarm-first", "version": "1.2.0", "description": "First"},
-        {"name": "workswarm-second", "version": "2.0.0", "description": ""},
+        {"name": "@studio/first", "version": "1.2.0", "description": "First"},
+        {"name": "second", "version": "2.0.0", "description": ""},
     ]
 
 
-@pytest.mark.parametrize("payload", [{}, {"objects": [], "total": 1}, {"objects": [], "total": "2"}])
+@pytest.mark.parametrize("payload", [
+    {},
+    {"packages": [], "total": 1, "hasMore": False},
+    {"packages": [], "total": "2", "hasMore": False},
+    {"packages": [], "total": 1, "hasMore": True, "nextCursor": "next"},
+    {"packages": [{}], "total": 2, "hasMore": True},
+    {"packages": [{}], "total": 2, "hasMore": True, "nextCursor": "repeated"},
+])
 @pytest.mark.asyncio
 async def test_linggan_catalog_does_not_report_failed_or_partial_search_as_empty(monkeypatch, payload):
     factory = httpx.AsyncClient
     monkeypatch.setattr(httpx, "AsyncClient", lambda **options: factory(
         transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload)), **options
     ))
-    with pytest.raises(ValueError, match="registry search"):
+    with pytest.raises(ValueError, match="platform catalog"):
         await npm_plugin_source.list_linggan_plugins()
 
 

@@ -61,12 +61,12 @@ trajectory 在申请租约后才可用，prepare_plugin_context 不得请求该�
 
 ## npm 包导入
 
-`plugin_packages.import_local` 的 `path` 可使用本地绝对路径或 `npm:<包名>@<固定版本>`。「从灵感 npm 仓安装」使用 `npm:linggan:<包名>@<固定版本>`，始终访问灵感仓，允许任意 scope 或无 scope，并要求包名主体以 `workswarm-` 开头。通用 `npm:` 入口沿用原先的仓库选择规则。下载后校验 SHA-512，读取唯一常规文件 `package/workswarm.zip`，再交由原生插件导入器。包变为可选装备仍由安装流程决定。参见[插件安装说明](../../../../../../../docs/zh/PluginInstallation.md)和[实施记录](../../../../../features/F_20261116_1248_npm-plugin-import.md)。
+`plugin_packages.import_local` 的 `path` 可使用本地绝对路径或 `npm:<包名>@<固定版本>`。「从灵感 npm 仓安装」使用 `npm:linggan:<包名>@<固定版本>`，始终访问灵感仓，允许任意 scope 或无 scope，安装时校验原生 WorkSwarm 插件结构。通用 `npm:` 入口沿用原先的仓库选择规则。下载后校验 SHA-512，读取唯一常规文件 `package/workswarm.zip`，再交由原生插件导入器。包变为可选装备仍由安装流程决定。参见[插件安装说明](../../../../../../../docs/zh/PluginInstallation.md)和[实施记录](../../../../../features/F_20261116_1248_npm-plugin-import.md)。
 
 
 ## 灵感广场目录
 
-`plugin_packages.list` 在 `source=linggan` 时返回独立 npm 目录 `{packages: [{name, version, description, local?}]}`；未指定该来源的请求保持既有契约。服务端从固定灵感 registry 的搜索接口分页获取 `workswarm` 结果，仅保留包名主体以 `workswarm-` 开头且版本可被原生下载器接受的记录，按完整包名去重排序。搜索失败、响应非法及未取全时返回失败。安装时执行摘要、归档和原生插件检查。
+`plugin_packages.list` 在 `source=linggan` 时返回独立 npm 目录 `{packages: [{name, version, description, local?}]}`；未指定该来源的请求保持既有契约。服务端请求固定灵感 `/platform-catalog/api/packages?limit=50&platform=workswarm` 接口，每页携带相同平台参数和 URL 编码后的 `nextCursor`，直到 `hasMore=false`。按 `platforms` 数组包含 `workswarm` 复核平台，校验包名与固定版本后按完整包名去重排序。游标缺失、重复、分页不完整或接口失败时整次查询失败。安装时执行摘要、归档和原生插件检查。
 
 显式 `npm:linggan:<name>@<version>` 导入在插件清单同一条内部记录写入 `origin`，包含 `registry`、完整 `package`、npm `version` 和本地包内容 `fingerprint`。导入时 `installed=false`，完成既有安装才变为 `true`。匹配当前工作区本地记录时按完整 npm 包名关联，返回 `local` 中的 `id`、`version`、`installed`、`connection_state` 和 `update_available`。`update_available` 仅在已安装版本按 npm 语义低于广场展示版本时为真。缺失来源的历史包维持原清单记录。
 

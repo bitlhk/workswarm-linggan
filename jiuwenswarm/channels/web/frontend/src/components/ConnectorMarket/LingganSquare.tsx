@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { pluginPackagesApi, type LingganPlugin } from '../../services/pluginPackagesApi';
 import { PageCard } from '../ui/PageCard/PageCard';
+import { Dialog } from '../ui/Dialog/Dialog';
 import { usePluginPackageStore } from '../../stores/pluginPackageStore';
 
 interface LingganSquareProps {
@@ -19,6 +20,7 @@ export function LingganSquare({ query, onOpenPluginDetail }: LingganSquareProps)
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const [filter, setFilter] = useState<LingganFilter>('all');
+  const [preview, setPreview] = useState<LingganPlugin | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [imported, setImported] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -130,32 +132,40 @@ export function LingganSquare({ query, onOpenPluginDetail }: LingganSquareProps)
             const labelVersion = pkg.local?.version ?? pkg.version;
             const labels = updateAvailable
               ? [t('connectorMarket.linggan.versionChange', { current: labelVersion, target: pkg.version })]
-              : [complete ? t('connectorMarket.linggan.installedVersion', { version: labelVersion }) : labelVersion];
+              : [t('connectorMarket.linggan.latestVersion', { version: pkg.version })];
+            if (complete && !updateAvailable && labelVersion !== pkg.version) {
+              labels.push(t('connectorMarket.linggan.installedVersion', { version: labelVersion }));
+            }
             if (needsConnection) labels.push(t('connectorMarket.linggan.connectionRequired'));
             const action = active
               ? (updateAvailable ? 'updating' : 'installing')
-              : updateAvailable ? 'update' : needsConnection ? 'connect' : complete ? 'installed' : 'install';
+              : updateAvailable ? 'update' : complete ? 'installed' : 'install';
             return (
               <div key={pkg.name} data-testid="connector-market-linggan-card" data-variant={pkg.name}>
                 <PageCard
                   avatar={{ name: pkg.name, testId: 'connector-market-linggan-avatar' }}
                   title={pkg.name}
+                  interactive
+                  ariaLabel={t('connectorMarket.linggan.viewDetails', { name: pkg.name })}
+                  onClick={() => id ? onOpenPluginDetail(id) : setPreview(pkg)}
                   label={labels}
                   description={pkg.description || t('connectorMarket.linggan.noDescription')}
                   testId="connector-market-linggan-package"
                   variant={pkg.name}
                   headerTestId="connector-market-linggan-header"
                   actionSlot={
+                    <div onClick={(event) => event.stopPropagation()}>
                     <button
                       type="button"
                       className="shrink-0 rounded-lg border border-border px-3 py-1 text-sm text-text disabled:opacity-60"
-                      disabled={active || ((!complete || updateAvailable) && (!!busy || waiting))}
+                      disabled={active || (complete && !updateAvailable) || !!busy || waiting}
                       aria-busy={active}
-                      onClick={() => complete && !updateAvailable && id ? onOpenPluginDetail(id) : void installOrUpdate(pkg)}
+                      onClick={() => void installOrUpdate(pkg)}
                       data-testid="connector-market-linggan-install"
                     >
-                      {t(`connectorMarket.linggan.${action}`)}
+                      {complete && !updateAvailable && !active ? '✓ ' : ''}{t(`connectorMarket.linggan.${action}`)}
                     </button>
+                    </div>
                   }
                 />
                 {errors[reference] && <p role="alert" className="mt-2 text-sm text-danger" data-testid="connector-market-linggan-install-error">{errors[reference]}</p>}
@@ -164,6 +174,16 @@ export function LingganSquare({ query, onOpenPluginDetail }: LingganSquareProps)
           })}
           {visible.length === 0 && <p className="col-span-full text-text-muted" data-testid="connector-market-linggan-empty">{t('connectorMarket.linggan.empty')}</p>}
         </div>
+      )}
+      {preview && (
+        <Dialog open titleId="linggan-package-preview-title" onCancel={() => setPreview(null)} onBackdropClick={() => setPreview(null)}>
+          <div className="p-6" data-testid="connector-market-linggan-preview">
+            <h2 id="linggan-package-preview-title" className="text-lg font-semibold break-all">{preview.name}</h2>
+            <p className="mt-2 text-sm text-text-muted">{t('connectorMarket.linggan.latestVersion', { version: preview.version })}</p>
+            <p className="mt-4">{preview.description || t('connectorMarket.linggan.noDescription')}</p>
+            <button type="button" className="mt-4 rounded border border-border px-3 py-1" onClick={() => setPreview(null)} data-testid="connector-market-linggan-preview-close">{t('common.close')}</button>
+          </div>
+        </Dialog>
       )}
     </section>
   );

@@ -7,6 +7,8 @@ import { JSDOM } from 'jsdom';
 const dom = new JSDOM('<div id="root"></div>');
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
+dom.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+dom.window.HTMLDialogElement.prototype.close = function () { this.open = false; };
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.squareTranslate = (key) => key;
 await build({
@@ -51,11 +53,13 @@ globalThis.squareState = {
 };
 const {LingganSquare} = await import('../node_modules/.cache/linggan-square-test.mjs');
 let root;
+let openedDetails = [];
 async function mount(query = '') {
   calls=[];
+  openedDetails=[];
   globalThis.squareStore.setState({installed:{},error:null});
   root=createRoot(document.getElementById('root'));
-  await act(async () => root.render(createElement(LingganSquare,{query,onOpenPluginDetail:()=>{}})));
+  await act(async () => root.render(createElement(LingganSquare,{query,onOpenPluginDetail:(id)=>openedDetails.push(id)})));
 }
 const button = () => document.querySelector('[data-testid="connector-market-linggan-install"]');
 test('displays metadata and installs the exact displayed version', async () => {
@@ -121,10 +125,24 @@ test('persisted local install supplies the exact update after reopening', async 
   assert.deepEqual(calls, [{install:'wealth', options:{
     linggan_package:pkg.name, linggan_current_version:'1.1.0', linggan_version:'1.2.3',
   }}]);
+  assert.deepEqual(openedDetails, []);
   assert.equal(button(), null);
   await act(async () => root.unmount());
   await mount();
-  assert.equal(button().textContent, 'connectorMarket.linggan.installed');
+  assert.equal(button().textContent, '✓ connectorMarket.linggan.installed');
+  assert.equal(button().disabled, true);
+  await act(async () => document.querySelector('[data-testid="connector-market-linggan-package"]').click());
+  assert.deepEqual(openedDetails, ['wealth']);
   await act(async () => root.unmount());
   listed = [pkg];
+});
+
+test('uninstalled card opens metadata without importing or installing', async () => {
+  await mount();
+  await act(async () => document.querySelector('[data-testid="connector-market-linggan-package"]').click());
+  assert.match(document.querySelector('[data-testid="connector-market-linggan-preview"]').textContent, /Wealth assistant/);
+  assert.deepEqual(calls, []);
+  await act(async () => document.querySelector('[data-testid="connector-market-linggan-preview-close"]').click());
+  assert.equal(document.querySelector('[data-testid="connector-market-linggan-preview"]'), null);
+  await act(async () => root.unmount());
 });

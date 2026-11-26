@@ -92,8 +92,6 @@ def _extract_zip(tarball: bytes) -> bytes:
 async def download_workswarm_zip(spec: str, destination: Path, *, linggan: bool = False) -> None:
     """Download npm name@version and write just the verified native ZIP."""
     name, version = parse_npm_reference(spec)
-    if linggan and not name.rsplit("/", 1)[-1].startswith("workswarm-"):
-        raise ValueError("The npm package basename must start with workswarm-.")
     registry = _LINGGAN_REGISTRY if linggan or name.startswith("@linggan/") else REGISTRY
     try:
         async with asyncio.timeout(_REQUEST_LIMIT):
@@ -126,29 +124,33 @@ async def download_workswarm_zip(spec: str, destination: Path, *, linggan: bool 
 
 
 async def list_linggan_plugins() -> list[dict[str, str]]:
-    """List pinned WorkSwarm packages across all registry search pages."""
+    """List WorkSwarm packages across all platform catalog cursor pages."""
     packages: dict[str, dict[str, str]] = {}
-    offset = 0
-    page_size = 250
+    cursor: str | None = None
+    seen_cursors: set[str] = set()
+    received = 0
     async with asyncio.timeout(_REQUEST_LIMIT):
         async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
             while True:
-                url = f"{_LINGGAN_REGISTRY}/-/v1/search?text=workswarm&size={page_size}&from={offset}"
+                url = f"{_LINGGAN_REGISTRY}/platform-catalog/api/packages?limit=50&platform=workswarm"
+                if cursor is not None:
+                    url += f"&cursor={quote(cursor, safe='')}"
                 result = json.loads(await _read_response(client, url, 4 * _METADATA_LIMIT))
-                if not isinstance(result, dict) or not isinstance(result.get("objects"), list):
-                    raise ValueError("Invalid Linggan registry search response.")
+                if not isinstance(result, dict) or not isinstance(result.get("packages"), list):
+                    raise ValueError("Invalid Linggan platform catalog response.")
                 total = result.get("total")
-                if type(total) is not int or total < 0:
-                    raise ValueError("Invalid Linggan registry search total.")
-                objects = result["objects"]
-                for item in objects:
-                    package = item.get("package") if isinstance(item, dict) else None
+                has_more = result.get("hasMore")
+                if type(total) is not int or total < 0 or type(has_more) is not bool:
+                    raise ValueError("Invalid Linggan platform catalog pagination.")
+                objects = result["packages"]
+                for package in objects:
                     if not isinstance(package, dict):
                         continue
                     name, version = package.get("name"), package.get("version")
                     if not isinstance(name, str) or not isinstance(version, str):
                         continue
-                    if not name.rsplit("/", 1)[-1].startswith("workswarm-"):
+                    platforms = package.get("platforms")
+                    if not isinstance(platforms, list) or "workswarm" not in platforms:
                         continue
                     reference = f"{name}@{version}"
                     if len(reference) > 320 or not _PACKAGE_SPEC.fullmatch(reference):
@@ -159,9 +161,14 @@ async def list_linggan_plugins() -> list[dict[str, str]]:
                         "version": version,
                         "description": description if isinstance(description, str) else "",
                     }
-                offset += len(objects)
-                if offset >= total:
+                received += len(objects)
+                if not has_more:
+                    if received != total:
+                        raise ValueError("Linggan platform catalog is incomplete; please retry later.")
                     break
-                if not objects or offset >= 10000:
-                    raise ValueError("Linggan registry search is incomplete; please retry later.")
+                cursor = result.get("nextCursor")
+                if (not objects or received >= total or received >= 10000
+                        or not isinstance(cursor, str) or not cursor or cursor in seen_cursors):
+                    raise ValueError("Invalid Linggan platform catalog cursor.")
+                seen_cursors.add(cursor)
     return sorted(packages.values(), key=lambda package: package["name"])

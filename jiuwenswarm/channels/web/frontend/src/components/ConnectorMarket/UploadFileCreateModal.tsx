@@ -19,7 +19,7 @@ interface UploadFileCreateModalProps {
 }
 
 const ACCEPTED_EXTENSIONS = ['.zip', '.tar'];
-const LINGGAN_NPM_REFERENCE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?workswarm-[a-z0-9._-]*@(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const LINGGAN_NPM_REFERENCE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*@(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const DROP_ZONE_CLASS = 'plugin-upload-dropzone';
 // 跟 ChatPanel/index.tsx 的 markDesktopFileDropZoneActive 同一套节流窗口：desktop_app.py 派发
 // 的 drop 事件坐标不总是准，给命中判定留一小段宽限期。
