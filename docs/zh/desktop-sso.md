@@ -12,6 +12,7 @@
 | `JIUWENSWARM_UAG_ORIGINS` | `https://gateway.linggan.top` |
 | `JIUWENSWARM_UAG_AUDIT_ORIGIN` | `https://gateway.linggan.top` |
 | `JIUWENSWARM_UAG_AUDIT_TENANT` | `linggan` |
+| `JIUWENSWARM_UAG_AGENT_ID` | `WorkSwarm-Finance` |
 
 身份许可名单使用逗号分隔的精确 HTTPS 地址。空值关闭身份注入。
 审计配置不会切换灵感登录，也不会决定业务请求能否发出。
@@ -38,10 +39,13 @@
 模型、工具和回复复制子 Span 通过 Trace ID 关联问答。账号资料不可用时，问答照常运行。
 
 MCP 的 SSE、Streamable HTTP、预检请求及使用共享客户端的自定义工具发往允许的
-UAG 地址时会携带 `X-UAG-USER-IDENTITY` 和 `X-UAG-TENANT-ID`。
+UAG 地址时会携带 `X-UAG-USER-IDENTITY`、`X-UAG-TENANT-ID` 和 `X-UAG-AGENT-ID`。
 前者使用 `app_session_id` 原值。后者使用 `JIUWENSWARM_UAG_AUDIT_TENANT` 的有效组织短代码，
 完整桌面版默认是 `linggan`。现有 Authorization 保持原值。
-重定向到非允许地址时移除两个头。审计查询使用同一个租户值，并在 JSON 请求体保留 `tenantId`。
+`X-UAG-AGENT-ID` 默认是 `WorkSwarm-Finance`，可在后端环境或加载的 `.env` 中设置
+`JIUWENSWARM_UAG_AGENT_ID=你的标识` 后重启桌面版。未设置或空值使用默认值；自定义值支持
+最多 128 个可打印 ASCII 字符。每次发送读取当前配置，不接受工具传入的旧值覆盖。
+重定向到非允许地址时移除这三个头。审计查询使用同一个租户值，并在 JSON 请求体保留 `tenantId`。
 本地桥接的随机认证密钥仅用于桌面进程间通信，不是新增的 UAG 业务 Token。
 
 自定义 Python 工具必须显式使用受保护客户端，普通 requests、fetch、外部脚本不会自动注入：
@@ -67,6 +71,10 @@ UAG 必须自行验证凭据及授权；本仓没有修改 UAG，不能仅凭身
 
 ## 团队工作台接入 UAG
 
-团队的整套 WorkSwarm 工作台在 UAG 中登记为一个 Agent。同一工作台的插件共用此 ID，成员仍用自己的灵感账号登录。课程和对外展示的专版可以配置 `workswarm_linggan`，其他团队的专版由部署者设置自己的 ID。
+团队的整套 WorkSwarm 在 UAG 中登记为一个工作台。同一工作台的插件共用 ID，成员仍以自己的灵感账号登录。当前特殊版使用 `X-UAG-AGENT-ID: WorkSwarm-Finance` 和 `X-UAG-TENANT-ID: linggan`。工作台 ID 保留大小写，不能自动改成旧的 `workswarm_linggan`。
 
-在启动专版时同时设置 `JIUWENSWARM_UAG_AGENT_ID` 和 `JIUWENSWARM_UAG_AGENT_ROUTES`。后者是已发布的完整 HTTPS 地址 JSON 数组，这些地址必须属于受信 UAG 来源。宿主向这些工具地址和配置的审计查询入口发送同一个 `X-UAG-AGENT-ID`。工具调用保留源端自己的鉴权。右栏按当前对话 Session 收集调用号。UAG 核验当前员工、租户和工作台，只返回获准查看的本人回执。缺少工作台 ID 时，UAG 拒绝审计查询。启用此配置前需发布支持此工作台的 UAG 路由。
+业务请求和审计查询共用 `configured_uag_agent_id()`。保留特殊版现有的 `JIUWENSWARM_UAG_AGENT_ID` 配置与默认值。调用号按租户、工作台及对话 Session 隔离保存，UAG 仍检查真实员工、成员身份和当前审计权限。未携带工作台头的请求仍由 UAG 拒绝，客户端默认值不代表自动授权。
+
+`JIUWENSWARM_UAG_AGENT_ROUTES` 可配置完整 HTTPS 地址 JSON 数组，限定哪些工具响应进入右栏。不设置时，默认采集审计网关上的 `/mcp/customers`、`/mcp/financial-products`、`/mcp/knowledge`、`/mcp/banking-operations`。自建 `/gateway/...` 地址需显式加入此数组。身份头仍遵循特殊版现行规则，只注入受信 UAG 来源，离开该来源时移除。
+
+上线时应在 `linggan` 下核对 `WorkSwarm-Finance` 的成员、资源及调用/审计权限，不根据字符串相似度自动合并旧工作台或复制授权。

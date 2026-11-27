@@ -133,11 +133,22 @@ def test_audit_endpoint_config_matches_read_availability(
     ]
 
 
-def test_audit_requires_the_host_workbench_id(configured, monkeypatch):
+def test_audit_uses_the_same_default_workbench_as_business_calls(configured, monkeypatch):
     monkeypatch.delenv("JIUWENSWARM_UAG_AGENT_ID")
-    assert uag_audit.audit_binding() is None
-    with pytest.raises(ValueError, match="Audit unavailable"):
-        asyncio.run(uag_audit.read_conversation("web_session_A"))
+    from jiuwenswarm.common.uag_identity import configured_uag_agent_id
+    assert uag_audit.audit_binding().agent_id == configured_uag_agent_id() == "WorkSwarm-Finance"
+
+
+def test_special_edition_defaults_collect_four_public_mcp_routes(configured, monkeypatch):
+    monkeypatch.delenv("JIUWENSWARM_UAG_AGENT_ID")
+    monkeypatch.delenv("JIUWENSWARM_UAG_AGENT_ROUTES")
+    monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_TENANT", "linggan")
+    binding = uag_audit.audit_binding()
+    assert binding.agent_id == "WorkSwarm-Finance"
+    assert binding.tenant == "linggan"
+    for path in ("customers", "financial-products", "knowledge", "banking-operations"):
+        assert binding.owns(binding.reader.copy_with(path=f"/mcp/{path}"))
+    assert not binding.owns(binding.reader.copy_with(path="/mcp/unregistered"))
 
 def test_receipts_are_read_by_conversation_and_workbench(configured, monkeypatch, tmp_path):
     asyncio.run(check_conversation_receipts(monkeypatch, tmp_path))
@@ -196,7 +207,7 @@ async def check_conversation_receipts(monkeypatch, tmp_path):
     assert await uag_audit.read_conversation("web_session_c") == []
 
 
-def test_workbench_audit_header_is_only_sent_to_the_configured_reader(configured, monkeypatch):
+def test_workbench_header_follows_the_special_edition_trusted_origin_rule(configured, monkeypatch):
     monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://gateway.example.test,https://other.example.test")
     monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ID", "workswarm_linggan")
     monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ROUTES", '["https://gateway.example.test/mcp/customers"]')
@@ -219,9 +230,10 @@ def test_workbench_audit_header_is_only_sent_to_the_configured_reader(configured
             await client.get(reader, headers=headers)
             await client.post(reader + "?agent=caller-claim", headers=headers)
             await client.post("https://other.example.test/v1/audit/receipts", headers=headers)
+            await client.post("https://untrusted.example.test/v1/audit/receipts", headers=headers)
 
     asyncio.run(exercise())
-    assert observed == ["workswarm_linggan", None, None, None]
+    assert observed == ["workswarm_linggan"] * 4 + [None]
 
 
 @pytest.mark.asyncio

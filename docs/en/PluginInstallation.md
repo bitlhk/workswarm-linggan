@@ -18,6 +18,8 @@ Publishers include the native WorkSwarm plugin archive as `workswarm.zip` at the
 
 The Extensions page stays open after installation. New single-agent conversations in the desktop and web apps enable installed plugins with ready dependencies by default, starting with the first message. To disable a plugin for the current conversation, open **+ → Extensions → Plugins** in the composer and turn it off. Complete connector authorization for plugins that require it. Existing conversations keep their own choices.
 
+The switches in the + menu determine the plugins sent with the request. Turning all plugins off sends an explicit empty list; defaults are not added back. If the picker has not been opened, the app loads the available plugins and saves the default selection before sending. A plugin loading failure does not turn its switch off automatically.
+
 ## Replacing a local plugin with a marketplace plugin
 
 When a marketplace package has the same plugin ID as an existing local package, installation first asks for confirmation. Cancel preserves the local package. Replace local version overwrites it with the marketplace package, including local edits, regardless of version ordering.

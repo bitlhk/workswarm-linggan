@@ -13,6 +13,7 @@ WebUI and FrontendOnly builds do not support desktop SSO.
 | `JIUWENSWARM_UAG_ORIGINS` | `https://gateway.linggan.top` |
 | `JIUWENSWARM_UAG_AUDIT_ORIGIN` | `https://gateway.linggan.top` |
 | `JIUWENSWARM_UAG_AUDIT_TENANT` | `linggan` |
+| `JIUWENSWARM_UAG_AGENT_ID` | `WorkSwarm-Finance` |
 
 The identity allowlist accepts exact, comma-separated HTTPS origins. An empty
 allowlist disables injection. Audit settings do not toggle SSO or determine
@@ -49,11 +50,15 @@ inherit the trace ID and carry no account attribute. When tracing is disabled or
 the account profile is unavailable, the feature does not emit an account ID.
 
 SSE, Streamable HTTP, MCP preflight requests, and custom tools using the
-shared client send `X-UAG-USER-IDENTITY` and `X-UAG-TENANT-ID` to allowed UAG
+shared client send `X-UAG-USER-IDENTITY`, `X-UAG-TENANT-ID`, and `X-UAG-AGENT-ID` to allowed UAG
 origins. The identity header contains the raw `app_session_id` value. The tenant
 header contains the valid organization code from `JIUWENSWARM_UAG_AUDIT_TENANT`,
 which defaults to `linggan` in the full desktop app. Existing Authorization headers
-remain intact. Redirects to other origins lose both headers. Audit reads send the
+remain intact. `X-UAG-AGENT-ID` defaults to `WorkSwarm-Finance`. Set
+`JIUWENSWARM_UAG_AGENT_ID` in the backend environment or its loaded `.env` and restart
+the desktop app to override it. Unset or empty values use the default; custom values
+allow up to 128 printable ASCII characters. Each send reads the current configuration,
+overriding stale tool-supplied values. Redirects to other origins lose all three headers. Audit reads send the
 same tenant code and retain `tenantId` in the JSON body. The random local bridge secret authenticates
 process-to-process communication; it is not a new UAG business token.
 
@@ -76,14 +81,21 @@ platforms still require verification. No virtual desktop has been installed.
 
 ## Team workbench access to UAG
 
-Register a team's entire WorkSwarm workbench as one UAG Agent. All plugins in
-that workbench share its ID. Members still sign in with their own accounts.
+The special edition uses `X-UAG-AGENT-ID: WorkSwarm-Finance` and
+`X-UAG-TENANT-ID: linggan`. Preserve the ID exactly, including case. Business
+calls and audit queries share the upstream `configured_uag_agent_id()` function
+and its `JIUWENSWARM_UAG_AGENT_ID` override. Every employee still signs in with
+their own Linggan identity; the ID header does not grant permission by itself.
 
-At launch, set `JIUWENSWARM_UAG_AGENT_ID` and `JIUWENSWARM_UAG_AGENT_ROUTES`.
-The latter is a JSON array of exact, published HTTPS endpoints on trusted UAG
-origins. The host adds `X-UAG-AGENT-ID` to those endpoints and to batch receipt
-queries at the configured audit origin. The gateway returns only the
-employee's authorized receipts for that workbench. WorkSwarm submits only the
-call IDs it has collected for the current conversation. UAG rejects audit
-queries without a workbench ID. Tool requests preserve upstream credentials.
-Publish the matching UAG routes before enabling the settings.
+`JIUWENSWARM_UAG_AGENT_ROUTES` optionally lists exact HTTPS tool URLs whose call
+IDs are collected for the sidebar. Without this setting, collection covers the
+configured audit origin's four public paths: `/mcp/customers`,
+`/mcp/financial-products`, `/mcp/knowledge`, and `/mcp/banking-operations`.
+Explicitly add custom `/gateway/...` URLs to the array. Identity injection
+retains the special edition's trusted-origin rules and strips identity headers
+on redirects outside that allowlist.
+
+Receipts remain isolated by tenant, workbench and conversation. UAG checks the
+employee's current membership and audit permission and rejects missing workbench
+headers. Verify resource bindings and membership for `linggan/WorkSwarm-Finance`
+before deployment; never alias or copy grants from an older workbench by name.

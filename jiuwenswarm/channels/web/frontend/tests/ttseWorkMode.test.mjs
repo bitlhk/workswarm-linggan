@@ -24,7 +24,9 @@ const { usePluginPackageStore } = await import(`${base}stores/pluginPackageStore
 const { useConnectorStore } = await import(`${base}stores/connectorStore.mjs`);
 const { toastStore } = await import(`${base}components/ui/Toast/toastStore.mjs`);
 const { default: i18n } = await import(`${base}i18n/index.mjs`);
-const { restoreSessionEquipment, buildExtensionSendPayload } = await import(`${base}utils/enabledExtensions.mjs`);
+const { restoreSessionEquipment, buildExtensionSendPayload, prepareNewConversationEquipment } = await import(
+  `${base}utils/enabledExtensions.mjs`
+);
 
 function setup(mode = 'work') {
   useWorkspaceStore.setState({ workMode: mode });
@@ -64,6 +66,88 @@ async function click(element) {
   assert.ok(element);
   await act(async () => element.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
 }
+
+test('new conversation defaults match the picker and switching off survives promotion', async () => {
+  setup();
+  const store = useSessionStore.getState();
+  store.removeRuntime('new');
+  store.ensureRuntime('new');
+  store.setMode('new', 'agent');
+  useChatStore.setState({ activeSessionId: 'new' });
+  const root = await mount();
+  try {
+    assert.equal(pluginSwitch('ordinary').getAttribute('aria-checked'), 'true');
+    await click(pluginSwitch('ordinary'));
+    assert.equal(pluginSwitch('ordinary').getAttribute('aria-checked'), 'false');
+    await act(async () => prepareNewConversationEquipment());
+    assert.equal(pluginSwitch('ordinary').getAttribute('aria-checked'), 'false');
+    assert.deepEqual(buildExtensionSendPayload('new'), { plugin_names: [], mcp: [] });
+    const draft = store.getRuntime('new');
+    store.restoreSessionEquipment('promoted-session', {
+      plugin_names: draft.enabledPlugins, mcp: draft.enabledMcps,
+    });
+    assert.deepEqual(buildExtensionSendPayload('promoted-session'), { plugin_names: [], mcp: [] });
+    store.ensureRuntime('unrestored-existing-session');
+    assert.deepEqual(buildExtensionSendPayload('unrestored-existing-session'), {});
+  } finally {
+    await act(async () => root.unmount());
+    store.removeRuntime('new');
+  }
+});
+
+test('sending with the picker unopened freezes defaults and preserves them in the real session', async () => {
+  setup();
+  const store = useSessionStore.getState();
+  store.removeRuntime('new');
+  store.ensureRuntime('new');
+  store.setMode('new', 'agent');
+  let catalogRequested = false;
+  usePluginPackageStore.setState({ loadList: async () => { catalogRequested = true; } });
+  await prepareNewConversationEquipment();
+  assert.equal(catalogRequested, true);
+  assert.deepEqual(buildExtensionSendPayload('new'), { plugin_names: ['ordinary'], mcp: [] });
+  const draft = store.getRuntime('new');
+  store.restoreSessionEquipment('default-promoted', { plugin_names: draft.enabledPlugins, mcp: draft.enabledMcps });
+  useChatStore.setState({ activeSessionId: 'default-promoted' });
+  const root = await mount();
+  try {
+    assert.equal(pluginSwitch('ordinary').getAttribute('aria-checked'), 'true');
+    await click(pluginSwitch('ordinary'));
+    assert.deepEqual(buildExtensionSendPayload('default-promoted'), { plugin_names: [], mcp: [] });
+  } finally {
+    await act(async () => root.unmount());
+    store.removeRuntime('new');
+  }
+});
+
+test('a switch changed during default catalog loading wins over automatic selection', async () => {
+  setup();
+  const store = useSessionStore.getState();
+  store.removeRuntime('new');
+  store.ensureRuntime('new');
+  store.setMode('new', 'agent');
+  usePluginPackageStore.setState({ loadList: async () => {
+    store.restoreSessionEquipment('new', { plugin_names: [], mcp: [] });
+  } });
+  await prepareNewConversationEquipment();
+  assert.deepEqual(buildExtensionSendPayload('new'), { plugin_names: [], mcp: [] });
+  store.removeRuntime('new');
+});
+
+test('a failed default catalog lookup cannot fall back to hidden backend defaults', async () => {
+  setup();
+  const store = useSessionStore.getState();
+  store.removeRuntime('new');
+  store.ensureRuntime('new');
+  store.setMode('new', 'agent');
+  usePluginPackageStore.setState({ error: null, loadList: async () => {
+    usePluginPackageStore.setState({ error: 'catalog unavailable' });
+  } });
+  await assert.rejects(prepareNewConversationEquipment(), /catalog unavailable/);
+  assert.equal(store.getRuntime('new').extensionsHydrated, false);
+  usePluginPackageStore.setState({ error: null });
+  store.removeRuntime('new');
+});
 
 test('work click keeps renamed TTSE off and shows one six-second translated notice with bold setting', async () => {
   setup();

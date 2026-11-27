@@ -823,6 +823,7 @@
         "other": "其他"
       },
       "vendors": {
+        "semanticGateway": "语义网关",
         "alibaba": "阿里云百炼",
         "baidu": "百度智能云",
         "deepseek": "DeepSeek",

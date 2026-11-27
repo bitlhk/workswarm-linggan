@@ -197,7 +197,7 @@ import {
 } from './features/a2ui/actionBridge';
 import { setMcpAppMessageHandler } from './features/mcpApps/mcpAppContext';
 import { executeDesktopSave } from './utils/desktopSave';
-import { restoreSessionEquipment } from './utils/enabledExtensions';
+import { prepareNewConversationEquipment, restoreSessionEquipment } from './utils/enabledExtensions';
 import { generateUuidV4 } from './utils/uuid';
 import { ApplicationPluginOutlet } from './applicationPlugins/ApplicationPluginOutlet';
 import { enabledApplicationPlugins } from './applicationPlugins/manifest';
@@ -3535,7 +3535,7 @@ function AppContent({
     creatingSessionRef.current = true;
     useChatStore.getState().setProcessing(NEW_CONVERSATION_ID, true);
     const sessionStore = useSessionStore.getState();
-    const pendingRuntime = sessionStore.getRuntime(NEW_CONVERSATION_ID);
+    let pendingRuntime = sessionStore.getRuntime(NEW_CONVERSATION_ID);
     const runtimeSettings = {
       mode: pendingRuntime?.mode ?? mode,
       selectedModelName: sessionStore.getEffectiveModelName(NEW_CONVERSATION_ID),
@@ -3556,6 +3556,8 @@ function AppContent({
         navigate({ kind: 'design-project', projectId: created.projectId, sessionId: created.sessionId });
         return created.sessionId;
       }
+      await prepareNewConversationEquipment();
+      pendingRuntime = sessionStore.getRuntime(NEW_CONVERSATION_ID);
       const createParams: Record<string, unknown> = {
         create_token: generateUuidV4(),
         mode: resolvePlanWireMode(
@@ -3594,6 +3596,7 @@ function AppContent({
       );
 
       (pendingRuntime?.selectedSkills ?? []).forEach((skill) => sessionStore.addSelectedSkill(newSid, skill));
+      pendingRuntime = sessionStore.getRuntime(NEW_CONVERSATION_ID);
       if (pendingRuntime?.extensionsHydrated) {
         sessionStore.restoreSessionEquipment(newSid, {
           plugin_names: pendingRuntime.enabledPlugins,
@@ -3781,6 +3784,7 @@ function AppContent({
       }
       const workContext = getWorkContextForSession(NEW_CONVERSATION_ID);
       try {
+        await prepareNewConversationEquipment();
         const createParams: Record<string, unknown> = {
           create_token: generateUuidV4(),
           mode: resolvePlanWireMode(
@@ -3915,7 +3919,7 @@ function AppContent({
           queueOrAddGoalObjectiveMessage(newSid, messageContent);
           setGoalObjective(newSid, messageContent);
         } else {
-          chatSent = await sendMessage(messageContent, newSid, mediaItems, undefined, provenance, true);
+          chatSent = await sendMessage(messageContent, newSid, mediaItems, undefined, provenance);
           if (chatSent !== true) {
             restoreUnsentInput(newSid, messageContent);
           }
@@ -3940,7 +3944,6 @@ function AppContent({
     disposeInFlightHistoryHandles(currentSessionId);
     const sent = await sendMessage(
       content, currentSessionId, mediaItems, undefined, provenance,
-      sessionIdsCreatedInThisPageRef.current.has(currentSessionId),
     );
     if (sent === true) {
       const sessionState = useSessionStore.getState();

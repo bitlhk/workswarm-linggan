@@ -13,6 +13,7 @@ import { ModelProviderSelect } from './ModelProviderSelect';
 import {
   CUSTOM_VENDOR_SELECTION,
   OPENAI_ACCOUNT_SELECTION,
+  SEMANTIC_GATEWAY_PRESET,
   applyModelProtocol,
   applyVendorSelection,
   createModelDraft,
@@ -27,6 +28,7 @@ import {
   type ModelProtocol,
 } from './modelAdapters';
 import { validateModelDraft } from './modelValidation';
+import { getModelDisplayName } from './modelPresentation';
 import { buildReasoningOptions, resolveModelReasoning } from './modelReasoning';
 import { ContextWindowField } from './ContextWindowField';
 import { OutputTokenField } from './OutputTokenField';
@@ -128,6 +130,7 @@ export function ModelDialog({
   const account = values.vendor_selection === OPENAI_ACCOUNT_SELECTION;
   const preset = findVendorPreset(catalog, values.vendor_selection);
   const custom = values.vendor_selection === CUSTOM_VENDOR_SELECTION;
+  const semanticGateway = preset?.vendor_key === SEMANTIC_GATEWAY_PRESET.vendor_key;
   const reasoning = values.vendor_selection && !custom
     ? resolveModelReasoning(catalog, preset, values.model_name, values.protocol)
     : null;
@@ -251,6 +254,19 @@ export function ModelDialog({
       aliasSyncedFromModelName.current = next.model_name.trim();
     }
     const nextPreset = findVendorPreset(catalog, selection);
+    if (nextPreset?.vendor_key === SEMANTIC_GATEWAY_PRESET.vendor_key) {
+      const label = next.model_name;
+      const existingNames = new Set(
+        models.filter((entry) => entry !== model).map(getModelDisplayName),
+      );
+      let alias = label;
+      let suffix = 2;
+      while (existingNames.has(alias)) {
+        alias = `${label} ${suffix}`;
+        suffix += 1;
+      }
+      next = { ...next, alias };
+    }
     const nextOptions = normalizeModelOptions(nextPreset?.model_options ?? []);
     applyModelDraft(next);
     form.clearValidate(['api_key', 'model_name', 'alias']);
@@ -396,6 +412,7 @@ export function ModelDialog({
           value={String(value ?? '')}
           protocol={values.protocol}
           catalog={catalog}
+          includeSemanticGateway
           disabled={disabled}
           invalid={Boolean(error)}
           onChange={updateVendor}
@@ -669,7 +686,9 @@ export function ModelDialog({
             context_window_tokens: [{ validator: () => errors.context_window_tokens }],
             max_tokens: [{ validator: () => errors.max_tokens }],
           }}
-          items={formItems}
+          items={semanticGateway
+            ? formItems.filter((item) => ['vendor_selection', 'api_key', 'context_window_tokens'].includes(String(item.name)))
+            : formItems}
         />
         {saveError ? (
           <div className="settings-page__error" role="alert" data-testid="settings-model-dialog-error">

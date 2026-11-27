@@ -1,6 +1,6 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 
-"""Attach the desktop's verified Linggan identity to user-request trace roots."""
+"""Stamp Swarm source metadata and verified Linggan identity on exported spans."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -11,27 +11,43 @@ from opentelemetry.sdk.trace import Span, SpanProcessor
 from opentelemetry.trace import SpanKind
 
 from jiuwenswarm.common.uag_identity import get_linggan_account_id
+from jiuwenswarm.common.version import get_runtime_version
 
 _trace_user: ContextVar[str | None] = ContextVar("linggan_trace_user", default=None)
 _RUN_TRACE_SCOPES = frozenset({"openjiuwen.harness.observability", "openjiuwen.agent_teams.observability"})
+_SOURCE_NAME = "workswarm"
+_SOURCE_SCHEMA_VERSION = "1"
+_ROOT_AGENT_NAME = "WorkSwarm-Finance"
 
 
 class _LingganRootProcessor(SpanProcessor):
+    def __init__(self) -> None:
+        # Resolve package metadata once, rather than on every model/tool span.
+        self._service_version = get_runtime_version()
+
     def on_start(self, span: Span, parent_context: Context | None = None) -> None:
-        user_id = _trace_user.get()
+        # The SDK does not expose custom Resource attributes. These span
+        # attributes travel through the existing OTLP and source-mapping paths.
+        span.set_attribute("agentops.source.name", _SOURCE_NAME)
+        span.set_attribute("agentops.source.schema_version", _SOURCE_SCHEMA_VERSION)
+        span.set_attribute("service.version", self._service_version)
         scope = span.instrumentation_scope
         if (
-            user_id and span.parent is None and span.kind is SpanKind.SERVER
+            span.kind is SpanKind.SERVER
             and scope is not None and scope.name in _RUN_TRACE_SCOPES
+            and (span.parent is None or span.attributes.get("openjiuwen.trace.root") is True)
         ):
-            span.set_attribute("user.id", user_id)
+            span.set_attribute("gen_ai.agent.name", _ROOT_AGENT_NAME)
+            user_id = _trace_user.get()
+            if user_id:
+                span.set_attribute("user.id", user_id)
 
 
 _ROOT_PROCESSOR = _LingganRootProcessor()
 
 
 def install_linggan_root_processor() -> None:
-    """Register once per shared SDK provider, including after a reinitialization."""
+    """Register Swarm metadata once per provider, including after reinitialization."""
     from openjiuwen.extensions.observability.setup import get_observability_runtime
 
     runtime = get_observability_runtime()

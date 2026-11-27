@@ -28,6 +28,10 @@ The configuration panel is organized into three tabs:
 
 ### 2.1 Supported Model Types
 
+In **Settings → Models → Add model**, select **Other → Semantic Gateway**, enter an API key, and choose the context length. This option uses the OpenAI protocol, `https://sr.linggan.top/auto-sr/volcengine/v1`, and model name `Auto-sr`. Saved models use the existing model cards.
+
+Semantic Gateway requests include the current signed-in Linggan user ID as the employee ID in `X-Employee-Id`. Streaming and non-streaming requests resolve the identity when sending, so no employee ID input is required. The API key still authenticates model access. Signing out or losing a valid identity requires signing in again; this header is not automatically added to other model services.
+
 JiuwenSwarm supports multiple model types to meet diverse scenario requirements:
 
 | Model Type       | Purpose                                                                 | Capability Requirements                                                                 | Required |
