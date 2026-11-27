@@ -442,6 +442,21 @@ No. The whole mechanism is best-effort: any write failure is swallowed and warne
 
 ---
 
+## Trace source and request-root identity
+
+Swarm adds `agentops.source.name=workswarm`, `service.version` (the running
+WorkSwarm package version), and `agentops.source.schema_version=1` to exported
+spans. The schema version describes this application identity contract and is
+independent of the software version and Core trajectory schema. The current
+SDK exposes no custom Resource configuration, so Swarm writes these as span
+attributes through its existing processor.
+
+Single-agent and Team request roots report `gen_ai.agent.name=WorkSwarm-Finance`.
+Leader and expert child spans retain their actual Agent names. These fields do
+not require a signed-in account; verified `user.id` remains a separate root-only
+attribute. The change applies to new spans from processes using this code and
+does not update historical traces or change Team trace lifecycles.
+
 ## 9. Related Documentation
 
 - [Logging System](Logs.md) — system-level operation logs (complementary to this doc)

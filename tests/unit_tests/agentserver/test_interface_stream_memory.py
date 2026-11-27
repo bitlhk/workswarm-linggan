@@ -192,6 +192,7 @@ async def test_desktop_trace_user_is_on_the_run_root_once(monkeypatch):
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
     from opentelemetry.trace import SpanKind, set_span_in_context
 
+    from jiuwenswarm.common.version import get_runtime_version
     from jiuwenswarm.observability import linggan_trace
 
     provider = TracerProvider(shutdown_on_exit=False)
@@ -254,6 +255,10 @@ async def test_desktop_trace_user_is_on_the_run_root_once(monkeypatch):
         spans = exporter.get_finished_spans()
         roots = [span for span in spans if span.parent is None]
         assert [span.attributes.get("user.id") for span in roots] == ["42", "84", None]
+        assert all(span.attributes["gen_ai.agent.name"] == "WorkSwarm-Finance" for span in roots)
+        assert all(span.attributes["agentops.source.name"] == "workswarm" for span in spans)
+        assert all(span.attributes["agentops.source.schema_version"] == "1" for span in spans)
+        assert all(span.attributes["service.version"] == get_runtime_version() for span in spans)
         assert {span.name for span in spans if span.parent is not None} == {"model", "swarm.ui.answer.copy"}
         assert all("user.id" not in span.attributes for span in spans if span.parent is not None)
         assert identity.await_count == 2
