@@ -39,6 +39,11 @@ files:
 - MCP SSE、Streamable HTTP、预检与显式使用 create_uag_http_client 的自定义
   Python 工具在实际发送前精确匹配 HTTPS 域名及端口。非目标移除保留身份头。
 - X-UAG-USER-IDENTITY 使用原始 Cookie 值，无 Bearer 前缀；其他认证不变。
+- 同一共享 UAG 请求钩子向 MCP SSE、Streamable HTTP、预检与显式使用
+  create_uag_http_client 的自定义工具请求添加 `X-UAG-AGENT-ID`。值读取
+  `JIUWENSWARM_UAG_AGENT_ID`，未设置或空值默认 `WorkSwarm-Finance`；去除首尾空白后
+  最多 128 个可打印 ASCII 字符，非法配置在发送前失败。每次发送覆盖旧值，
+  重定向离开允许的 HTTPS origin 时移除该头；不向任意外部地址注入。
 - 向允许的 UAG 地址发送请求时，使用有效的 `JIUWENSWARM_UAG_AUDIT_TENANT` 写入
   `X-UAG-TENANT-ID`，完整桌面版默认是 `linggan`。每一跳重新检查地址，并清除旧租户头。
   审计查询的租户 Header 和 JSON `tenantId` 使用同一配置值。

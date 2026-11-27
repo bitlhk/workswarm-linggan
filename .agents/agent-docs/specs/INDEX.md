@@ -117,6 +117,7 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
 |---|---|---|---|---|---|---|
 | [S_01_linggan-sso](jiuwenswarm/channels/desktop/S_01_linggan-sso.md) | S | 桌面灵感 SSO 与 UAG 身份透传 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/channels/web, jiuwenswarm/common, jiuwenswarm/observability | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/channels/desktop/electron/preload.cjs, jiuwenswarm/channels/web/app_web.py, jiuwenswarm/channels/web/frontend/src/components/SessionSidebar/LingganAccount.tsx, jiuwenswarm/common/uag_audit.py, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py, jiuwenswarm/observability/linggan_trace.py | — |
+| [S_01_semantic-gateway-identity](jiuwenswarm/common/S_01_semantic-gateway-identity.md) | S | 语义网关模型调用身份请求头 | EagleZhou | jiuwenswarm/common | jiuwenswarm/common/semantic_gateway_identity.py, jiuwenswarm/common/llm_provider_compat_patch.py, jiuwenswarm/common/uag_identity.py | — |
 
 <a id="module-11"></a>
 
@@ -141,6 +142,7 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
 |---|---|---|---|---|---|---|
 | [S_01_linggan-sso](jiuwenswarm/channels/desktop/S_01_linggan-sso.md) | S | 桌面灵感 SSO 与 UAG 身份透传 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/channels/web, jiuwenswarm/common, jiuwenswarm/observability | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/channels/desktop/electron/preload.cjs, jiuwenswarm/channels/web/app_web.py, jiuwenswarm/channels/web/frontend/src/components/SessionSidebar/LingganAccount.tsx, jiuwenswarm/common/uag_audit.py, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py, jiuwenswarm/observability/linggan_trace.py | — |
+| [S_01_trace-source-identity](jiuwenswarm/observability/S_01_trace-source-identity.md) | S | Swarm Trace 来源、版本与请求根名称 | EagleZhou | jiuwenswarm/observability | jiuwenswarm/observability/linggan_trace.py | — |
 
 <a id="module-14"></a>
 

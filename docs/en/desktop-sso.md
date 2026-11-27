@@ -13,6 +13,7 @@ WebUI and FrontendOnly builds do not support desktop SSO.
 | `JIUWENSWARM_UAG_ORIGINS` | `https://gateway.linggan.top` |
 | `JIUWENSWARM_UAG_AUDIT_ORIGIN` | `https://gateway.linggan.top` |
 | `JIUWENSWARM_UAG_AUDIT_TENANT` | `linggan` |
+| `JIUWENSWARM_UAG_AGENT_ID` | `WorkSwarm-Finance` |
 
 The identity allowlist accepts exact, comma-separated HTTPS origins. An empty
 allowlist disables injection. Audit settings do not toggle SSO or determine
@@ -49,11 +50,15 @@ inherit the trace ID and carry no account attribute. When tracing is disabled or
 the account profile is unavailable, the feature does not emit an account ID.
 
 SSE, Streamable HTTP, MCP preflight requests, and custom tools using the
-shared client send `X-UAG-USER-IDENTITY` and `X-UAG-TENANT-ID` to allowed UAG
+shared client send `X-UAG-USER-IDENTITY`, `X-UAG-TENANT-ID`, and `X-UAG-AGENT-ID` to allowed UAG
 origins. The identity header contains the raw `app_session_id` value. The tenant
 header contains the valid organization code from `JIUWENSWARM_UAG_AUDIT_TENANT`,
 which defaults to `linggan` in the full desktop app. Existing Authorization headers
-remain intact. Redirects to other origins lose both headers. Audit reads send the
+remain intact. `X-UAG-AGENT-ID` defaults to `WorkSwarm-Finance`. Set
+`JIUWENSWARM_UAG_AGENT_ID` in the backend environment or its loaded `.env` and restart
+the desktop app to override it. Unset or empty values use the default; custom values
+allow up to 128 printable ASCII characters. Each send reads the current configuration,
+overriding stale tool-supplied values. Redirects to other origins lose all three headers. Audit reads send the
 same tenant code and retain `tenantId` in the JSON body. The random local bridge secret authenticates
 process-to-process communication; it is not a new UAG business token.
 

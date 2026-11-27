@@ -12,6 +12,7 @@
 | `JIUWENSWARM_UAG_ORIGINS` | `https://gateway.linggan.top` |
 | `JIUWENSWARM_UAG_AUDIT_ORIGIN` | `https://gateway.linggan.top` |
 | `JIUWENSWARM_UAG_AUDIT_TENANT` | `linggan` |
+| `JIUWENSWARM_UAG_AGENT_ID` | `WorkSwarm-Finance` |
 
 身份许可名单使用逗号分隔的精确 HTTPS 地址。空值关闭身份注入。
 审计配置不会切换灵感登录，也不会决定业务请求能否发出。
@@ -38,10 +39,13 @@
 模型、工具和回复复制子 Span 通过 Trace ID 关联问答。账号资料不可用时，问答照常运行。
 
 MCP 的 SSE、Streamable HTTP、预检请求及使用共享客户端的自定义工具发往允许的
-UAG 地址时会携带 `X-UAG-USER-IDENTITY` 和 `X-UAG-TENANT-ID`。
+UAG 地址时会携带 `X-UAG-USER-IDENTITY`、`X-UAG-TENANT-ID` 和 `X-UAG-AGENT-ID`。
 前者使用 `app_session_id` 原值。后者使用 `JIUWENSWARM_UAG_AUDIT_TENANT` 的有效组织短代码，
 完整桌面版默认是 `linggan`。现有 Authorization 保持原值。
-重定向到非允许地址时移除两个头。审计查询使用同一个租户值，并在 JSON 请求体保留 `tenantId`。
+`X-UAG-AGENT-ID` 默认是 `WorkSwarm-Finance`，可在后端环境或加载的 `.env` 中设置
+`JIUWENSWARM_UAG_AGENT_ID=你的标识` 后重启桌面版。未设置或空值使用默认值；自定义值支持
+最多 128 个可打印 ASCII 字符。每次发送读取当前配置，不接受工具传入的旧值覆盖。
+重定向到非允许地址时移除这三个头。审计查询使用同一个租户值，并在 JSON 请求体保留 `tenantId`。
 本地桥接的随机认证密钥仅用于桌面进程间通信，不是新增的 UAG 业务 Token。
 
 自定义 Python 工具必须显式使用受保护客户端，普通 requests、fetch、外部脚本不会自动注入：

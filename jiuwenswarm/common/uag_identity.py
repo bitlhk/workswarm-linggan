@@ -17,6 +17,8 @@ import httpx
 
 IDENTITY_HEADER = "X-UAG-USER-IDENTITY"
 TENANT_ID_HEADER = "X-UAG-TENANT-ID"
+AGENT_ID_HEADER = "X-UAG-AGENT-ID"
+_DEFAULT_AGENT_ID = "WorkSwarm-Finance"
 _TENANT_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 _PATCHED = False
 _UAT_MCP_LEGACY_PATHS = "JIUWENSWARM_UAG_MCP_20250326_PATHS"
@@ -67,6 +69,14 @@ def configured_uag_tenant() -> str | None:
     if len(tenant) > 32 or not _TENANT_ID.fullmatch(tenant):
         return None
     return tenant
+
+
+def configured_uag_agent_id() -> str:
+    """Read the caller label for MCP and custom-tool UAG requests."""
+    agent_id = os.environ.get("JIUWENSWARM_UAG_AGENT_ID", "").strip() or _DEFAULT_AGENT_ID
+    if len(agent_id) > 128 or any(ord(char) < 32 or ord(char) > 126 for char in agent_id):
+        raise ValueError("JIUWENSWARM_UAG_AGENT_ID must contain 1-128 printable ASCII characters")
+    return agent_id
 
 
 def _bridge_target(path: str) -> tuple[str, str]:
@@ -121,7 +131,9 @@ async def inject_uag_identity(request: httpx.Request) -> None:
     """Run after auth and on every redirect, stripping stale reserved headers."""
     request.headers.pop(IDENTITY_HEADER, None)
     request.headers.pop(TENANT_ID_HEADER, None)
+    request.headers.pop(AGENT_ID_HEADER, None)
     if is_uag_url(request.url):
+        request.headers[AGENT_ID_HEADER] = configured_uag_agent_id()
         tenant = configured_uag_tenant()
         if tenant is not None:
             request.headers[TENANT_ID_HEADER] = tenant
