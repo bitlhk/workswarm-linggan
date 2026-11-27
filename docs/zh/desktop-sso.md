@@ -7,7 +7,7 @@
 | 环境变量 | 完整桌面默认值 |
 | --- | --- |
 | `JIUWENSWARM_SSO_ENABLED` | `1` |
-| `JIUWENSWARM_SSO_LOGIN_URL` | `https://www.linggan.top/` |
+| `JIUWENSWARM_SSO_LOGIN_URL` | `https://www.linggan.top/login` |
 | `JIUWENSWARM_SSO_CHECK_URL` | `https://www.linggan.top/api/embed/auth-check` |
 | `JIUWENSWARM_UAG_ORIGINS` | `https://gateway.linggan.top` |
 | `JIUWENSWARM_UAG_AUDIT_ORIGIN` | `https://gateway.linggan.top` |
@@ -32,6 +32,10 @@
 启用桌面 SSO 后，左侧导航栏底部提供灵感账号入口，可重新登录和退出登录。
 使用灵感官方登录和校验地址时，桌面主进程在登录成功后尝试读取账号显示名。
 姓名未返回时显示“灵感账号”，退出时清除姓名。
+
+桌面用户发起的单 Agent 和 Team 问答已开启追踪时，根 Span 以字符串形式记录官方
+`auth.me` 返回的 `id`，字段为 `user.id`。本机鉴权桥接读取账号 ID，退出或换号时清除。
+模型、工具和回复复制子 Span 通过 Trace ID 关联问答。账号资料不可用时，问答照常运行。
 
 MCP 的 SSE、Streamable HTTP、预检请求及使用共享客户端的自定义工具发往允许的
 UAG 地址时会携带 `X-UAG-USER-IDENTITY` 和 `X-UAG-TENANT-ID`。

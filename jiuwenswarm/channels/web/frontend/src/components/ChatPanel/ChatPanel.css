@@ -4330,7 +4330,13 @@
    =========================== */
 
 /* Welcome screen */
+.chat-scroll:has(.chat-welcome:not(.chat-welcome--group-create)) {
+  scrollbar-gutter: stable both-edges;
+}
+
 .chat-welcome {
+  --welcome-bee-size: clamp(88px, 12cqw, 128px);
+
   position: relative;
   display: flex;
   flex-direction: column;
@@ -4338,7 +4344,7 @@
   justify-content: center;
   height: 100%;
   width: 100%;
-  padding: 2rem 1.5rem 6rem 1.5rem;
+  padding: 2rem 1.5rem;
 }
 
 .chat-welcome__composer {
@@ -4358,7 +4364,7 @@
 
 .chat-welcome__banner--bubble {
   top: -155px;
-  right: -114px;
+  right: 0;
   z-index: 12;
   background: var(--color-surface-card);
   border-radius: 16px;
@@ -4368,7 +4374,7 @@
   padding: 12px 16px;
   font-size: 14px;
   color: var(--color-chat-supporting-text);
-  transition: right 0.3s ease, top 0.3s ease, opacity 0.4s ease, transform 0.4s ease;
+  transition: opacity 0.4s ease, transform 0.4s ease;
   opacity: 0;
   transform: scale(0);
   pointer-events: none;
@@ -4467,9 +4473,9 @@
 }
 
 .chat-welcome__banner--bee {
-  top: -152px;
+  top: calc(var(--welcome-bee-size) * -0.76);
   right: 0;
-  width: 200px;
+  width: var(--welcome-bee-size);
   height: auto;
   /* 夹在输入容器背景与输入卡片(z-index:2)之间：与卡片重叠的部分被卡片遮挡 */
   z-index: 1;
@@ -4484,19 +4490,19 @@
   color: var(--color-text-strong);
   line-height: 48px;
   margin: 0 0 20px 0;
-  text-align: left;
-  align-self: flex-start;
-  width: calc(100% - 160px);
+  text-align: center;
+  width: min(100%, 768px);
+  padding-inline: calc(var(--welcome-bee-size) * 0.78);
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  justify-content: center;
+  column-gap: 8px;
 }
 
-/* 视口 ≤930px 时缩小欢迎标题字号（原为 JS 断点 isMdDown/900px 控制，2026-09-03 改为 CSS 媒体查询并上调阈值） */
-@media (max-width: 930px) {
+@container (max-width: 720px) {
   .chat-welcome__heading {
     font-size: 24px;
-    line-height: 30px;
+    line-height: 32px;
   }
 }
 
@@ -4523,6 +4529,7 @@
 /* 4.9 专家团「通过聊天创建」欢迎态：只由专家团入口挂载，普通新会话保留原首页。 */
 .chat-welcome--group-create {
   gap: 0;
+  padding-bottom: 6rem;
   transform: translateY(-92px);
 }
 
@@ -4541,7 +4548,8 @@
   width: min(776px, calc(100% + 8px));
   max-width: none;
   box-sizing: border-box;
-  padding-left: 64px;
+  padding-inline: 64px 0;
+  row-gap: 8px;
   margin-bottom: 18px;
   font-size: 36px;
   line-height: 56px;
@@ -4599,7 +4607,7 @@
   .chat-welcome--group-create .chat-welcome__heading {
     align-self: center;
     width: 100%;
-    padding-left: 0;
+    padding-inline: 0;
     text-align: center;
   }
 

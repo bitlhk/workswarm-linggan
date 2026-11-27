@@ -140,43 +140,38 @@ export function useResponsivePanelResize({
 /* ── 业务：Welcome 气泡定位 ── */
 
 export interface WelcomeBubblePositionParams {
-  panelRef: RefObject<HTMLDivElement>;
+  scrollRef: RefObject<HTMLDivElement>;
   bubbleRef: RefObject<HTMLDivElement>;
   active: boolean;
 }
 
-const BUBBLE_RIGHT_BREAKPOINTS: Array<{ minWidth: number; right: number }> = [
-  { minWidth: 1130, right: -114 },
-  { minWidth: 1000, right: -55 },
-  { minWidth: 800, right: -10 },
-];
-
-const BUBBLE_DEFAULT_RIGHT = -10;
-
-export function useWelcomeBubblePosition({ panelRef, bubbleRef, active }: WelcomeBubblePositionParams) {
-  useEffect(() => {
+export function useWelcomeBubblePosition({ scrollRef, bubbleRef, active }: WelcomeBubblePositionParams) {
+  useLayoutEffect(() => {
     if (!active) return;
-    const panel = panelRef.current;
-    if (!panel || typeof ResizeObserver === 'undefined') return;
+    const scroll = scrollRef.current;
+    const bubble = bubbleRef.current;
+    const composer = bubble?.parentElement;
+    if (!scroll || !bubble || !composer || typeof ResizeObserver === 'undefined') return;
 
-    const updateBubbleRight = () => {
-      const bubble = bubbleRef.current;
-      if (!bubble) return;
-      const width = panel.offsetWidth;
-      const matched = BUBBLE_RIGHT_BREAKPOINTS.find((bp) => width >= bp.minWidth);
-      const rightValue = matched ? matched.right : BUBBLE_DEFAULT_RIGHT;
-      bubble.style.right = `${rightValue}px`;
+    const updatePosition = () => {
+      const inset = 8;
+      const composerTop = composer.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+      const minTop = inset - composerTop;
+      const maxTop = scroll.clientHeight - inset - bubble.offsetHeight - composerTop;
+      bubble.style.top = `${Math.max(minTop, Math.min(-155, maxTop))}px`;
     };
 
-    const raf = requestAnimationFrame(updateBubbleRight);
-
-    const observer = new ResizeObserver(updateBubbleRight);
-    observer.observe(panel);
+    updatePosition();
+    const observer = new ResizeObserver(updatePosition);
+    observer.observe(scroll);
+    observer.observe(composer);
+    observer.observe(bubble);
+    scroll.addEventListener('scroll', updatePosition, { passive: true });
     return () => {
-      cancelAnimationFrame(raf);
       observer.disconnect();
+      scroll.removeEventListener('scroll', updatePosition);
     };
-  }, [panelRef, bubbleRef, active]);
+  }, [scrollRef, bubbleRef, active]);
 }
 
 

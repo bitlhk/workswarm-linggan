@@ -9,7 +9,7 @@ function readConfig(env, { defaultEnabled = false } = {}) {
   if (enabled === '0') return null;
   if (enabled !== '1') throw new Error('JIUWENSWARM_SSO_ENABLED must be 0 or 1');
 
-  const login = env.JIUWENSWARM_SSO_LOGIN_URL || 'https://www.linggan.top/';
+  const login = env.JIUWENSWARM_SSO_LOGIN_URL || 'https://www.linggan.top/login';
   const check = env.JIUWENSWARM_SSO_CHECK_URL || 'https://www.linggan.top/api/embed/auth-check';
   const origins = env.JIUWENSWARM_UAG_ORIGINS ?? DEFAULT_GATEWAY;
   const allowed = origins.split(',').map(item => item.trim()).filter(Boolean);
@@ -53,6 +53,8 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
   let closed = false;
   let account = { signedIn: false, displayName: null };
   let accountRevision = 0;
+  let accountIdentity = null;
+  let pendingAccountProfile = null;
   let pendingRelogin = null;
 
   function updateAccount(signedIn, displayName = null) {
@@ -60,7 +62,7 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
     onAccountChange(account);
   }
 
-  async function loadAccountName(cookie, revision) {
+  async function loadAccountProfile(cookie, revision) {
     const origin = 'https://www.linggan.top';
     if (new URL(config.login).origin !== origin || new URL(config.check).origin !== origin) return;
     try {
@@ -70,8 +72,12 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
       });
       if (!response.ok) return;
       const payload = await response.json();
-      const name = payload?.result?.data?.json?.name;
-      if (revision === accountRevision && typeof name === 'string' && name.trim()) {
+      if (revision !== accountRevision) return;
+      const { id, name } = payload?.result?.data?.json ?? {};
+      if (Number.isSafeInteger(id) && id > 0) {
+        accountIdentity = { id: String(id), cookie };
+      }
+      if (typeof name === 'string' && name.trim()) {
         updateAccount(true, name.trim().slice(0, 120));
       }
     } catch {
@@ -79,8 +85,22 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
     }
   }
 
+  async function currentAccountId() {
+    const revision = accountRevision;
+    await pendingAccountProfile;
+    const identity = accountIdentity;
+    if (!identity || !enabled || closed || revision !== accountRevision) throw new Error('Sign in required');
+    const cookies = await loginSession.cookies.get({ url: config.check, name: 'app_session_id' });
+    if (!enabled || closed || accountIdentity !== identity || cookies.length !== 1
+      || !validCookie(cookies[0]) || cookies[0].value !== identity.cookie) {
+      throw new Error('SSO session changed');
+    }
+    return identity.id;
+  }
+
   async function credential() {
     if (!enabled || closed) throw new Error('Sign in required');
+    const revision = accountRevision;
     const cookies = (await loginSession.cookies.get({ url: config.check, name: 'app_session_id' })).filter(validCookie);
     if (cookies.length !== 1) throw new Error('Sign in required');
     const cookie = cookies[0];
@@ -89,7 +109,13 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
       headers: { Cookie: `app_session_id=${cookie.value}` },
       redirect: 'error', signal: AbortSignal.timeout(8000),
     });
-    if (response.status !== 204) throw new Error('SSO session is not valid');
+    if (response.status !== 204) {
+      if ((response.status === 401 || response.status === 403) && revision === accountRevision
+        && accountIdentity?.cookie === cookie.value) {
+        accountIdentity = null;
+      }
+      throw new Error('SSO session is not valid');
+    }
     const current = await loginSession.cookies.get({ url: config.check, name: 'app_session_id' });
     if (!enabled || closed || current.length !== 1 || !validCookie(current[0]) || current[0].value !== cookie.value) {
       throw new Error('SSO session changed');
@@ -126,8 +152,9 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
           cleanup();
           loginWindow.close();
           const revision = ++accountRevision;
+          accountIdentity = null;
           updateAccount(true);
-          void loadAccountName(cookie, revision);
+          pendingAccountProfile = loadAccountProfile(cookie, revision);
           resolve();
         } catch {
           enabled = false;
@@ -155,6 +182,8 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
   async function logout() {
     enabled = false;
     accountRevision += 1;
+    accountIdentity = null;
+    pendingAccountProfile = null;
     updateAccount(false);
     loginWindow?.close();
     await loginSession.clearStorageData();
@@ -174,14 +203,16 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'application/json');
     const provided = Buffer.from(req.headers.authorization || '');
-    if (req.method !== 'GET' || req.url !== '/credential' || req.headers.origin
+    if (req.method !== 'GET' || !['/credential', '/identity'].includes(req.url) || req.headers.origin
       || provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
       res.writeHead(403).end('{}');
       return;
     }
     try {
-      const value = await credential();
-      res.end(JSON.stringify({ credential: value }));
+      const body = req.url === '/identity'
+        ? { user_id: await currentAccountId() }
+        : { credential: await credential() };
+      res.end(JSON.stringify(body));
     } catch {
       res.writeHead(401).end('{"error":"Sign in required"}');
     }

@@ -44,6 +44,7 @@ test('history restore keeps prior conversation and marks the appended external t
         timestamp: 1,
       },
       {
+        id: 'local-request:assistant',
         role: 'assistant',
         event_type: 'chat.final',
         content: 'original answer',
@@ -66,6 +67,7 @@ test('history restore keeps prior conversation and marks the appended external t
     ],
     'target-1'
   );
+  assert.equal(messages[1].historyMessageId, 'local-request:assistant');
 
   assert.deepEqual(
     messages.map((message) => [message.role, message.content]),
@@ -85,6 +87,7 @@ test('history restore keeps prior conversation and marks the appended external t
   assert.equal(messages[2].id, 'cross-session-user-sm-1');
   assert.equal(messages[3].id, 'cross-session-assistant-execution-1');
   assert.equal(messages[3].crossSession?.messageId, 'sm-1');
+  assert.equal(messages[3].historyMessageId, undefined);
 });
 
 test('restored steering retains both supplemental identity and Agent source', () => {

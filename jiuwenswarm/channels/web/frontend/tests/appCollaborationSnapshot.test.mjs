@@ -135,7 +135,7 @@ test('desktop startup falls back when its retry window expires', async (t) => {
   }
   await pending;
   assert.deepEqual(app.configRequests.map(({ timeoutMs }) => timeoutMs), [10_000, 10_000, 8_000]);
-  assert.deepEqual(app.configErrors, ['app.configError']);
+  assert.deepEqual(app.configErrors, ['app.desktopStartupFailed']);
 });
 
 test('terminal desktop errors and web config errors fall back without retrying', async (t) => {
@@ -147,7 +147,7 @@ test('terminal desktop errors and web config errors fall back without retrying',
     read.reject({ code });
     await pending;
     assert.equal(app.configRequests.length, 1);
-    assert.deepEqual(app.configErrors, ['app.configError']);
+    assert.deepEqual(app.configErrors, [desktopStartup ? 'app.desktopStartupFailed' : 'app.configError']);
   }
 });
 

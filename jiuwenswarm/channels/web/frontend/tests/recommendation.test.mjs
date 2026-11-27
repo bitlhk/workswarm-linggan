@@ -1137,6 +1137,20 @@ function scrollRoot(height) {
   return el;
 }
 
+test('opening an overflowing welcome page starts at the heading', async () => {
+  const panel = await mountWelcome('sess-welcome-before-switch');
+  try {
+    const scroll = scrollRoot({ value: 2300 });
+    await react.act(async () => {
+      ensureSessionRuntimes('sess-welcome-after-switch');
+      useChatStore.getState().setActiveSessionId('sess-welcome-after-switch');
+    });
+    assert.equal(scroll.scrollTop, 0);
+  } finally {
+    await panel.unmount();
+  }
+});
+
 // A scroll event, after the reader moved to ``top`` or with the position unchanged.
 async function scrollEvent(el, top = el.scrollTop) {
   await react.act(async () => {

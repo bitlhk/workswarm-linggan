@@ -1276,7 +1276,6 @@ export const ChatPanel = React.memo(function ChatPanel({
     (s) => s.runtimes[activeSessionId ?? '']?.teamHumanShareCommands ?? [],
   );
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const panelShellRef = useRef<HTMLDivElement>(null);
   const composeRef = useRef<HTMLDivElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const inputAreaRef = useRef<InputAreaHandle>(null);
@@ -1675,11 +1674,10 @@ export const ChatPanel = React.memo(function ChatPanel({
     return () => observer.disconnect();
   }, [activeSessionId, historyLoadingMore, historyPrepending, updateHistoryLayoutSnapshot]);
 
-  // 根据 chat-panel 宽度动态调整 welcome bubble 的 right 值
   useWelcomeBubblePosition({
-    panelRef: panelShellRef,
+    scrollRef: scrollContainerRef,
     bubbleRef,
-    active: !hasConversation,
+    active: !hasConversation && bubbleVisible,
   });
 
   // 检测鼠标滚轮事件，即使没有滚动条也能触发加载更多
@@ -1771,6 +1769,16 @@ export const ChatPanel = React.memo(function ChatPanel({
     const el = scrollContainerRef.current;
     if (!el) return;
 
+    if (!hasConversation) {
+      stickToBottomUntilStableRef.current = false;
+      if (lastSessionIdRef.current !== currentSessionId) {
+        el.scrollTop = 0;
+        lastSessionIdRef.current = currentSessionId;
+        userScrolledUpRef.current = false;
+      }
+      return;
+    }
+
     // 切换 session 时恢复记忆位置；第一次访问则默认滚到底部
     if (lastSessionIdRef.current !== currentSessionId) {
       // 位置已经在 handleScroll / render 阶段记录，这里只恢复目标 session 的位置
@@ -1807,6 +1815,7 @@ export const ChatPanel = React.memo(function ChatPanel({
     }
   }, [
     activeSessionId,
+    hasConversation,
     messages,
     isThinking,
     contextCompressionRuntime,
@@ -2283,7 +2292,6 @@ export const ChatPanel = React.memo(function ChatPanel({
 
   return (
     <div
-      ref={panelShellRef}
       className={`chat-panel-shell flex flex-col h-full ${teamAreaExpanded === false ? 'chat-panel-shell--team-floating' : ''} ${composerDockVisible ? 'chat-panel-shell--composer-docked' : ''} ${composerDockVisible && composerCollapsed ? 'chat-panel-shell--composer-collapsed' : ''}`}
       data-testid="chat-panel"
       onDragEnter={handleDesktopFileDragEnter}

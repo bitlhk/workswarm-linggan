@@ -133,6 +133,10 @@ debug_trace:
 
 New Swarm installations send traces to `https://trace.linggan.top:443` over OTLP gRPC with TLS, without a token. The Team tracing switch defaults to on, and the single-agent and Coding Agent tracing switch defaults to off. Prompt and completion redaction is enabled by default. Existing settings in `team_observability` and `agent_observability` take precedence.
 
+Personal Web and desktop sessions record one `swarm.ui.answer.copy` span each time the Copy button successfully copies a completed assistant reply. If the reply history contains the original trace and root span IDs, the copy span is a child of that root and uses the same trace ID. Older replies without a saved parent still contribute to the copy count. Each copy span includes the session ID, existing history message ID, operation time, and `source_trace_id` when available. Reply and clipboard text are excluded. Count spans with this name to get the total number of copies.
+
+Copy events use the OTLP endpoint in `agent_observability` independently of `agent_observability.enabled`. Set `agent_observability.record_answer_copies: false` and restart the Gateway to disable copy events.
+
 The following examples cover self-hosted backends, local storage, and debugging.
 
 #### 4.4.1 OTLP gRPC → Collector → Langfuse (recommended, always-online)
