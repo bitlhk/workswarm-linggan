@@ -823,6 +823,7 @@
         "other": "Other"
       },
       "vendors": {
+        "semanticGateway": "Semantic Gateway",
         "alibaba": "Alibaba Cloud Model Studio",
         "baidu": "Baidu AI Cloud",
         "deepseek": "DeepSeek",

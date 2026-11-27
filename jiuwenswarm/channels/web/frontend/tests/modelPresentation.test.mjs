@@ -53,6 +53,15 @@ test('display name prefers alias and falls back to model_name', () => {
   assert.equal(getModelDisplayName({ model_name: 'GLM-5.2', alias: '  ' }), 'GLM-5.2');
 });
 
+test('semantic gateway displays the model instead of legacy generated vendor aliases', () => {
+  const model = { model_name: 'Auto-sr', vendor_key: 'semantic-gateway' };
+  assert.equal(getModelDisplayName({ ...model, alias: '语义网关' }), 'Auto-sr');
+  assert.equal(getModelDisplayName({ ...model, alias: 'Semantic Gateway 2' }), 'Auto-sr 2');
+  assert.equal(getModelDisplayName({ ...model, alias: 'Auto-sr' }), 'Auto-sr');
+  assert.equal(getModelDisplayName({ ...model, alias: '我的配置' }), '我的配置');
+  assert.equal(getModelDisplayName({ ...model, vendor_key: 'other', alias: '语义网关' }), '语义网关');
+});
+
 test('metadata keeps custom vendor, OpenAI account, and known vendor branches', () => {
   assert.equal(
     formatModelMetadata(

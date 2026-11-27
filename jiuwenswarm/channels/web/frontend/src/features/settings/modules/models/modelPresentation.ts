@@ -1,11 +1,17 @@
 import type { ModelEntry } from '../../../../types';
-import { displayModelProtocol } from './modelAdapters';
+import { displayModelProtocol, SEMANTIC_GATEWAY_PRESET } from './modelAdapters';
 import type { ModelTranslate } from './modelTranslation';
 import { getVendorLabel } from './modelVendorLabels';
 
 /** Primary label shown in pickers and cards. */
 export function getModelDisplayName(model: ModelEntry): string {
-  return model.alias?.trim() || model.model_name;
+  const alias = model.alias?.trim() || '';
+  if (model.vendor_key === SEMANTIC_GATEWAY_PRESET.vendor_key) {
+    // Older gateway entries used the provider label as their generated alias.
+    const legacyAlias = /^(?:语义网关|Semantic Gateway)( \d+)?$/.exec(alias);
+    if (legacyAlias) return `${model.model_name}${legacyAlias[1] || ''}`;
+  }
+  return alias || model.model_name;
 }
 
 /**

@@ -23,6 +23,23 @@ export type ModelInputMode = 'options' | 'manual';
 export const CUSTOM_VENDOR_SELECTION = 'custom';
 export const OPENAI_ACCOUNT_SELECTION = 'openai-account';
 export const OPENAI_ACCOUNT_DEFAULT_API_BASE = 'https://chatgpt.com/backend-api/codex';
+export const SEMANTIC_GATEWAY_PRESET: VendorPreset = {
+  vendor_key: 'semantic-gateway',
+  display_name: 'Semantic Gateway',
+  plan: 'custom_api',
+  client_provider: 'OpenAI',
+  api_base: 'https://sr.linggan.top/auto-sr/volcengine/v1',
+  default_model: 'Auto-sr',
+  model_options: ['Auto-sr'],
+  icon_key: 'openai',
+  models_endpoint: null,
+  models_needs_key: true,
+  supports_anthropic: false,
+  anthropic_base: null,
+  anthropic_client_provider: null,
+  reasoning_capabilities: {},
+  reasoning_rules: [],
+};
 
 export type ModelDraft = {
   alias: string;
@@ -72,7 +89,7 @@ export function vendorSelectionKey(plan: ModelPlan, vendorKey: string): string {
 }
 
 export function flattenVendorCatalog(catalog: VendorPresetMap): VendorPreset[] {
-  return [...catalog.token_plan, ...catalog.coding_plan, ...catalog.custom_api];
+  return [...catalog.token_plan, ...catalog.coding_plan, ...catalog.custom_api, SEMANTIC_GATEWAY_PRESET];
 }
 
 function isNullableString(value: unknown): value is string | null | undefined {

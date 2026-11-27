@@ -2,6 +2,7 @@ import type { VendorPreset } from '../../../../types';
 import type { ModelTranslate } from './modelTranslation';
 
 const VENDOR_TRANSLATION_KEYS: Record<string, string> = {
+  'semantic-gateway': 'semanticGateway',
   alibaba: 'alibaba',
   baidu: 'baidu',
   deepseek: 'deepseek',
