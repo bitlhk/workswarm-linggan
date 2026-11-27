@@ -2,6 +2,8 @@
 
 from contextlib import asynccontextmanager
 
+import json
+
 import httpx
 import pytest
 
@@ -83,6 +85,62 @@ async def test_non_uag_never_reads_credential_and_logout_blocks_send(monkeypatch
             await client.get("https://uag.example")
     assert len(sent) == 1
     assert uag.IDENTITY_HEADER not in sent[0].headers
+
+
+@pytest.mark.asyncio
+async def test_two_plugin_routes_share_one_workbench_id_and_preserve_user_and_source_auth(monkeypatch):
+    monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://uag.example")
+    monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_TENANT", "finance-lab")
+    monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ID", "workswarm_linggan")
+    monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ROUTES", json.dumps([
+        "https://uag.example/gateway/finance-lab/wealth",
+        "https://uag.example/gateway/finance-lab/reports",
+    ]))
+
+    async def credential():
+        return "session-example"
+
+    monkeypatch.setattr(uag, "_credential", credential)
+    base = {uag.AGENT_ID_HEADER: "caller-claim", uag.APP_ID_HEADER: "legacy", "Authorization": "Bearer source"}
+    outgoing = []
+
+    def receive(request):
+        outgoing.append(request)
+        return httpx.Response(200)
+
+    async with uag.protect_client(httpx.AsyncClient(transport=httpx.MockTransport(receive))) as client:
+        await client.get("https://uag.example/gateway/finance-lab/wealth?limit=4", headers=base)
+        await client.get("https://uag.example/gateway/finance-lab/reports", headers=base)
+        await client.get("https://uag.example/gateway/finance-lab/old", headers=base)
+        await client.get("https://unrelated.example/gateway/finance-lab/wealth", headers=base)
+
+    dedicated, reports, legacy, unrelated = outgoing
+    assert dedicated.headers[uag.AGENT_ID_HEADER] == "workswarm_linggan"
+    assert reports.headers[uag.AGENT_ID_HEADER] == "workswarm_linggan"
+    assert dedicated.headers[uag.IDENTITY_HEADER] == "session-example"
+    assert dedicated.headers[uag.TENANT_ID_HEADER] == "finance-lab"
+    assert dedicated.headers["Authorization"] == "Bearer source"
+    assert uag.APP_ID_HEADER not in dedicated.headers
+    assert legacy.headers[uag.APP_ID_HEADER] == "legacy"
+    assert uag.AGENT_ID_HEADER not in legacy.headers
+    assert uag.AGENT_ID_HEADER not in unrelated.headers
+    assert uag.IDENTITY_HEADER not in unrelated.headers
+
+
+@pytest.mark.parametrize("code, routes", [
+    ("workswarm_linggan", ["https://other.example/mcp"]),
+    ("workswarm_linggan", ["https://uag.example/mcp?mode=2"]),
+    ("WORKSWARM_LINGGAN", ["https://uag.example/mcp"]),
+    ("", ["https://uag.example/mcp"]),
+    ("workswarm_linggan", ["https://uag.example/mcp"] * 2),
+    ("workswarm_linggan", []),
+])
+def test_invalid_workbench_configuration_fails_closed(monkeypatch, code, routes):
+    monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://uag.example")
+    monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ID", code)
+    monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ROUTES", json.dumps(routes))
+    with pytest.raises(ValueError, match="Invalid UAG workbench configuration"):
+        uag.configured_workspace_agent(httpx.URL("https://uag.example/mcp"))
 
 
 @pytest.mark.asyncio

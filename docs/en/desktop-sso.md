@@ -65,3 +65,16 @@ is included here.
 Mocked login, real loopback bridge HTTP, destination checks and regression tests
 pass. Real account login, production UAG and graphical desktop behavior across
 platforms still require verification. No virtual desktop has been installed.
+
+
+## Team workbench access to UAG
+
+Register a team's entire WorkSwarm workbench as one UAG Agent. All plugins in
+that workbench share its ID. Members still sign in with their own accounts.
+
+At launch, set `JIUWENSWARM_UAG_AGENT_ID` and `JIUWENSWARM_UAG_AGENT_ROUTES`.
+The latter is a JSON array of exact, published HTTPS endpoints on trusted UAG
+origins. The host adds `X-UAG-AGENT-ID` to those endpoints alongside the current
+employee identity and tenant, preserving upstream credentials. Leave both
+values unset for existing integrations. Publish the matching UAG routes before
+enabling the settings on a team deployment.

@@ -17,7 +17,11 @@ import httpx
 
 IDENTITY_HEADER = "X-UAG-USER-IDENTITY"
 TENANT_ID_HEADER = "X-UAG-TENANT-ID"
+AGENT_ID_HEADER = "X-UAG-AGENT-ID"
+APP_ID_HEADER = "X-UAG-APP-ID"
 _TENANT_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
+_AGENT_ID = re.compile(r"[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*")
+_AGENT_ROUTES = "JIUWENSWARM_UAG_AGENT_ROUTES"
 _PATCHED = False
 _UAT_MCP_LEGACY_PATHS = "JIUWENSWARM_UAG_MCP_20250326_PATHS"
 
@@ -69,6 +73,34 @@ def configured_uag_tenant() -> str | None:
     return tenant
 
 
+def configured_workspace_agent(url: httpx.URL) -> str | None:
+    """Use the host workbench ID on its published UAG endpoints."""
+    code = os.environ.get("JIUWENSWARM_UAG_AGENT_ID", "")
+    raw = os.environ.get(_AGENT_ROUTES, "")
+    if not (code or raw):
+        return None
+    try:
+        entries = json.loads(raw)
+        if len(code) > 32 or not _AGENT_ID.fullmatch(code) or not isinstance(entries, list) or not entries:
+            raise ValueError()
+        routes = set()
+        for entry in entries:
+            if not isinstance(entry, str):
+                raise ValueError()
+            target = httpx.URL(entry)
+            if (
+                not is_uag_url(target) or target.query or target.fragment
+                or target.path == "/" or target in routes
+            ):
+                raise ValueError()
+            routes.add(target)
+        if url.copy_with(query=None, fragment=None) in routes:
+            return code
+        return None
+    except (TypeError, ValueError, httpx.InvalidURL):
+        raise ValueError("Invalid UAG workbench configuration") from None
+
+
 async def _credential() -> str:
     endpoint = os.environ.get("JIUWENSWARM_SSO_BRIDGE_URL", "")
     secret = os.environ.get("JIUWENSWARM_SSO_BRIDGE_TOKEN", "")
@@ -99,10 +131,15 @@ async def inject_uag_identity(request: httpx.Request) -> None:
     """Run after auth and on every redirect, stripping stale reserved headers."""
     request.headers.pop(IDENTITY_HEADER, None)
     request.headers.pop(TENANT_ID_HEADER, None)
+    request.headers.pop(AGENT_ID_HEADER, None)
     if is_uag_url(request.url):
         tenant = configured_uag_tenant()
         if tenant is not None:
             request.headers[TENANT_ID_HEADER] = tenant
+        agent = configured_workspace_agent(request.url)
+        if agent is not None:
+            request.headers.pop(APP_ID_HEADER, None)
+            request.headers[AGENT_ID_HEADER] = agent
         request.headers[IDENTITY_HEADER] = await _credential()
         if _offers_uat_mcp_version(request.url) and request.method == "POST":
             try:

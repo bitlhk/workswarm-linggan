@@ -38,6 +38,13 @@ test('older receipts display the available name without a separator', () => {
   assert.match(html, /旧版应用/);
   assert.doesNotMatch(html, /旧版应用 \/ /);
 });
+test('workbench receipts render the trusted Agent without an application', () => {
+  const html = render({ outcome: 'released', appId: null, appName: null,
+    agentId: 'workswarm_linggan', agentName: '灵感实操工作台' });
+  assert.match(html, /灵感实操工作台/);
+  assert.match(html, /<code>workswarm_linggan<\/code>/);
+  assert.doesNotMatch(html, /null \/|财富顾问工作台/);
+});
 test('upstream MCP and HTTP failures identify the source and stage', () => {
   const html=render({outcome:'failed',reasonCode:'UPSTREAM_MCP_TOOL_FAILED'});
   assert.match(html,/data-outcome="failed"/);

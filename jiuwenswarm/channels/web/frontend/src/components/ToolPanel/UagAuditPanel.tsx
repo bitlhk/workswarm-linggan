@@ -7,8 +7,9 @@ type Outcome = 'released' | 'denied' | 'failed';
 export type Receipt = {
   callId: string;
   traceId: string;
-  appId: string;
-  appName: string;
+  appId?: string | null;
+  appName?: string | null;
+  agentId?: string | null;
   agentName?: string | null;
   resourceName: string;
   toolName: string;
@@ -22,8 +23,10 @@ export type Receipt = {
 type PanelData = { sessionId: string; rows: Receipt[]; status: 'loading' | 'empty' | 'unavailable' };
 
 const appColor = (id: string) => [...id].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 4, 0);
+const groupId = (row: Receipt) => row.agentId ? `agent:${row.agentId}` : (row.appId ?? '');
 const applicationLabel = (row: Receipt) =>
-  row.agentName?.trim() ? `${row.appName} / ${row.agentName}` : row.appName;
+  row.agentId ? (row.agentName?.trim() || row.agentId)
+    : row.agentName?.trim() ? `${row.appName} / ${row.agentName}` : (row.appName ?? '');
 
 export function UagAuditCard({ row }: { row: Receipt }) {
   const { t, i18n } = useTranslation();
@@ -48,10 +51,10 @@ export function UagAuditCard({ row }: { row: Receipt }) {
   const stage = mcpToolFailed || upstreamHttpFailed ? t('uagAudit.stages.upstreamResponse')
     : row.phase === 'REQUEST' ? t('uagAudit.stages.request')
     : row.phase === 'RESPONSE' ? t('uagAudit.stages.response') : '';
-  const receiptFields = [['callId', row.callId], ['traceId', row.traceId], ['appId', row.appId],
+  const receiptFields = [['callId', row.callId], ['traceId', row.traceId], [row.agentId ? 'agentId' : 'appId', row.agentId ?? row.appId],
     ['toolName', row.toolName], ['phase', row.phase], ['reason', row.reasonCode]];
   const label = applicationLabel(row);
-  const app = <span className="uag-audit-app" data-app-color={appColor(row.appId)} title={label}>
+  const app = <span className="uag-audit-app" data-app-color={appColor(groupId(row))} title={label}>
     <i className="uag-audit-app-dot" aria-hidden="true" />{label}
   </span>;
   const operation = <span className="uag-audit-operation" title={`${row.resourceName} · ${row.toolName}`}>
@@ -61,7 +64,7 @@ export function UagAuditCard({ row }: { row: Receipt }) {
   const badge = <span className="uag-audit-outcome"><Icon size={13} aria-hidden="true" />{t(`uagAudit.outcome.${row.outcome}`)}</span>;
   const details = <dl>
     {receiptFields.filter(([, value]) => value).map(([name, value]) => (
-      <div key={name} className="contents"><dt>{t(`uagAudit.${name}`)}</dt><dd><code>{value}</code></dd></div>
+      <div key={name} className="contents"><dt>{name==='agentId'?'Agent ID':t(`uagAudit.${name}`)}</dt><dd><code>{value}</code></dd></div>
     ))}
   </dl>;
   return (
@@ -110,8 +113,11 @@ export function useUagAuditEnabled(active: boolean) {
 function isReceipt(value: unknown): value is Receipt {
   if (typeof value !== 'object' || value === null) return false;
   const row = value as Partial<Receipt>;
-  return Boolean(typeof row.callId === 'string' && row.callId && typeof row.appId === 'string' && row.appId &&
-    typeof row.appName === 'string' && typeof row.resourceName === 'string' && typeof row.toolName === 'string' &&
+  const workbench = typeof row.agentId === 'string' && row.agentId.length <= 32
+    && /^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/.test(row.agentId) && row.appId == null && row.appName == null;
+  const application = row.agentId == null && typeof row.appId === 'string' && row.appId && typeof row.appName === 'string';
+  return Boolean(typeof row.callId === 'string' && row.callId && (workbench || application) &&
+    typeof row.resourceName === 'string' && typeof row.toolName === 'string' &&
     typeof row.traceId === 'string' && typeof row.occurredAt === 'string' && typeof row.durationMs === 'number' &&
     (row.agentName == null || typeof row.agentName === 'string') &&
     (row.phase == null || typeof row.phase === 'string') && (row.reasonCode == null || typeof row.reasonCode === 'string') &&
@@ -160,10 +166,11 @@ export function UagAuditPanel({ sessionId, onClose }: { sessionId: string; onClo
 
   const applications = new Map<string, { name: string; count: number }>();
   for (const row of rows) {
-    applications.set(row.appId, { name: applicationLabel(row), count: (applications.get(row.appId)?.count ?? 0) + 1 });
+    const id=groupId(row);
+    applications.set(id, { name: applicationLabel(row), count: (applications.get(id)?.count ?? 0) + 1 });
   }
   const filter = applications.has(selectedApp) ? selectedApp : '';
-  const visible = filter ? rows.filter(row => row.appId === filter) : rows;
+  const visible = filter ? rows.filter(row => groupId(row) === filter) : rows;
   const counts = { released: 0, denied: 0, failed: 0 };
   for (const row of visible) counts[row.outcome] += 1;
 
