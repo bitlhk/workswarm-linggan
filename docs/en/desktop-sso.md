@@ -8,7 +8,7 @@ WebUI and FrontendOnly builds do not support desktop SSO.
 | Environment variable | Full desktop default |
 | --- | --- |
 | `JIUWENSWARM_SSO_ENABLED` | `1` |
-| `JIUWENSWARM_SSO_LOGIN_URL` | `https://www.linggan.top/` |
+| `JIUWENSWARM_SSO_LOGIN_URL` | `https://www.linggan.top/login` |
 | `JIUWENSWARM_SSO_CHECK_URL` | `https://www.linggan.top/api/embed/auth-check` |
 | `JIUWENSWARM_UAG_ORIGINS` | `https://gateway.linggan.top` |
 | `JIUWENSWARM_UAG_AUDIT_ORIGIN` | `https://gateway.linggan.top` |
@@ -40,6 +40,13 @@ Every credential retrieval requires a 204 response from the fixed issuer
 validation URL; validation redirects are rejected. Restarting requires a new
 login. The account menu supports sign-in and sign-out. Invalid credentials
 block subsequent UAG requests until the user signs in again.
+
+For traced user turns in the desktop app, Agent and Team trace roots include
+the `id` returned by the official Linggan `auth.me` endpoint as a string in
+`user.id`. This value is read from an authenticated loopback endpoint and
+cleared on sign-out or account switch. Model, tool and reply-copy child spans
+inherit the trace ID and carry no account attribute. When tracing is disabled or
+the account profile is unavailable, the feature does not emit an account ID.
 
 SSE, Streamable HTTP, MCP preflight requests, and custom tools using the
 shared client send `X-UAG-USER-IDENTITY` and `X-UAG-TENANT-ID` to allowed UAG

@@ -729,7 +729,13 @@ export const MessageItem = memo(function MessageItem({
     if (!ok) return;
     setCopied(true);
     window.setTimeout(() => setCopied(false), 2000);
-  }, [content, role]);
+    if (role === 'assistant' && activeSessionId && message.historyMessageId) {
+      void webRequest('chat.answer_copy', {
+        conversation_id: activeSessionId,
+        message_id: message.historyMessageId,
+      }).catch(() => {});
+    }
+  }, [activeSessionId, content, message.historyMessageId, role]);
 
   const handleForkFromMessage = useCallback(async () => {
     if (!onForkFromMessage || isForking) return;

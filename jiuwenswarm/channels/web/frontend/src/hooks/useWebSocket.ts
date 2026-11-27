@@ -4083,7 +4083,12 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
         useChatStore.getState().clearStreamSplit(sessionId);
 
         const agentTemplateName = readAgentTemplateName(payload);
-        const agentIdentityPatch = agentTemplateName ? { agentTemplateName } : {};
+        const requestId = getPayloadRequestId(payload);
+        const finalMessageMetadata = {
+          ...(agentTemplateName ? { agentTemplateName } : {}),
+          // Match the persisted assistant ID while keeping the bubble's rendering ID.
+          ...(requestId ? { historyMessageId: `${requestId}:assistant` } : {}),
+        };
 
         const streamId = currentStreamId;
         const preferredSegmentId =
@@ -4103,7 +4108,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
               ...(content ? { content } : {}),
               isStreaming: false,
               completedAt: completedAtIso,
-              ...agentIdentityPatch,
+              ...finalMessageMetadata,
             });
             useChatStore.getState().stopStreaming(sessionId);
           } else if (content) {
@@ -4115,7 +4120,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
               completedAt: completedAtIso,
               outputPhaseId: payload.output_phase_id,
               outputOrder: finalOutputOrder,
-              ...agentIdentityPatch,
+              ...finalMessageMetadata,
             });
           }
           if (content && !content.includes('MEDIA:')) {
@@ -4140,7 +4145,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
                 content,
                 finalId,
                 timestampIso: completedAtIso,
-                ...agentIdentityPatch,
+                ...finalMessageMetadata,
               });
               if (!content.includes('MEDIA:')) {
                 handleTtsPlayback(sessionId, finalId, content);
@@ -4158,7 +4163,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
                   content,
                   isStreaming: false,
                   completedAt: completedAtIso,
-                  ...agentIdentityPatch,
+                  ...finalMessageMetadata,
                 });
                 if (!content.includes('MEDIA:')) {
                   handleTtsPlayback(sessionId, rewriteId, content);
@@ -4180,7 +4185,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
             ...(content ? { content } : {}),
             isStreaming: false,
             completedAt: completedAtIso,
-            ...agentIdentityPatch,
+            ...finalMessageMetadata,
           });
           useChatStore.getState().stopStreaming(sessionId);
           if (content && !content.includes('MEDIA:')) {
@@ -4206,7 +4211,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
               content: nextContent,
               isStreaming: false,
               completedAt: completedAtIso,
-              ...agentIdentityPatch,
+              ...finalMessageMetadata,
             });
             useChatStore.getState().stopStreaming(sessionId);
             if (!nextContent.includes('MEDIA:')) {
@@ -4217,7 +4222,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
           useChatStore.getState().updateMessage(sessionId, streamId, {
             isStreaming: false,
             completedAt: completedAtIso,
-            ...agentIdentityPatch,
+            ...finalMessageMetadata,
           });
           useChatStore.getState().stopStreaming(sessionId);
         }
@@ -4277,7 +4282,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
               useChatStore.getState().updateMessage(sessionId, messageId, {
                 isStreaming: false,
                 completedAt: completedAtIso,
-                ...agentIdentityPatch,
+                ...finalMessageMetadata,
               });
               return;
             }
@@ -4285,7 +4290,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
               content,
               isStreaming: false,
               completedAt: completedAtIso,
-              ...agentIdentityPatch,
+              ...finalMessageMetadata,
             });
             if (!content.includes('MEDIA:')) {
               handleTtsPlayback(sessionId, messageId, content);
@@ -4332,7 +4337,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
                   content,
                   isStreaming: false,
                   completedAt: completedAtIso,
-                  ...agentIdentityPatch,
+                  ...finalMessageMetadata,
                 });
                 if (!content.includes('MEDIA:')) {
                   handleTtsPlayback(sessionId, rewriteId, content);
@@ -4347,7 +4352,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
               content: remainder,
               timestamp: completedAtIso,
               completedAt: completedAtIso,
-              ...agentIdentityPatch,
+              ...finalMessageMetadata,
             });
             if (!remainder.includes('MEDIA:')) {
               handleTtsPlayback(sessionId, finalMsgId, remainder);
@@ -4369,7 +4374,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
                 content,
                 isStreaming: false,
                 completedAt: completedAtIso,
-                ...agentIdentityPatch,
+                ...finalMessageMetadata,
               });
               if (!content.includes('MEDIA:')) {
                 handleTtsPlayback(sessionId, rewriteId, content);
@@ -4382,7 +4387,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
             useChatStore.getState().updateMessage(sessionId, last.id, {
               isStreaming: false,
               completedAt: completedAtIso,
-              ...agentIdentityPatch,
+              ...finalMessageMetadata,
             });
             return;
           }
@@ -4392,7 +4397,7 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
             content,
             timestamp: messageTimestampIso,
             completedAt: completedAtIso,
-            ...agentIdentityPatch,
+            ...finalMessageMetadata,
           });
           if (!content.includes('MEDIA:')) {
             handleTtsPlayback(sessionId, messageId, content);

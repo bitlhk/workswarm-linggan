@@ -8,7 +8,8 @@ const goodCookie = { name: 'app_session_id', value: 'synthetic-session', secure:
 
 test('normal full desktop enables SSO by default and development mode opts in', () => {
   assert.equal(readConfig({}), null);
-  assert.equal(readConfig({}, { defaultEnabled: true }).login, 'https://www.linggan.top/');
+  assert.equal(readConfig({}, { defaultEnabled: true }).login, 'https://www.linggan.top/login');
+  assert.equal(readConfig({ JIUWENSWARM_SSO_LOGIN_URL: config.login }, { defaultEnabled: true }).login, config.login);
   assert.equal(readConfig({ JIUWENSWARM_SSO_ENABLED: '1' }).origins, 'https://gateway.linggan.top');
   assert.equal(readConfig({ JIUWENSWARM_SSO_ENABLED: '1', JIUWENSWARM_UAG_ORIGINS: '' }).origins, '');
   assert.equal(readConfig({ JIUWENSWARM_SSO_ENABLED: '0' }, { defaultEnabled: true }), null);
@@ -54,6 +55,7 @@ async function fixture({ config: activeConfig = config, profile } = {}) {
   let issuerStatus = 204;
   let latestWindow;
   let cookieReads = 0;
+  let profileReads = 0;
   const issuerCalls = [];
   const loginSession = new EventEmitter();
   loginSession.cookies = { get: async options => {
@@ -85,6 +87,7 @@ async function fixture({ config: activeConfig = config, profile } = {}) {
       assert.equal(options.redirect, 'error');
       if (url === 'https://www.linggan.top/api/trpc/auth.me' && profile) {
         assert.equal(options.headers.Cookie, 'app_session_id=synthetic-session');
+        profileReads += 1;
         return profile;
       }
       assert.equal(url, activeConfig.check);
@@ -100,7 +103,9 @@ async function fixture({ config: activeConfig = config, profile } = {}) {
     revoke() { issuerStatus = 401; },
     cancel() { latestWindow.close(); },
     reads() { return cookieReads; },
+    profileReads() { return profileReads; },
     get(headers = { Authorization: auth }) { return fetch(endpoint, { headers }); },
+    getIdentity(headers = { Authorization: auth }) { return fetch(new URL('/identity', endpoint), { headers }); },
     auth,
   };
 }
@@ -129,17 +134,49 @@ test('real loopback bridge authenticates callers, validates issuer every time, a
   }
 });
 
-test('official issuer exposes only the display name and clears it on sign out', async () => {
+test('official issuer exposes only the account ID on the protected identity bridge', async () => {
   const f = await fixture({
     config: readConfig({ JIUWENSWARM_SSO_ENABLED: '1' }),
-    profile: { ok: true, json: async () => ({ result: { data: { json: { name: ' 张三 ', email: 'private@example.test' } } } }) },
+    profile: { ok: true, json: async () => ({ result: { data: { json: {
+      id: 42, name: ' 张三 ', openId: 'external-id', email: 'private@example.test',
+    } } } }) },
+  });
+  try {
+    assert.equal((await f.getIdentity({})).status, 403);
+    assert.equal((await f.getIdentity({ Authorization: f.auth, Origin: 'https://evil.example' })).status, 403);
+    assert.equal((await f.getIdentity()).status, 401);
+    f.setCookies([goodCookie]);
+    await f.controller.login();
+    const identity = await f.getIdentity();
+    assert.equal(identity.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await identity.json(), { user_id: '42' });
+    assert.deepEqual(f.controller.getAccount(), { signedIn: true, displayName: '张三' });
+    f.setCookies([{ ...goodCookie, value: 'different-session' }]);
+    assert.equal((await f.getIdentity()).status, 401);
+    f.setCookies([goodCookie]);
+    assert.deepEqual(await (await f.getIdentity()).json(), { user_id: '42' });
+    assert.equal(f.profileReads(), 1);
+    await f.controller.logout();
+    assert.equal((await f.getIdentity()).status, 401);
+    assert.deepEqual(f.controller.getAccount(), { signedIn: false, displayName: null });
+  } finally {
+    await f.controller.close();
+  }
+});
+
+test('logout invalidates a pending account profile lookup', async () => {
+  let resolveProfile;
+  const profile = new Promise(resolve => { resolveProfile = resolve; });
+  const f = await fixture({
+    config: readConfig({ JIUWENSWARM_SSO_ENABLED: '1' }),
+    profile: { ok: true, json: () => profile },
   });
   try {
     f.setCookies([goodCookie]);
     await f.controller.login();
-    await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(f.controller.getAccount(), { signedIn: true, displayName: '张三' });
     await f.controller.logout();
+    resolveProfile({ result: { data: { json: { id: 42, name: 'Old account' } } } });
+    assert.equal((await f.getIdentity()).status, 401);
     assert.deepEqual(f.controller.getAccount(), { signedIn: false, displayName: null });
   } finally {
     await f.controller.close();

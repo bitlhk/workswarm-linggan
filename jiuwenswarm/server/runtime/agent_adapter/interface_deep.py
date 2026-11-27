@@ -20234,6 +20234,7 @@ class JiuWenSwarmDeepAdapter:
         output_phase_id: str | None = None
         pending_input_ids: set[str] = set()
         output_sequence = 0
+        answer_trace: dict[str, str] = {}
 
         def should_skip_duplicate_ask_user(parsed: dict | None) -> bool:
             if not isinstance(parsed, dict):
@@ -20280,6 +20281,8 @@ class JiuWenSwarmDeepAdapter:
                 self._note_round_visible_text(str(payload.get("content") or ""))
             if event_type == "chat.final" and not payload.get("output_suppressed"):
                 emitted_terminal_chat_final = True
+                if answer_trace:
+                    payload = {**payload, **answer_trace}
             # Assemble the run's final answer for the OTel trace output. This is
             # the one choke point every assistant-visible payload passes through,
             # so collecting it here needs no change at the yield sites.
@@ -20522,6 +20525,8 @@ class JiuWenSwarmDeepAdapter:
                     _span_ctx = _run_span.get_span_context()
                     _otel_trace_id = format(_span_ctx.trace_id, "032x")
                     _otel_span_id = format(_span_ctx.span_id, "016x")
+                    if cid == "web" and _span_ctx.is_valid and _span_ctx.trace_flags.sampled:
+                        answer_trace = {"source_trace_id": _otel_trace_id, "source_span_id": _otel_span_id}
                 except Exception:
                     pass
             try:

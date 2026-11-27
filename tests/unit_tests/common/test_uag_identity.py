@@ -34,6 +34,34 @@ def test_invalid_allowlist_fails_closed(monkeypatch, value):
 
 
 @pytest.mark.asyncio
+async def test_linggan_trace_identity_uses_only_the_loopback_identity_route(monkeypatch):
+    monkeypatch.setenv("JIUWENSWARM_SSO_BRIDGE_URL", "http://127.0.0.1:19007/credential")
+    monkeypatch.setenv("JIUWENSWARM_SSO_BRIDGE_TOKEN", "synthetic-secret")
+    monkeypatch.delenv("JIUWENSWARM_SSO_ENABLED", raising=False)
+    responses = iter([
+        httpx.Response(200, json={"user_id": "42"}),
+        httpx.Response(200, json={"user_id": "cookie-or-name"}),
+        httpx.Response(307, headers={"location": "https://other.example/"}),
+    ])
+
+    def receive(request):
+        assert str(request.url) == "http://127.0.0.1:19007/identity"
+        assert request.headers["authorization"] == "Bearer synthetic-secret"
+        assert "cookie" not in request.headers
+        return next(responses)
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **options: client(
+        transport=httpx.MockTransport(receive), **options,
+    ))
+    assert await uag.get_linggan_account_id() == "42"
+    assert await uag.get_linggan_account_id() is None
+    assert await uag.get_linggan_account_id() is None
+    monkeypatch.setenv("JIUWENSWARM_SSO_BRIDGE_URL", "http://untrusted.example:19007/credential")
+    assert await uag.get_linggan_account_id() is None
+
+
+@pytest.mark.asyncio
 async def test_custom_client_forwards_identity_and_tenant_on_trusted_redirects(monkeypatch):
     monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://uag.example")
     monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_TENANT", "finance-lab")

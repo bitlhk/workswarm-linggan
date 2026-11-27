@@ -7,6 +7,7 @@ author_email: zhousai5@huawei.com
 modules:
   - jiuwenswarm/channels/desktop
   - jiuwenswarm/common
+  - jiuwenswarm/observability
   - jiuwenswarm/server/runtime/agent_adapter
 files:
   - jiuwenswarm/channels/desktop/electron/linggan_sso.cjs
@@ -14,6 +15,8 @@ files:
   - jiuwenswarm/common/uag_identity.py
   - jiuwenswarm/common/mcp_config.py
   - jiuwenswarm/common/utils.py
+  - jiuwenswarm/observability/linggan_trace.py
+  - jiuwenswarm/server/runtime/agent_adapter/interface.py
   - jiuwenswarm/server/runtime/agent_adapter/interface_deep.py
 designs: []
 design_note: 用户在会话中明确授权第一版直接透传登录凭据，并限定 UAG 域名，不另建独立设计。
@@ -105,3 +108,20 @@ Chromium 使用模拟网关回执验证入口、当前会话查询、应用筛�
 在 0.2.9 锁定依赖下，152 项定向回归通过。模拟 HTTP 接收端验证了 SSE、
 Streamable HTTP、自定义请求和审计读取的 Header，以及跨域重定向去头。
 生产 UAG 未在本次联调。
+
+## 桌面登录入口（2026-11-25）
+
+完整桌面版的登录窗口原先打开灵感官网首页。默认地址改为 `https://www.linggan.top/login`，
+从窗口直接进入登录表单。部署方仍可使用 `JIUWENSWARM_SSO_LOGIN_URL` 配置登录地址。
+
+浏览器打开公开的 `/login` 后显示登录表单。`node --test tests/electron/linggan_sso.test.cjs`
+通过 6 项，覆盖默认地址、配置覆盖及现有登录校验流程。本次未提交真实账号凭据。
+
+## 灵感账号 ID 与问答 Trace（2026-11-26）
+
+上线接口核对确认 `auth.me` 的正整数 `id` 是账号标识。桌面主进程复用登录后的资料查询，
+仅通过鉴权回环 `/identity` 向后端提供字符串 ID。请求级上下文把该值绑定到桌面用户主动发起的问答，
+共享 SDK provider 仅给单 Agent 和 Team 的根 Span 写入 `user.id`。复制事件沿用原有 Trace 关联。
+
+以 0.2.9 锁定依赖验证，7 项 Electron 测试及 115 项 Python 定向测试通过。覆盖回环接口鉴权、
+退出和延迟资料返回、隔离背景请求、两类根 Span、模型和复制子 Span。测试使用合成账号和本地导出。

@@ -69,7 +69,7 @@ def configured_uag_tenant() -> str | None:
     return tenant
 
 
-async def _credential() -> str:
+def _bridge_target(path: str) -> tuple[str, str]:
     endpoint = os.environ.get("JIUWENSWARM_SSO_BRIDGE_URL", "")
     secret = os.environ.get("JIUWENSWARM_SSO_BRIDGE_TOKEN", "")
     url = urlsplit(endpoint)
@@ -79,6 +79,11 @@ async def _credential() -> str:
         or url.query or url.fragment or not secret
     ):
         raise RuntimeError("Desktop SSO is unavailable; sign in from the desktop application")
+    return url._replace(path=path).geturl(), secret
+
+
+async def _credential() -> str:
+    endpoint, secret = _bridge_target("/credential")
     try:
         async with httpx.AsyncClient(timeout=12, trust_env=False, follow_redirects=False) as client:
             response = await client.get(endpoint, headers={"Authorization": f"Bearer {secret}"})
@@ -93,6 +98,23 @@ async def _credential() -> str:
     except Exception:
         # Never propagate response bodies or a bridge authorization header.
         raise RuntimeError("Desktop SSO credential unavailable; sign in again") from None
+
+
+async def get_linggan_account_id() -> str | None:
+    """Read the verified desktop account ID without requesting its credential."""
+    if os.environ.get("JIUWENSWARM_SSO_ENABLED") == "0":
+        return None
+    try:
+        endpoint, secret = _bridge_target("/identity")
+        async with httpx.AsyncClient(timeout=1.0, trust_env=False, follow_redirects=False) as client:
+            response = await client.get(endpoint, headers={"Authorization": f"Bearer {secret}"})
+            response.raise_for_status()
+            user_id = response.json()["user_id"]
+    except (RuntimeError, ValueError, TypeError, KeyError, httpx.HTTPError):
+        return None
+    if isinstance(user_id, str) and re.fullmatch(r"[1-9][0-9]{0,15}", user_id):
+        return user_id
+    return None
 
 
 async def inject_uag_identity(request: httpx.Request) -> None:

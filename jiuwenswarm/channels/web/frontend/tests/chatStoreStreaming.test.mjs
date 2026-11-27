@@ -95,7 +95,7 @@ test('accepted supplemental input splits reasoning only when a later reasoning d
   store.removeRuntime(sessionId);
 });
 
-test('collapsed Agent final keeps the selected Agent identity', () => {
+test('collapsed Agent final keeps the selected Agent and history message identities', () => {
   const sessionId = 'streaming-agent-identity';
   useChatStore.getState().ensureRuntime(sessionId);
   useChatStore.getState().addMessage(sessionId, {
@@ -119,9 +119,11 @@ test('collapsed Agent final keeps the selected Agent identity', () => {
       finalId: 'final-identity',
       timestampIso: '2026-08-31T10:00:02.000Z',
       agentTemplateName: 'expert-a',
+      historyMessageId: 'request-identity:assistant',
     });
     const messages = useChatStore.getState().getRuntime(sessionId)?.messages ?? [];
     assert.equal(messages.at(-1)?.agentTemplateName, 'expert-a');
+    assert.equal(messages.at(-1)?.historyMessageId, 'request-identity:assistant');
   } finally {
     useChatStore.getState().removeRuntime(sessionId);
   }

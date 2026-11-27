@@ -106,6 +106,7 @@ async def test_auto_memory_keeps_adapter_without_session_cache_accessor(
     ("event_type", "payload_kind"),
     [
         ("chat.final", "chunk"),
+        ("chat.final", "dict"),
         ("chat.error", "chunk"),
         ("chat.error", "dict"),
     ],
@@ -117,6 +118,8 @@ async def test_process_message_stream_uses_bounded_handoff_queue(
 ) -> None:
     real_queue = asyncio.Queue
     created_queues: list[asyncio.Queue] = []
+    history_rows: list[dict[str, object]] = []
+    source_trace = {"source_trace_id": "1" * 32, "source_span_id": "2" * 16}
 
     def queue_factory(*args, **kwargs):
         queue = real_queue(*args, **kwargs)
@@ -127,6 +130,8 @@ async def test_process_message_stream_uses_bounded_handoff_queue(
         @staticmethod
         async def process_message_stream_impl(*_args, **_kwargs):
             payload = {"event_type": event_type, "content": "done"}
+            if event_type == "chat.final":
+                payload.update(source_trace)
             if payload_kind == "chunk":
                 yield AgentResponseChunk(
                     request_id="req-bounded-stream",
@@ -149,7 +154,7 @@ async def test_process_message_stream_uses_bounded_handoff_queue(
         lambda: {"preferred_language": "zh", "memory": {"mode": "disabled"}},
     )
     monkeypatch.setattr(interface_module, "get_memory_mode", lambda _config: "disabled")
-    monkeypatch.setattr(interface_module, "append_history_record", lambda **_kwargs: None)
+    monkeypatch.setattr(interface_module, "append_history_record", lambda **kwargs: history_rows.append(kwargs))
 
     swarm = interface_module.JiuWenSwarm()
     request = AgentRequest(
@@ -168,6 +173,92 @@ async def test_process_message_stream_uses_bounded_handoff_queue(
     assert created_queues
     assert created_queues[0].maxsize == swarm.STREAM_QUEUE_MAXSIZE
     assert created_queues[0].maxsize > 0
+    if event_type == "chat.final":
+        answer = next(row for row in history_rows if row.get("event_type") == "chat.final")
+        assert answer["request_id"] == "req-bounded-stream"
+        assert {key: answer["extra"][key] for key in source_trace} == source_trace
+
+
+@pytest.mark.asyncio
+async def test_desktop_trace_user_is_on_the_run_root_once(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from openjiuwen.agent_teams.observability.span_context import get_or_create_team_span, remove_team_span
+    from openjiuwen.extensions.observability import setup as sdk_setup
+    from openjiuwen.extensions.observability.runtime import ObservabilityRuntime
+    from openjiuwen.harness.observability import close_agent_run_span, open_agent_run_span, setup as agent_setup
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from opentelemetry.trace import SpanKind, set_span_in_context
+
+    from jiuwenswarm.observability import linggan_trace
+
+    provider = TracerProvider(shutdown_on_exit=False)
+    exporter = InMemorySpanExporter()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    runtime = ObservabilityRuntime()
+    monkeypatch.setattr(runtime, "_provider", provider)
+    monkeypatch.setattr(sdk_setup, "_runtime", runtime)
+    monkeypatch.setattr(agent_setup, "_tracing_enabled", True)
+    identity = AsyncMock(side_effect=["42", "84"])
+    monkeypatch.setattr(linggan_trace, "get_linggan_account_id", identity)
+    linggan_trace.install_linggan_root_processor()
+    linggan_trace.install_linggan_root_processor()
+
+    class Adapter:
+        @staticmethod
+        async def process_message_stream_impl(request, _inputs):
+            session_id = request.session_id
+            if request.params["mode"] == "team":
+                tracer = provider.get_tracer("openjiuwen.agent_teams.observability")
+                root = get_or_create_team_span("trace-test", tracer, session_id=session_id)
+            else:
+                tracer = provider.get_tracer("openjiuwen.harness.observability")
+                root = open_agent_run_span(session_id=session_id, request_id=request.request_id)
+
+            assert root is not None
+            child_scope = set_span_in_context(root)
+            with tracer.start_as_current_span("model", context=child_scope, kind=SpanKind.SERVER):
+                pass
+            with provider.get_tracer("answer-copy").start_as_current_span("swarm.ui.answer.copy", context=child_scope):
+                pass
+            if request.params["mode"] == "team":
+                remove_team_span()
+                root.end()
+            else:
+                close_agent_run_span(root, session_id=session_id)
+            yield AgentResponseChunk(
+                request_id=request.request_id, channel_id=request.channel_id,
+                payload={"event_type": "chat.final", "content": "done"}, is_complete=False,
+            )
+
+    monkeypatch.setattr(interface_module.JiuWenSwarm, "_ensure_adapter", lambda *_args, **_kwargs: Adapter())
+    monkeypatch.setattr(interface_module, "get_config", lambda: {"preferred_language": "zh"})
+    monkeypatch.setattr(interface_module, "get_memory_mode", lambda _config: "disabled")
+    monkeypatch.setattr(interface_module, "append_history_record", lambda **_kwargs: None)
+    swarm = interface_module.JiuWenSwarm()
+
+    try:
+        for mode, source in [("agent", ""), ("team", ""), ("agent", "cron")]:
+            request = AgentRequest(
+                request_id=f"trace-user-{mode}-{source}", session_id=f"trace-session-{mode}-{source}",
+                channel_id="web", params={"query": "hello", "mode": mode, "source": source, "user.id": "untrusted"},
+                is_stream=True,
+            )
+            assert any([
+                (chunk.payload or {}).get("event_type") == "chat.final"
+                async for chunk in swarm.process_message_stream(request)
+            ])
+
+        spans = exporter.get_finished_spans()
+        roots = [span for span in spans if span.parent is None]
+        assert [span.attributes.get("user.id") for span in roots] == ["42", "84", None]
+        assert {span.name for span in spans if span.parent is not None} == {"model", "swarm.ui.answer.copy"}
+        assert all("user.id" not in span.attributes for span in spans if span.parent is not None)
+        assert identity.await_count == 2
+    finally:
+        provider.shutdown()
 
 
 @pytest.mark.asyncio

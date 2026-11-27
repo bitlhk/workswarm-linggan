@@ -418,6 +418,7 @@ interface ChatState {
       finalId: string;
       timestampIso: string;
       agentTemplateName?: string;
+      historyMessageId?: string;
     }
   ) => void;
   bumpThinkingAnchor: (sessionId: string) => void;
@@ -982,7 +983,7 @@ export const useChatStore = create<ChatState>()(subscribeWithSelector((set, get)
     });
   },
 
-  collapseTurnFinal: (sessionId, { kind, content, finalId, timestampIso, agentTemplateName }) => {
+  collapseTurnFinal: (sessionId, { kind, content, finalId, timestampIso, agentTemplateName, historyMessageId }) => {
     set((state) => {
       const runtime = state.runtimes[sessionId];
       if (!runtime) return state;
@@ -1033,6 +1034,7 @@ export const useChatStore = create<ChatState>()(subscribeWithSelector((set, get)
         completedAt: timestampIso,
         isStreaming: false,
         ...(kind === 'agent' && agentTemplateName ? { agentTemplateName } : {}),
+        ...(kind === 'agent' && historyMessageId ? { historyMessageId } : {}),
       });
       return {
         runtimes: {

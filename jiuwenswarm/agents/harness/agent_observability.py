@@ -48,6 +48,7 @@ from jiuwenswarm.common.config import (
 )
 from jiuwenswarm.common.utils import get_user_workspace_dir
 from jiuwenswarm.observability.config import load_trajectory_store_settings
+from jiuwenswarm.observability.linggan_trace import install_linggan_root_processor
 from jiuwenswarm.observability.runtime import (
     shutdown_trajectory_runtime,
     sync_trajectory_runtime,
@@ -189,6 +190,7 @@ def _sync_agent_observability_locked(*, force: bool) -> None:
             traces_dir=traces_dir,
         )
         provider_existed = acquire_observability(obs_cfg)
+        install_linggan_root_processor()
         was_active = _agent_observability_active
         _agent_observability_active = True
         try:

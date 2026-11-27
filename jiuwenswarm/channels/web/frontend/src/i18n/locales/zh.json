@@ -4992,6 +4992,8 @@
     "reload": "刷新页面",
     "configError": "无法通过 WebSocket 获取后端配置，已使用默认配置",
     "desktopConfigLoading": "正在连接本地服务并读取配置…",
+    "desktopStartupTimeout": "等待本地服务启动超时",
+    "desktopStartupFailed": "本地服务尚未就绪，可能启动失败或连接中断。请重试连接。",
     "desktopConfigError": "无法读取本地服务配置，已使用默认配置。请刷新窗口重试。",
     "configErrorHint": "请先启动 E2E 后端（如",
     "configErrorDefault": "，默认监听 19000）。若后端不在本机或端口不同，可在",

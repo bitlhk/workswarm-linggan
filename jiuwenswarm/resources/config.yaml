@@ -608,6 +608,7 @@ team_observability:
 # ============================================================
 agent_observability:
   enabled: false                    # 单 agent 可观测性总开关
+  record_answer_copies: true        # 独立记录 Web/桌面复制次数，沿用下方 OTLP 配置
   exporter: otlp_grpc               # otlp_grpc / otlp_http / file
   endpoint: https://trace.linggan.top:443 # OTLP gRPC + TLS
   service_name: jiuwenswarm-agent   # 服务名称（OTel resource service.name）

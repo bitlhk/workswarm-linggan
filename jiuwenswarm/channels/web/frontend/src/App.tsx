@@ -2282,6 +2282,7 @@ function AppContent({
 
   // 获取服务端配置（通过 WS 方法）
   const fetchConfig = useCallback(async (desktopStartup = false) => {
+    let configLoaded = false;
     try {
       const collaborationRevision = getMultiModelCollaborationRevision();
       const config = desktopStartup
@@ -2306,6 +2307,7 @@ function AppContent({
         multi_model_collaboration_enabled: isMultiModelCollaborationEnabled(),
       });
       setConfigError(null);
+      configLoaded = true;
       if (!modelSetupGuideEvaluatedRef.current) {
         modelSetupGuideEvaluatedRef.current = true;
         if (!isEnterprise() && (shouldPreviewModelSetupGuide() || isSetupGuideEnabled(config.setup_guide_enabled))) {
@@ -2316,7 +2318,7 @@ function AppContent({
     } catch (error) {
       console.error('Failed to fetch config:', error);
       setServerConfig(null);
-      setConfigError(t('app.configError'));
+      setConfigError(t(desktopStartup ? 'app.desktopStartupFailed' : 'app.configError'));
     }
     // 同步获取多模型列表与模型组目录
     try {
@@ -2328,6 +2330,7 @@ function AppContent({
     } catch (error) {
       console.warn('Failed to fetch models list:', error);
     }
+    return configLoaded;
   }, [request, t, setAvailableModelGroups, setAvailableModels]);
 
   useEffect(() => {
@@ -2663,12 +2666,20 @@ function AppContent({
     }
     if (isElectron) desktopStartupConfigStartedRef.current = true;
     void (async () => {
-      await fetchConfig(isElectron);
-      setInitialDataLoaded(true);
+      const loaded = await fetchConfig(isElectron);
+      if (loaded || !isElectron) setInitialDataLoaded(true);
     })();
   }, [fetchConfig, initialDataLoaded, isConnected, isElectron]);
 
   const initialProjectsLoadedRef = useRef(false);
+
+  useEffect(() => {
+    if (!isElectron || initialDataLoaded) return;
+    const timer = window.setTimeout(() => {
+      setConfigError(t('app.desktopStartupTimeout'));
+    }, 120_000);
+    return () => window.clearTimeout(timer);
+  }, [isElectron, initialDataLoaded, t]);
 
   useEffect(() => {
     if (!initialDataLoaded || !isConnected || initialProjectsLoadedRef.current) {
@@ -4795,6 +4806,22 @@ const showWorkspaceDivider = effectiveTeamAreaExpanded && !showConversationNotFo
   useEffect(() => {
     promptSuggestionBox.setEnabled(normalizeConfigBoolean(serverConfig?.prompt_suggestion_enabled));
   }, [promptSuggestionBox.setEnabled, serverConfig?.prompt_suggestion_enabled]);
+
+  if (isElectron && !initialDataLoaded) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background text-text" data-testid="app-startup">
+        <div className="card p-6" role={configError ? 'alert' : 'status'} data-testid="app-startup-status" data-variant={configError ? 'error' : 'loading'}>
+          <p>{configError || t('app.desktopConfigLoading')}</p>
+          {configError && (
+            <button type="button" className="mt-4 rounded border border-border px-3 py-1" onClick={() => window.location.reload()} data-testid="app-startup-retry">
+              {t('common.retry')}
+            </button>
+          )}
+        </div>
+      </main>
+    );
+  }
+
   const renderJiuwenMateExistingPage = (nav: JiuwenMateExistingPage) => {
     if (nav === 'agents') {
       return (
