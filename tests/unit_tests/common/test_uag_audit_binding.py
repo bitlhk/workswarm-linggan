@@ -150,6 +150,14 @@ def test_special_edition_defaults_collect_four_public_mcp_routes(configured, mon
         assert binding.owns(binding.reader.copy_with(path=f"/mcp/{path}"))
     assert not binding.owns(binding.reader.copy_with(path="/mcp/unregistered"))
 
+
+@pytest.mark.parametrize("routes", ["null", "{}", "[]", "broken", '[1]',
+    '["https://untrusted.example/mcp"]', '["https://gateway.example.test/mcp?x=1"]',
+    '["https://gateway.example.test/mcp","https://gateway.example.test/mcp"]'])
+def test_invalid_sidebar_routes_disable_audit(configured, monkeypatch, routes):
+    monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ROUTES", routes)
+    assert uag_audit.audit_binding() is None
+
 def test_receipts_are_read_by_conversation_and_workbench(configured, monkeypatch, tmp_path):
     asyncio.run(check_conversation_receipts(monkeypatch, tmp_path))
 

@@ -110,11 +110,11 @@ export function useUagAuditEnabled(active: boolean) {
   return active && enabled;
 }
 
-function isReceipt(value: unknown): value is Receipt {
+export function isReceipt(value: unknown): value is Receipt {
   if (typeof value !== 'object' || value === null) return false;
   const row = value as Partial<Receipt>;
   const workbench = typeof row.agentId === 'string' && row.agentId.length <= 32
-    && /^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/.test(row.agentId) && row.appId == null && row.appName == null;
+    && /^[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*$/.test(row.agentId) && row.appId == null && row.appName == null;
   const application = row.agentId == null && typeof row.appId === 'string' && row.appId && typeof row.appName === 'string';
   return Boolean(typeof row.callId === 'string' && row.callId && (workbench || application) &&
     typeof row.resourceName === 'string' && typeof row.toolName === 'string' &&

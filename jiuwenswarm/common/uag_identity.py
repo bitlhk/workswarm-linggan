@@ -79,33 +79,6 @@ def configured_uag_agent_id() -> str:
     return agent_id
 
 
-def configured_workbench() -> tuple[str, set[httpx.URL]]:
-    """Use the same host identity for audit and business calls."""
-    code = configured_uag_agent_id()
-    raw = os.environ.get("JIUWENSWARM_UAG_AGENT_ROUTES")
-    try:
-        if raw is None:
-            origin = parse_trusted_origin(os.environ.get("JIUWENSWARM_UAG_AUDIT_ORIGIN", ""))
-            entries = [str(origin.copy_with(path=f"/mcp/{name}")) for name in (
-                "customers", "financial-products", "knowledge", "banking-operations",
-            )]
-        else:
-            entries = json.loads(raw)
-        if not isinstance(entries, list) or not entries:
-            raise ValueError()
-        routes = set()
-        for entry in entries:
-            if not isinstance(entry, str):
-                raise ValueError()
-            target = httpx.URL(entry)
-            if not is_uag_url(target) or target.query or target.fragment or target.path == "/" or target in routes:
-                raise ValueError()
-            routes.add(target)
-        return code, routes
-    except (TypeError, ValueError, httpx.InvalidURL):
-        raise ValueError("Invalid UAG workbench configuration") from None
-
-
 def _bridge_target(path: str) -> tuple[str, str]:
     endpoint = os.environ.get("JIUWENSWARM_SSO_BRIDGE_URL", "")
     secret = os.environ.get("JIUWENSWARM_SSO_BRIDGE_TOKEN", "")

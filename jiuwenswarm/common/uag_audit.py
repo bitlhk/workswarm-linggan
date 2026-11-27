@@ -5,6 +5,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from hashlib import sha256
 import logging
+import json
 import os
 from pathlib import Path
 import re
@@ -40,7 +41,7 @@ class AuditBinding:
 
 def audit_binding() -> AuditBinding | None:
     from jiuwenswarm.common.uag_identity import (
-        configured_uag_tenant, configured_workbench, is_uag_url, parse_trusted_origin,
+        configured_uag_tenant, configured_uag_agent_id, is_uag_url, parse_trusted_origin,
     )
 
     try:
@@ -48,13 +49,34 @@ def audit_binding() -> AuditBinding | None:
         tenant = configured_uag_tenant()
         if tenant is None or not is_uag_url(reader):
             return None
-        workbench = configured_workbench()
-        if workbench is None:
-            return None
-        code, routes = workbench
+        code = configured_uag_agent_id()
+        routes = _configured_tool_routes(reader)
         return AuditBinding(reader.copy_with(path=_AUDIT_PATH), tenant, code, frozenset(routes))
     except (ValueError, httpx.InvalidURL):
         return None
+
+
+def _configured_tool_routes(reader: httpx.URL) -> frozenset[httpx.URL]:
+    """Limit sidebar collection to published endpoints; do not redefine identity."""
+    from jiuwenswarm.common.uag_identity import is_uag_url
+
+    raw = os.environ.get("JIUWENSWARM_UAG_AGENT_ROUTES")
+    entries = json.loads(raw) if raw is not None else [
+        str(reader.copy_with(path=f"/mcp/{name}")) for name in (
+            "customers", "financial-products", "knowledge", "banking-operations",
+        )
+    ]
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("Invalid audit tool routes")
+    routes = set()
+    for entry in entries:
+        if not isinstance(entry, str):
+            raise ValueError("Invalid audit tool route")
+        target = httpx.URL(entry)
+        if not is_uag_url(target) or target.query or target.fragment or target.path == "/" or target in routes:
+            raise ValueError("Invalid audit tool route")
+        routes.add(target)
+    return frozenset(routes)
 
 
 @contextmanager
