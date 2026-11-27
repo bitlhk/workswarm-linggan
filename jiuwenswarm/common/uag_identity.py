@@ -73,8 +73,8 @@ def configured_uag_tenant() -> str | None:
     return tenant
 
 
-def configured_workspace_agent(url: httpx.URL) -> str | None:
-    """Use the host workbench ID on its published UAG endpoints."""
+def configured_workbench() -> tuple[str, set[httpx.URL]] | None:
+    """Read the host's workbench ID and validate its published tool endpoints."""
     code = os.environ.get("JIUWENSWARM_UAG_AGENT_ID", "")
     raw = os.environ.get(_AGENT_ROUTES, "")
     if not (code or raw):
@@ -94,11 +94,18 @@ def configured_workspace_agent(url: httpx.URL) -> str | None:
             ):
                 raise ValueError()
             routes.add(target)
-        if url.copy_with(query=None, fragment=None) in routes:
-            return code
-        return None
+        return code, routes
     except (TypeError, ValueError, httpx.InvalidURL):
         raise ValueError("Invalid UAG workbench configuration") from None
+
+
+def configured_workspace_agent(url: httpx.URL) -> str | None:
+    """Use the host workbench ID on its published UAG endpoints."""
+    workbench = configured_workbench()
+    if workbench is None:
+        return None
+    code, routes = workbench
+    return code if url.copy_with(query=None, fragment=None) in routes else None
 
 
 def _bridge_target(path: str) -> tuple[str, str]:
@@ -159,6 +166,12 @@ async def inject_uag_identity(request: httpx.Request) -> None:
         if tenant is not None:
             request.headers[TENANT_ID_HEADER] = tenant
         agent = configured_workspace_agent(request.url)
+        if agent is None and request.method == "POST":
+            from jiuwenswarm.common.uag_audit import readable_audit_binding
+
+            binding = readable_audit_binding()
+            if binding is not None and request.url == binding.reader:
+                agent = binding.agent_id
         if agent is not None:
             request.headers.pop(APP_ID_HEADER, None)
             request.headers[AGENT_ID_HEADER] = agent

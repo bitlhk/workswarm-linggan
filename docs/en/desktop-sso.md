@@ -81,7 +81,8 @@ that workbench share its ID. Members still sign in with their own accounts.
 
 At launch, set `JIUWENSWARM_UAG_AGENT_ID` and `JIUWENSWARM_UAG_AGENT_ROUTES`.
 The latter is a JSON array of exact, published HTTPS endpoints on trusted UAG
-origins. The host adds `X-UAG-AGENT-ID` to those endpoints alongside the current
-employee identity and tenant, preserving upstream credentials. Leave both
-values unset for existing integrations. Publish the matching UAG routes before
-enabling the settings on a team deployment.
+origins. The host adds `X-UAG-AGENT-ID` to those endpoints and to batch receipt
+queries at the configured audit origin. The gateway returns only the
+employee's receipts for that workbench. Tool requests preserve upstream
+credentials. Leave both values unset for existing integrations. Publish the
+matching UAG routes before enabling the settings on a team deployment.
