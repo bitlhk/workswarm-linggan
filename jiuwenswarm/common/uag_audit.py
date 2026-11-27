@@ -5,7 +5,6 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from hashlib import sha256
 import logging
-import json
 import os
 from pathlib import Path
 import re
@@ -29,14 +28,12 @@ class AuditBinding:
     reader: httpx.URL
     tenant: str
     agent_id: str
-    tool_routes: frozenset[httpx.URL]
 
     def owns(self, url: httpx.URL) -> bool:
-        return (
-            url.scheme == self.reader.scheme and url.host == self.reader.host
-            and (url.port or 443) == (self.reader.port or 443) and not url.userinfo
-            and url.copy_with(query=None, fragment=None) in self.tool_routes
-        )
+        """Accept receipt IDs only from a configured trusted gateway origin."""
+        from jiuwenswarm.common.uag_identity import is_uag_url
+
+        return is_uag_url(url)
 
 
 def audit_binding() -> AuditBinding | None:
@@ -50,33 +47,9 @@ def audit_binding() -> AuditBinding | None:
         if tenant is None or not is_uag_url(reader):
             return None
         code = configured_uag_agent_id()
-        routes = _configured_tool_routes(reader)
-        return AuditBinding(reader.copy_with(path=_AUDIT_PATH), tenant, code, frozenset(routes))
+        return AuditBinding(reader.copy_with(path=_AUDIT_PATH), tenant, code)
     except (ValueError, httpx.InvalidURL):
         return None
-
-
-def _configured_tool_routes(reader: httpx.URL) -> frozenset[httpx.URL]:
-    """Limit sidebar collection to published endpoints; do not redefine identity."""
-    from jiuwenswarm.common.uag_identity import is_uag_url
-
-    raw = os.environ.get("JIUWENSWARM_UAG_AGENT_ROUTES")
-    entries = json.loads(raw) if raw is not None else [
-        str(reader.copy_with(path=f"/mcp/{name}")) for name in (
-            "customers", "financial-products", "knowledge", "banking-operations",
-        )
-    ]
-    if not isinstance(entries, list) or not entries:
-        raise ValueError("Invalid audit tool routes")
-    routes = set()
-    for entry in entries:
-        if not isinstance(entry, str):
-            raise ValueError("Invalid audit tool route")
-        target = httpx.URL(entry)
-        if not is_uag_url(target) or target.query or target.fragment or target.path == "/" or target in routes:
-            raise ValueError("Invalid audit tool route")
-        routes.add(target)
-    return frozenset(routes)
 
 
 @contextmanager
@@ -125,7 +98,7 @@ async def observe(response: httpx.Response) -> None:
     binding = audit_binding()
     if binding is None or not _CALL_ID.fullmatch(call_id) or not binding.owns(request.url):
         return
-    if request.extensions.get(MCP_REQUEST_EXTENSION) or request.url.path.endswith("/mcp"):
+    if request.extensions.get(MCP_REQUEST_EXTENSION):
         # Only the Streamable HTTP tools/call hook provides a conversation.
         session = request.extensions.get(MCP_SESSION_EXTENSION, "")
         if request.method != "POST" or not session:

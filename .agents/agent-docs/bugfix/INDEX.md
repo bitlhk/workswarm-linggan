@@ -201,6 +201,7 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
 |---|---|---|---|---|---|---|
 | [B_20261112_2025_permission-profile-refresh](jiuwenswarm/server/B_20261112_2025_permission-profile-refresh.md) | B | 刷新后智能审批档位错误回显为默认权限 | nypdmax | jiuwenswarm/common, jiuwenswarm/server/control | jiuwenswarm/common/permission_mode.py, jiuwenswarm/common/config_panel/config_set_handlers.py, jiuwenswarm/server/control/config_service.py, tests/unit_tests/agentserver/test_front_permission_profile.py | 无独立 D：补齐既有 config.get/config.set 权限档位回显契约，无独立设计；审批决策与持久化格式不变。 |
+| [B_20261127_1740_uag-receipt-origin](jiuwenswarm/common/B_20261127_1740_uag-receipt-origin.md) | B | Remove business route coupling from gateway receipts | yansuqing | jiuwenswarm/common | jiuwenswarm/common/uag_audit.py, tests/unit_tests/common/test_uag_audit_binding.py, docs/zh/desktop-sso.md, docs/en/desktop-sso.md | 无独立 D：User accepted PR 5 review comment 204657413; narrowly scoped receipt association correction. |
 
 <a id="module-18"></a>
 

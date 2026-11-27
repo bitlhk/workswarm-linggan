@@ -23,10 +23,7 @@ def configured(monkeypatch):
     monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_ORIGIN", "https://gateway.example.test")
     monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_TENANT", TENANT)
     monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ID", "workswarm_linggan")
-    monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ROUTES", json.dumps([
-        f"https://gateway.example.test/gateway/{TENANT}/customers/mcp",
-        f"https://gateway.example.test/gateway/{TENANT}/same-package/lookup",
-    ]))
+
 
 
 def test_receipts_use_the_configured_origin_and_tenant(configured):
@@ -36,8 +33,8 @@ def test_receipts_use_the_configured_origin_and_tenant(configured):
     assert str(binding.reader) == "https://gateway.example.test/v1/audit/receipts"
     assert binding.owns(httpx.URL(f"https://gateway.example.test/gateway/{TENANT}/customers/mcp"))
     assert not binding.owns(httpx.URL(f"https://other.example.test/gateway/{TENANT}/customers/mcp"))
-    assert not binding.owns(httpx.URL(f"https://gateway.example.test/gateway/{TENANT}0/customers/mcp"))
-    assert not binding.owns(httpx.URL("https://gateway.example.test/gateway/linggan/customers/mcp"))
+    assert binding.owns(httpx.URL(f"https://gateway.example.test/gateway/{TENANT}0/customers/mcp"))
+    assert binding.owns(httpx.URL("https://gateway.example.test/gateway/linggan/customers/mcp"))
     assert not binding.owns(httpx.URL(f"https://gateway.example.test:8443/gateway/{TENANT}/customers/mcp"))
 
 
@@ -139,24 +136,19 @@ def test_audit_uses_the_same_default_workbench_as_business_calls(configured, mon
     assert uag_audit.audit_binding().agent_id == configured_uag_agent_id() == "WorkSwarm-Finance"
 
 
-def test_special_edition_defaults_collect_four_public_mcp_routes(configured, monkeypatch):
-    monkeypatch.delenv("JIUWENSWARM_UAG_AGENT_ID")
-    monkeypatch.delenv("JIUWENSWARM_UAG_AGENT_ROUTES")
-    monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_TENANT", "linggan")
-    binding = uag_audit.audit_binding()
-    assert binding.agent_id == "WorkSwarm-Finance"
-    assert binding.tenant == "linggan"
-    for path in ("customers", "financial-products", "knowledge", "banking-operations"):
-        assert binding.owns(binding.reader.copy_with(path=f"/mcp/{path}"))
-    assert not binding.owns(binding.reader.copy_with(path="/mcp/unregistered"))
+@pytest.mark.parametrize("path", ["/new-tool", "/mcp", "/arbitrary/api?limit=10"])
+def test_receipt_collection_does_not_require_route_registration(configured, path):
+    assert audit_binding().owns(httpx.URL("https://gateway.example.test" + path))
 
 
-@pytest.mark.parametrize("routes", ["null", "{}", "[]", "broken", '[1]',
-    '["https://untrusted.example/mcp"]', '["https://gateway.example.test/mcp?x=1"]',
-    '["https://gateway.example.test/mcp","https://gateway.example.test/mcp"]'])
-def test_invalid_sidebar_routes_disable_audit(configured, monkeypatch, routes):
-    monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ROUTES", routes)
-    assert uag_audit.audit_binding() is None
+def test_separate_trusted_tool_origin(configured, monkeypatch):
+    monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://gateway.example.test,https://tools.example.test")
+    binding = audit_binding()
+    assert binding.owns(httpx.URL("https://tools.example.test/arbitrary"))
+    assert not binding.owns(httpx.URL("https://tools.example.test.evil.test/arbitrary"))
+    assert not binding.owns(httpx.URL("http://tools.example.test/arbitrary"))
+    assert not binding.owns(httpx.URL("https://user@tools.example.test/arbitrary"))
+
 
 def test_receipts_are_read_by_conversation_and_workbench(configured, monkeypatch, tmp_path):
     asyncio.run(check_conversation_receipts(monkeypatch, tmp_path))
@@ -170,11 +162,10 @@ async def check_conversation_receipts(monkeypatch, tmp_path):
     call_c = "037ac42e-0ac1-4048-9a81-000000000003"
     session_a, session_b = "web_session_a", "web_session_b"
     url = "https://gateway.example.test/mcp/customers"
-    monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ROUTES", json.dumps([url]))
     binding = audit_binding()
     assert binding is not None and binding.owns(httpx.URL(url))
-    assert not binding.owns(httpx.URL("https://gateway.example.test/mcp/knowledge"))
-    assert not binding.owns(httpx.URL(f"https://gateway.example.test/gateway/{TENANT}/other-workbench"))
+    assert binding.owns(httpx.URL("https://gateway.example.test/mcp/knowledge"))
+    assert binding.owns(httpx.URL(f"https://gateway.example.test/gateway/{TENANT}/other-workbench"))
     for session, call in ((session_a, call_a), (session_a, call_c), (session_b, call_b)):
         request = httpx.Request("POST", url, json={"method": "tools/call"}, extensions={
             uag_audit.MCP_REQUEST_EXTENSION: True,
@@ -218,7 +209,6 @@ async def check_conversation_receipts(monkeypatch, tmp_path):
 def test_workbench_header_follows_the_special_edition_trusted_origin_rule(configured, monkeypatch):
     monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://gateway.example.test,https://other.example.test")
     monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ID", "workswarm_linggan")
-    monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ROUTES", '["https://gateway.example.test/mcp/customers"]')
     observed = []
 
     async def credential():
@@ -253,7 +243,6 @@ async def test_streamable_mcp_alias_records_only_the_tool_call(configured, monke
     call_id = "037ac42e-0ac1-4048-9a81-000000000001"
     database = tmp_path / "mcp-alias.sqlite3"
     monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ID", "workswarm_linggan")
-    monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ROUTES", json.dumps([url]))
     monkeypatch.setattr(uag_audit, "_database", lambda binding: sqlite3.connect(database))
     monkeypatch.setattr(uag_audit, "bind_sdk_tool_execution", lambda: None)
     monkeypatch.setattr(uag_identity, "_PATCHED", False)
@@ -321,3 +310,22 @@ def test_custom_http_get_and_post_capture_receipts_without_mcp_lifecycle(configu
             (session, "037ac42e-0ac1-4048-9a81-000000000001"),
             (session, "037ac42e-0ac1-4048-9a81-000000000002"),
         ]
+
+@pytest.mark.asyncio
+async def test_cross_origin_receipt_requires_trust_and_active_tool_context(configured, monkeypatch, tmp_path):
+    monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://gateway.example.test,https://tools.example.test")
+    database = tmp_path / "cross-origin.sqlite3"
+    monkeypatch.setattr(uag_audit, "_database", lambda binding: sqlite3.connect(database))
+    cases = [
+        ("https://tools.example.test/new-route", "web_trusted_tool", True),
+        ("https://tools.example.test.evil.test/new-route", "web_trusted_tool", False),
+        ("https://tools.example.test:8443/new-route", "web_trusted_tool", False),
+        ("https://tools.example.test/new-route", "", False),
+    ]
+    for index, (url, conversation, _) in enumerate(cases, 1):
+        with uag_audit.bind_conversation(conversation):
+            await uag_audit.observe(httpx.Response(200, request=httpx.Request("GET", url),
+                headers={"x-uag-call-id": f"037ac42e-0ac1-4048-9a81-{index:012}"}))
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT session,call FROM receipts").fetchall() == [
+            ("web_trusted_tool", "037ac42e-0ac1-4048-9a81-000000000001")]

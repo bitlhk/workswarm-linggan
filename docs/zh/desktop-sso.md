@@ -75,6 +75,8 @@ UAG 必须自行验证凭据及授权；本仓没有修改 UAG，不能仅凭身
 
 业务请求和审计查询共用 `configured_uag_agent_id()`。保留特殊版现有的 `JIUWENSWARM_UAG_AGENT_ID` 配置与默认值。调用号按租户、工作台及对话 Session 隔离保存，UAG 仍检查真实员工、成员身份和当前审计权限。未携带工作台头的请求仍由 UAG 拒绝，客户端默认值不代表自动授权。
 
-`JIUWENSWARM_UAG_AGENT_ROUTES` 可配置完整 HTTPS 地址 JSON 数组，限定哪些工具响应进入右栏。不设置时，默认采集审计网关上的 `/mcp/customers`、`/mcp/financial-products`、`/mcp/knowledge`、`/mcp/banking-operations`。自建 `/gateway/...` 地址需显式加入此数组。身份头仍遵循特殊版现行规则，只注入受信 UAG 来源，离开该来源时移除。
+右栏通过当前工具调用的会话上下文关联可信网关响应中的 `X-UAG-Call-Id`，不内置业务工具地址，也不维护工具路径清单。来源必须符合 `JIUWENSWARM_UAG_ORIGINS` 的 HTTPS 主机及端口精确匹配；工具入口与审计入口不同时，两者都必须显式列为可信来源。审计查询固定使用所配置审计来源的 `/v1/audit/receipts`，仍由 UAG 按当前员工、工作台和调用号检查权限。普通 HTTP 调用按当前工具上下文关联；Streamable HTTP 仅关联 `tools/call`，初始化、发现及事件流不进入右栏。
+
+本地审计数据库按审计接口地址、租户和工作台 ID 分区，同一配置下的对话按 Session 分开。它不提供切换员工后的完整本地数据隔离；这需要与历史对话、附件和运行状态统一建设。开发阶段改变分区配置会新建数据库，不迁移旧缓存。
 
 上线时应在 `linggan` 下核对 `WorkSwarm-Finance` 的成员、资源及调用/审计权限，不根据字符串相似度自动合并旧工作台或复制授权。

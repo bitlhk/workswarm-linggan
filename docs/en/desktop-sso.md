@@ -87,13 +87,19 @@ calls and audit queries share the upstream `configured_uag_agent_id()` function
 and its `JIUWENSWARM_UAG_AGENT_ID` override. Every employee still signs in with
 their own Linggan identity; the ID header does not grant permission by itself.
 
-`JIUWENSWARM_UAG_AGENT_ROUTES` optionally lists exact HTTPS tool URLs whose call
-IDs are collected for the sidebar. Without this setting, collection covers the
-configured audit origin's four public paths: `/mcp/customers`,
-`/mcp/financial-products`, `/mcp/knowledge`, and `/mcp/banking-operations`.
-Explicitly add custom `/gateway/...` URLs to the array. Identity injection
-retains the special edition's trusted-origin rules and strips identity headers
-on redirects outside that allowlist.
+The sidebar associates `X-UAG-Call-Id` from a trusted gateway response with the
+active tool call's conversation. It contains no business route list. HTTPS host
+and port must exactly match `JIUWENSWARM_UAG_ORIGINS`; separate tool and audit
+origins must both be explicitly trusted. Queries use `/v1/audit/receipts` on the
+configured audit origin. UAG verifies the current employee, workbench and call
+IDs. HTTP tools use their active conversation context; Streamable HTTP records
+only `tools/call`, excluding initialization, discovery and event streams.
+
+The local database is partitioned by audit endpoint, tenant and workbench, with
+separate conversations inside each partition. This does not provide complete
+local isolation when switching employees; that must be addressed together with
+chat history, attachments and runtime state. During development, changed
+partition settings create a new database without migrating old caches.
 
 Receipts remain isolated by tenant, workbench and conversation. UAG checks the
 employee's current membership and audit permission and rejects missing workbench
