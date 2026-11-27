@@ -14,7 +14,7 @@ const temp = mkdtempSync(path.join(frontend, '.uag-audit-test-'));
 const outfile = path.join(temp, 'card.mjs');
 buildSync({ entryPoints: [path.join(frontend, 'src/components/ToolPanel/UagAuditPanel.tsx')], outfile,
   bundle: true, packages: 'external', platform: 'node', format: 'esm', jsx: 'automatic', loader: { '.css': 'empty' } });
-const { UagAuditCard } = await import(pathToFileURL(outfile));
+const { UagAuditCard, isReceipt } = await import(pathToFileURL(outfile));
 const i18n = createInstance();
 await i18n.init({ lng: 'zh', resources: {
   zh: { translation: JSON.parse(readFileSync(path.join(frontend, 'src/i18n/locales/zh.json'))) },
@@ -23,6 +23,13 @@ await i18n.init({ lng: 'zh', resources: {
 const base = { callId:'synthetic-call',traceId:'synthetic-trace',appId:'app-1',appName:'财富顾问工作台',agentName:'财富助手',resourceName:'MCP',
   toolName:'wealth_assistant_customer_detail',occurredAt:'2026-11-25T09:19:00Z',durationMs:123, phase:'RESPONSE' };
 const render = (extra) => renderToStaticMarkup(React.createElement(I18nextProvider,{i18n},React.createElement(UagAuditCard,{row:{...base,...extra}})));
+test('special edition workbench receipt passes validation without aliasing an application', () => {
+  const row = {...base, appId: undefined, appName: undefined, agentId: 'WorkSwarm-Finance', outcome: 'released'};
+  assert.equal(isReceipt(row), true);
+  assert.equal(isReceipt({...row, appId: 'old-app'}), false);
+  assert.equal(isReceipt({...row, agentId: ' WorkSwarm-Finance'}), false);
+  assert.equal(isReceipt({...row, agentId: 'a/b'}), false);
+});
 test('released card is compact and displays the registered tool identifier', () => {
   const html=render({outcome:'released'});
   assert.match(html,/data-outcome="released"/);
@@ -37,6 +44,13 @@ test('older receipts display the available name without a separator', () => {
   const html = render({ outcome: 'released', appName: '旧版应用', agentName: undefined });
   assert.match(html, /旧版应用/);
   assert.doesNotMatch(html, /旧版应用 \/ /);
+});
+test('workbench receipts render the trusted Agent without an application', () => {
+  const html = render({ outcome: 'released', appId: null, appName: null,
+    agentId: 'workswarm_linggan', agentName: '灵感实操工作台' });
+  assert.match(html, /灵感实操工作台/);
+  assert.match(html, /<code>workswarm_linggan<\/code>/);
+  assert.doesNotMatch(html, /null \/|财富顾问工作台/);
 });
 test('upstream MCP and HTTP failures identify the source and stage', () => {
   const html=render({outcome:'failed',reasonCode:'UPSTREAM_MCP_TOOL_FAILED'});

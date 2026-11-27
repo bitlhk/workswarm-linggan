@@ -27,35 +27,27 @@ _LOGGER = logging.getLogger(__name__)
 class AuditBinding:
     reader: httpx.URL
     tenant: str
+    agent_id: str
 
     def owns(self, url: httpx.URL) -> bool:
-        return (
-            url.scheme == self.reader.scheme and url.host == self.reader.host
-            and (url.port or 443) == (self.reader.port or 443) and not url.userinfo
-            and url.path.startswith(f"/gateway/{self.tenant}/")
-        )
+        """Accept receipt IDs only from a configured trusted gateway origin."""
+        from jiuwenswarm.common.uag_identity import is_uag_url
+
+        return is_uag_url(url)
 
 
 def audit_binding() -> AuditBinding | None:
-    from jiuwenswarm.common.uag_identity import configured_uag_tenant, parse_trusted_origin
+    from jiuwenswarm.common.uag_identity import (
+        configured_uag_tenant, configured_uag_agent_id, is_uag_url, parse_trusted_origin,
+    )
 
     try:
         reader = parse_trusted_origin(os.environ.get("JIUWENSWARM_UAG_AUDIT_ORIGIN", ""))
         tenant = configured_uag_tenant()
-        if tenant is None:
+        if tenant is None or not is_uag_url(reader):
             return None
-        return AuditBinding(reader.copy_with(path=_AUDIT_PATH), tenant)
-    except (ValueError, httpx.InvalidURL):
-        return None
-
-
-def readable_audit_binding() -> AuditBinding | None:
-    """Return the configured reader only when desktop identity can be forwarded."""
-    from jiuwenswarm.common.uag_identity import is_uag_url
-
-    binding = audit_binding()
-    try:
-        return binding if binding is not None and is_uag_url(binding.reader) else None
+        code = configured_uag_agent_id()
+        return AuditBinding(reader.copy_with(path=_AUDIT_PATH), tenant, code)
     except (ValueError, httpx.InvalidURL):
         return None
 
@@ -96,7 +88,7 @@ def _database(binding: AuditBinding):
     from jiuwenswarm.common.utils import get_user_workspace_dir
 
     profile = Path(get_user_workspace_dir()).resolve(strict=True)
-    scope = sha256(f"{binding.reader}\n{binding.tenant}".encode()).hexdigest()[:24]
+    scope = sha256(f"{binding.reader}\n{binding.tenant}\n{binding.agent_id}".encode()).hexdigest()[:24]
     return sqlite3.connect(profile / f"uag-audit-{scope}.sqlite3", timeout=1)
 
 
@@ -106,7 +98,7 @@ async def observe(response: httpx.Response) -> None:
     binding = audit_binding()
     if binding is None or not _CALL_ID.fullmatch(call_id) or not binding.owns(request.url):
         return
-    if request.extensions.get(MCP_REQUEST_EXTENSION) or request.url.path.endswith("/mcp"):
+    if request.extensions.get(MCP_REQUEST_EXTENSION):
         # Only the Streamable HTTP tools/call hook provides a conversation.
         session = request.extensions.get(MCP_SESSION_EXTENSION, "")
         if request.method != "POST" or not session:
@@ -133,7 +125,7 @@ async def read_conversation(session_id: str) -> list[dict]:
     from jiuwenswarm.common.uag_identity import protect_client
     import ssl
 
-    binding = readable_audit_binding()
+    binding = audit_binding()
     if binding is None or not _SESSION_ID.fullmatch(session_id):
         raise ValueError("Audit unavailable")
     try:

@@ -77,3 +77,31 @@ is included here.
 Mocked login, real loopback bridge HTTP, destination checks and regression tests
 pass. Real account login, production UAG and graphical desktop behavior across
 platforms still require verification. No virtual desktop has been installed.
+
+
+## Team workbench access to UAG
+
+The special edition uses `X-UAG-AGENT-ID: WorkSwarm-Finance` and
+`X-UAG-TENANT-ID: linggan`. Preserve the ID exactly, including case. Business
+calls and audit queries share the upstream `configured_uag_agent_id()` function
+and its `JIUWENSWARM_UAG_AGENT_ID` override. Every employee still signs in with
+their own Linggan identity; the ID header does not grant permission by itself.
+
+The sidebar associates `X-UAG-Call-Id` from a trusted gateway response with the
+active tool call's conversation. It contains no business route list. HTTPS host
+and port must exactly match `JIUWENSWARM_UAG_ORIGINS`; separate tool and audit
+origins must both be explicitly trusted. Queries use `/v1/audit/receipts` on the
+configured audit origin. UAG verifies the current employee, workbench and call
+IDs. HTTP tools use their active conversation context; Streamable HTTP records
+only `tools/call`, excluding initialization, discovery and event streams.
+
+The local database is partitioned by audit endpoint, tenant and workbench, with
+separate conversations inside each partition. This does not provide complete
+local isolation when switching employees; that must be addressed together with
+chat history, attachments and runtime state. During development, changed
+partition settings create a new database without migrating old caches.
+
+Receipts remain isolated by tenant, workbench and conversation. UAG checks the
+employee's current membership and audit permission and rejects missing workbench
+headers. Verify resource bindings and membership for `linggan/WorkSwarm-Finance`
+before deployment; never alias or copy grants from an older workbench by name.
