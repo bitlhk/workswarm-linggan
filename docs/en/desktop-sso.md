@@ -83,6 +83,7 @@ At launch, set `JIUWENSWARM_UAG_AGENT_ID` and `JIUWENSWARM_UAG_AGENT_ROUTES`.
 The latter is a JSON array of exact, published HTTPS endpoints on trusted UAG
 origins. The host adds `X-UAG-AGENT-ID` to those endpoints and to batch receipt
 queries at the configured audit origin. The gateway returns only the
-employee's receipts for that workbench. Tool requests preserve upstream
-credentials. Leave both values unset for existing integrations. Publish the
-matching UAG routes before enabling the settings on a team deployment.
+employee's authorized receipts for that workbench. WorkSwarm submits only the
+call IDs it has collected for the current conversation. UAG rejects audit
+queries without a workbench ID. Tool requests preserve upstream credentials.
+Publish the matching UAG routes before enabling the settings.

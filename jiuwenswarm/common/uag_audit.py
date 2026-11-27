@@ -27,46 +27,32 @@ _LOGGER = logging.getLogger(__name__)
 class AuditBinding:
     reader: httpx.URL
     tenant: str
-    agent_id: str | None = None
-    tool_routes: frozenset[httpx.URL] = frozenset()
+    agent_id: str
+    tool_routes: frozenset[httpx.URL]
 
     def owns(self, url: httpx.URL) -> bool:
-        same_origin = (
+        return (
             url.scheme == self.reader.scheme and url.host == self.reader.host
             and (url.port or 443) == (self.reader.port or 443) and not url.userinfo
+            and url.copy_with(query=None, fragment=None) in self.tool_routes
         )
-        if not same_origin:
-            return False
-        if self.agent_id is not None:
-            return url.copy_with(query=None, fragment=None) in self.tool_routes
-        return url.path.startswith(f"/gateway/{self.tenant}/")
 
 
 def audit_binding() -> AuditBinding | None:
-    from jiuwenswarm.common.uag_identity import configured_uag_tenant, configured_workbench, parse_trusted_origin
+    from jiuwenswarm.common.uag_identity import (
+        configured_uag_tenant, configured_workbench, is_uag_url, parse_trusted_origin,
+    )
 
     try:
         reader = parse_trusted_origin(os.environ.get("JIUWENSWARM_UAG_AUDIT_ORIGIN", ""))
         tenant = configured_uag_tenant()
-        if tenant is None:
+        if tenant is None or not is_uag_url(reader):
             return None
-        reader = reader.copy_with(path=_AUDIT_PATH)
         workbench = configured_workbench()
-        if workbench is not None:
-            code, routes = workbench
-            return AuditBinding(reader, tenant, code, frozenset(routes))
-        return AuditBinding(reader, tenant)
-    except (ValueError, httpx.InvalidURL):
-        return None
-
-
-def readable_audit_binding() -> AuditBinding | None:
-    """Return the configured reader only when desktop identity can be forwarded."""
-    from jiuwenswarm.common.uag_identity import is_uag_url
-
-    binding = audit_binding()
-    try:
-        return binding if binding is not None and is_uag_url(binding.reader) else None
+        if workbench is None:
+            return None
+        code, routes = workbench
+        return AuditBinding(reader.copy_with(path=_AUDIT_PATH), tenant, code, frozenset(routes))
     except (ValueError, httpx.InvalidURL):
         return None
 
@@ -107,10 +93,7 @@ def _database(binding: AuditBinding):
     from jiuwenswarm.common.utils import get_user_workspace_dir
 
     profile = Path(get_user_workspace_dir()).resolve(strict=True)
-    scope_key = f"{binding.reader}\n{binding.tenant}"
-    if binding.agent_id is not None:
-        scope_key += f"\n{binding.agent_id}"
-    scope = sha256(scope_key.encode()).hexdigest()[:24]
+    scope = sha256(f"{binding.reader}\n{binding.tenant}\n{binding.agent_id}".encode()).hexdigest()[:24]
     return sqlite3.connect(profile / f"uag-audit-{scope}.sqlite3", timeout=1)
 
 
@@ -147,7 +130,7 @@ async def read_conversation(session_id: str) -> list[dict]:
     from jiuwenswarm.common.uag_identity import protect_client
     import ssl
 
-    binding = readable_audit_binding()
+    binding = audit_binding()
     if binding is None or not _SESSION_ID.fullmatch(session_id):
         raise ValueError("Audit unavailable")
     try:

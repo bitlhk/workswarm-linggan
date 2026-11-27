@@ -19,11 +19,14 @@ TENANT = "finance-lab"
 def configured(monkeypatch):
     monkeypatch.delenv("JIUWENSWARM_WORKSWARM_UAT_AUDIT", raising=False)
     monkeypatch.delenv("JIUWENSWARM_SSO_ENABLED", raising=False)
-    monkeypatch.delenv("JIUWENSWARM_UAG_AGENT_ID", raising=False)
-    monkeypatch.delenv("JIUWENSWARM_UAG_AGENT_ROUTES", raising=False)
     monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://gateway.example.test")
     monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_ORIGIN", "https://gateway.example.test")
     monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_TENANT", TENANT)
+    monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ID", "workswarm_linggan")
+    monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ROUTES", json.dumps([
+        f"https://gateway.example.test/gateway/{TENANT}/customers/mcp",
+        f"https://gateway.example.test/gateway/{TENANT}/same-package/lookup",
+    ]))
 
 
 def test_receipts_use_the_configured_origin_and_tenant(configured):
@@ -93,7 +96,7 @@ def test_app_header_is_forwarded_without_using_audit_scope_as_a_request_filter(c
 
 def test_disabled_sso_does_not_send_receipts_to_the_audit_origin(configured, monkeypatch):
     monkeypatch.setenv("JIUWENSWARM_SSO_ENABLED", "0")
-    assert uag_audit.audit_binding() is not None
+    assert uag_audit.audit_binding() is None
     assert not uag_identity.trusted_origins()
     with pytest.raises(ValueError, match="Audit unavailable"):
         asyncio.run(uag_audit.read_conversation("web_session_A"))
@@ -130,27 +133,29 @@ def test_audit_endpoint_config_matches_read_availability(
     ]
 
 
-@pytest.mark.parametrize("workbench", [None, "workswarm_linggan"])
-def test_receipts_are_read_by_conversation_and_workbench(configured, monkeypatch, tmp_path, workbench):
-    asyncio.run(check_conversation_receipts(monkeypatch, tmp_path, workbench))
+def test_audit_requires_the_host_workbench_id(configured, monkeypatch):
+    monkeypatch.delenv("JIUWENSWARM_UAG_AGENT_ID")
+    assert uag_audit.audit_binding() is None
+    with pytest.raises(ValueError, match="Audit unavailable"):
+        asyncio.run(uag_audit.read_conversation("web_session_A"))
+
+def test_receipts_are_read_by_conversation_and_workbench(configured, monkeypatch, tmp_path):
+    asyncio.run(check_conversation_receipts(monkeypatch, tmp_path))
 
 
-async def check_conversation_receipts(monkeypatch, tmp_path, workbench):
+async def check_conversation_receipts(monkeypatch, tmp_path):
     database = tmp_path / "receipts.sqlite3"
     monkeypatch.setattr(uag_audit, "_database", lambda binding: sqlite3.connect(database))
     call_a = "037ac42e-0ac1-4048-9a81-000000000001"
     call_b = "037ac42e-0ac1-4048-9a81-000000000002"
     call_c = "037ac42e-0ac1-4048-9a81-000000000003"
     session_a, session_b = "web_session_a", "web_session_b"
-    url = f"https://gateway.example.test/gateway/{TENANT}/same-package/mcp"
-    if workbench is not None:
-        url = "https://gateway.example.test/mcp/customers"
-        monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ID", workbench)
-        monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ROUTES", json.dumps([url]))
-        binding = audit_binding()
-        assert binding is not None and binding.owns(httpx.URL(url))
-        assert not binding.owns(httpx.URL("https://gateway.example.test/mcp/knowledge"))
-        assert not binding.owns(httpx.URL(f"https://gateway.example.test/gateway/{TENANT}/other-workbench"))
+    url = "https://gateway.example.test/mcp/customers"
+    monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ROUTES", json.dumps([url]))
+    binding = audit_binding()
+    assert binding is not None and binding.owns(httpx.URL(url))
+    assert not binding.owns(httpx.URL("https://gateway.example.test/mcp/knowledge"))
+    assert not binding.owns(httpx.URL(f"https://gateway.example.test/gateway/{TENANT}/other-workbench"))
     for session, call in ((session_a, call_a), (session_a, call_c), (session_b, call_b)):
         request = httpx.Request("POST", url, json={"method": "tools/call"}, extensions={
             uag_audit.MCP_REQUEST_EXTENSION: True,
@@ -166,7 +171,7 @@ async def check_conversation_receipts(monkeypatch, tmp_path, workbench):
         assert payload["tenantId"] == TENANT
         assert request.headers["X-UAG-TENANT-ID"] == TENANT
         assert request.headers["X-UAG-USER-IDENTITY"] == "audit-session"
-        assert request.headers.get("X-UAG-AGENT-ID") == workbench
+        assert request.headers["X-UAG-AGENT-ID"] == "workswarm_linggan"
         if set(payload["callIds"]) == {call_a, call_c}:
             # The reader may omit an otherwise requested receipt. A response must
             # never supply another conversation's receipt or duplicate a card.

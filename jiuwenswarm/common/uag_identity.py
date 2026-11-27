@@ -167,9 +167,9 @@ async def inject_uag_identity(request: httpx.Request) -> None:
             request.headers[TENANT_ID_HEADER] = tenant
         agent = configured_workspace_agent(request.url)
         if agent is None and request.method == "POST":
-            from jiuwenswarm.common.uag_audit import readable_audit_binding
+            from jiuwenswarm.common.uag_audit import audit_binding
 
-            binding = readable_audit_binding()
+            binding = audit_binding()
             if binding is not None and request.url == binding.reader:
                 agent = binding.agent_id
         if agent is not None:

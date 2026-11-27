@@ -69,4 +69,4 @@ UAG 必须自行验证凭据及授权；本仓没有修改 UAG，不能仅凭身
 
 团队的整套 WorkSwarm 工作台在 UAG 中登记为一个 Agent。同一工作台的插件共用此 ID，成员仍用自己的灵感账号登录。课程和对外展示的专版可以配置 `workswarm_linggan`，其他团队的专版由部署者设置自己的 ID。
 
-在启动专版时同时设置 `JIUWENSWARM_UAG_AGENT_ID` 和 `JIUWENSWARM_UAG_AGENT_ROUTES`。后者是已发布的完整 HTTPS 地址 JSON 数组，这些地址必须属于受信 UAG 来源。宿主向这些工具地址和配置的审计查询入口发送同一个 `X-UAG-AGENT-ID`，同时携带当前员工身份和租户。工具调用保留源端自己的鉴权。审计查询仅返回当前工作台内获准查看的本人回执。两项均为空时沿用原接入方式。启用此配置前需发布支持此工作台的 UAG 路由。
+在启动专版时同时设置 `JIUWENSWARM_UAG_AGENT_ID` 和 `JIUWENSWARM_UAG_AGENT_ROUTES`。后者是已发布的完整 HTTPS 地址 JSON 数组，这些地址必须属于受信 UAG 来源。宿主向这些工具地址和配置的审计查询入口发送同一个 `X-UAG-AGENT-ID`。工具调用保留源端自己的鉴权。右栏按当前对话 Session 收集调用号。UAG 核验当前员工、租户和工作台，只返回获准查看的本人回执。缺少工作台 ID 时，UAG 拒绝审计查询。启用此配置前需发布支持此工作台的 UAG 路由。
