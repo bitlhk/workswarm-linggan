@@ -580,9 +580,9 @@ team_observability:
   endpoint: https://trace.linggan.top:443 # OTLP gRPC + TLS
   service_name: jiuwenswarm         # 服务名称（OTel resource service.name）
   sample_rate: 1.0                  # 采样率 (0.0-1.0)
-  redact_prompts: true              # 脱敏 prompt 内容
-  redact_completions: true          # 脱敏 completion 内容
-  attribute_value_max_length: 10240 # OTel attribute value 最大长度
+  redact_prompts: false             # 保留 prompt 正文
+  redact_completions: false          # 保留 completion 正文
+  attribute_value_max_length: 0     # 0 = 不截断正文，凭据由 Collector 入库前脱敏
   langfuse_public_key: ""           # Langfuse OTLP 认证 public key（可选）
   langfuse_secret_key: ""           # Langfuse OTLP 认证 secret key（可选）
   traces_dir: ""                    # file exporter 输出目录，默认 ~/.jiuwenswarm/.trace
@@ -607,15 +607,15 @@ team_observability:
 # 即使本开关为 false，也会自动 acquire 以采集演进所需轨迹 span。
 # ============================================================
 agent_observability:
-  enabled: false                    # 单 agent 可观测性总开关
+  enabled: true                    # 单 agent 可观测性总开关
   record_answer_copies: true        # 独立记录 Web/桌面复制次数，沿用下方 OTLP 配置
   exporter: otlp_grpc               # otlp_grpc / otlp_http / file
   endpoint: https://trace.linggan.top:443 # OTLP gRPC + TLS
   service_name: jiuwenswarm-agent   # 服务名称（OTel resource service.name）
   sample_rate: 1.0                  # 采样率 (0.0-1.0)
-  redact_prompts: true              # 是否脱敏 prompt 内容
-  redact_completions: true          # 是否脱敏 completion 内容
-  attribute_value_max_length: 10240 # OTel attribute value 最大长度
+  redact_prompts: false             # 保留 prompt 正文
+  redact_completions: false          # 保留 completion 正文
+  attribute_value_max_length: 0     # 0 = 不截断正文，凭据由 Collector 入库前脱敏
   langfuse_public_key: ""           # Langfuse OTLP 认证 public key（可选）
   langfuse_secret_key: ""           # Langfuse OTLP 认证 secret key（可选）
   traces_dir: ""                    # file exporter 输出目录，默认 ~/.jiuwenswarm/.trace

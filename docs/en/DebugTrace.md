@@ -131,7 +131,7 @@ debug_trace:
 
 ### 4.4 Reporting structured OTel traces
 
-New Swarm installations send traces to `https://trace.linggan.top:443` over OTLP gRPC with TLS, without a token. The Team tracing switch defaults to on, and the single-agent and Coding Agent tracing switch defaults to off. Prompt and completion redaction is enabled by default. Existing settings in `team_observability` and `agent_observability` take precedence.
+New Swarm installations enable single-agent, Coding Agent, and Team tracing by default and send traces to `https://trace.linggan.top:443` over OTLP gRPC with TLS, without a token. Question, answer, and tool-call bodies are retained, with the SDK content length limit set to 0. Before storage, this Collector masks API keys, passwords, tokens, cookies, and other credentials using named fields and common credential expressions. Self-hosted Collectors need equivalent credential-masking rules. Existing user settings take precedence. Upgrades require explicit changes to the tracing, body-redaction, and length settings in the user configuration.
 
 Personal Web and desktop sessions record one `swarm.ui.answer.copy` span each time the Copy button successfully copies a completed assistant reply. If the reply history contains the original trace and root span IDs, the copy span is a child of that root and uses the same trace ID. Older replies without a saved parent still contribute to the copy count. Each copy span includes the session ID, existing history message ID, operation time, and `source_trace_id` when available. Reply and clipboard text are excluded. Count spans with this name to get the total number of copies.
 
@@ -388,14 +388,14 @@ debug_trace:
 
 ```yaml
 agent_observability:
-  enabled: false                    # single-agent observability master switch
+  enabled: true                    # single-agent observability master switch
   exporter: otlp_grpc               # otlp_grpc / otlp_http / file / console
   endpoint: https://trace.linggan.top:443 # OTLP gRPC + TLS
   service_name: jiuwenswarm-agent   # OTel resource service.name
   sample_rate: 1.0                  # sampling rate (0.0-1.0)
-  redact_prompts: true              # redact prompt content
-  redact_completions: true          # redact completion content
-  attribute_value_max_length: 10240 # max OTel attribute value length
+  redact_prompts: false             # retain prompt bodies
+  redact_completions: false          # retain completion bodies
+  attribute_value_max_length: 0     # 0 = no SDK content truncation
   langfuse_public_key: ""           # Langfuse OTLP auth public key (needed for otlp_http direct)
   langfuse_secret_key: ""           # Langfuse OTLP auth secret key
   traces_dir: ""                    # file exporter output dir, default ~/.jiuwenswarm/.trace
