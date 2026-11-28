@@ -1,0 +1,73 @@
+name: macOS private test package
+
+on:
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Target Mac architecture
+        type: choice
+        options:
+          - arm64
+          - x86_64
+        default: arm64
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-test-${{ github.ref }}-${{ inputs.architecture }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ${{ inputs.architecture == 'arm64' && 'macos-15' || 'macos-15-intel' }}
+    timeout-minutes: 90
+    env:
+      SIGN_IDENTITY: '-'
+      NOTARIZE: '0'
+      UV_PYTHON: '3.11'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # LFS objects are documentation videos, not desktop runtime assets.
+          lfs: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.9.5'
+      - name: Check target and lock
+        env:
+          TARGET_ARCH: ${{ inputs.architecture }}
+        run: |
+          test "$(uname -m)" = "$TARGET_ARCH"
+          uv lock --check
+      - name: Build using the upstream macOS script
+        run: bash scripts/build-macos.sh
+      - name: Record package identity
+        run: |
+          mkdir -p dist/test-delivery
+          git rev-parse HEAD > dist/test-delivery/SOURCE_COMMIT.txt
+          uname -sm > dist/test-delivery/BUILD_PLATFORM.txt
+          uv --version > dist/test-delivery/BUILD_TOOLS.txt
+          node --version >> dist/test-delivery/BUILD_TOOLS.txt
+          npm --version >> dist/test-delivery/BUILD_TOOLS.txt
+          cp uv.lock dist/test-delivery/uv.lock
+          found=0
+          for file in dist/*.dmg; do
+            test -f "$file" || continue
+            found=1
+            target="dist/test-delivery/$(basename "$file" .dmg)-$(uname -m)-${GITHUB_SHA:0:12}.dmg"
+            cp "$file" "$target"
+          done
+          test "$found" = 1
+          cd dist/test-delivery
+          shasum -a 256 *.dmg uv.lock > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workswarm-test-${{ inputs.architecture }}-${{ github.sha }}
+          path: dist/test-delivery/
+          if-no-files-found: error
+          retention-days: 7

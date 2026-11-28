@@ -53,13 +53,14 @@ generated: true
 | [jiuwenswarm/server/supervisor](#module-37) |
 | [jiuwenswarm/server/worker](#module-38) |
 | [scripts](#module-39) |
-| [tests/fixtures/ttse_plugin](#module-40) |
-| [tests/unit_tests/agentserver](#module-41) |
-| [tests/unit_tests/gateway](#module-42) |
-| [tests/unit_tests/personal_context](#module-43) |
-| [tests/unit_tests/server](#module-44) |
-| [tests/unit_tests/server/extensions](#module-45) |
-| [未分类](#module-46) |
+| [scripts/experiments/attachment_bridge](#module-40) |
+| [tests/fixtures/ttse_plugin](#module-41) |
+| [tests/unit_tests/agentserver](#module-42) |
+| [tests/unit_tests/gateway](#module-43) |
+| [tests/unit_tests/personal_context](#module-44) |
+| [tests/unit_tests/server](#module-45) |
+| [tests/unit_tests/server/extensions](#module-46) |
+| [未分类](#module-47) |
 
 <a id="module-1"></a>
 
@@ -462,13 +463,21 @@ generated: true
 
 <a id="module-40"></a>
 
+## scripts/experiments/attachment_bridge
+
+| ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
+|---|---|---|---|---|---|---|
+| [F_20261128_1901_attachment_bridge_experiment](features/F_20261128_1901_attachment_bridge_experiment.md) | feature | Workswarm MCP attachment bridge feasibility experiment | Employee Agent Bot | scripts/experiments/attachment_bridge, tests/unit_tests/agentserver | scripts/experiments/attachment_bridge/bridge.py, scripts/experiments/attachment_bridge/reader_mcp.py, scripts/experiments/attachment_bridge/core_probe.mjs, scripts/experiments/attachment_bridge/README.md, tests/unit_tests/agentserver/test_attachment_bridge_experiment.py, .github/workflows/macos-test.yml | 无独立 D：User approved local validation before a functional PR; this implementation is limited to feasibility and product wiring remains unfinished. |
+
+<a id="module-41"></a>
+
 ## tests/fixtures/ttse_plugin
 
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
 |---|---|---|---|---|---|---|
 | [B_20261031_1006_ttse-runtime-fixture](bugfix/tests/unit_tests/agentserver/B_20261031_1006_ttse-runtime-fixture.md) | B | TTSE runtime UT 使用版本化夹具修复整批 setup error | xinyang_bali | tests/unit_tests/agentserver, tests/unit_tests/server/extensions, tests/fixtures/ttse_plugin, scripts | tests/unit_tests/agentserver/test_ttse_plugin_runtime.py, tests/unit_tests/server/extensions/test_ttse_plugin_package.py, tests/unit_tests/conftest.py, tests/fixtures/ttse_plugin/manifest.json, tests/fixtures/ttse_plugin/config.yaml, tests/fixtures/ttse_plugin/rails/ttse_plugin_rail.py, scripts/package_ttse_plugin.py | 无独立 D：修复用户报告的 CI 测试数据缺失，保持现有 plugin_runtime v1 与生产默认打包路径，无独立 D。 |
 
-<a id="module-41"></a>
+<a id="module-42"></a>
 
 ## tests/unit_tests/agentserver
 
@@ -477,8 +486,9 @@ generated: true
 | [B_20261031_1006_ttse-runtime-fixture](bugfix/tests/unit_tests/agentserver/B_20261031_1006_ttse-runtime-fixture.md) | B | TTSE runtime UT 使用版本化夹具修复整批 setup error | xinyang_bali | tests/unit_tests/agentserver, tests/unit_tests/server/extensions, tests/fixtures/ttse_plugin, scripts | tests/unit_tests/agentserver/test_ttse_plugin_runtime.py, tests/unit_tests/server/extensions/test_ttse_plugin_package.py, tests/unit_tests/conftest.py, tests/fixtures/ttse_plugin/manifest.json, tests/fixtures/ttse_plugin/config.yaml, tests/fixtures/ttse_plugin/rails/ttse_plugin_rail.py, scripts/package_ttse_plugin.py | 无独立 D：修复用户报告的 CI 测试数据缺失，保持现有 plugin_runtime v1 与生产默认打包路径，无独立 D。 |
 | [B_20261031_1048_ttse-core-dependent-ut](bugfix/tests/unit_tests/agentserver/B_20261031_1048_ttse-core-dependent-ut.md) | B | 暂时移除依赖未合入 core 工厂能力的插件 UT | xinyang_bali | tests/unit_tests/agentserver | tests/unit_tests/agentserver/test_ttse_plugin_runtime.py | 无独立 D：用户明确要求暂时删除依赖 core 的相关 UT，不调整依赖或运行实现，无独立 D。 |
 | [B_20261116_1701_my-plugin-installed-only](bugfix/jiuwenswarm/server/runtime/B_20261116_1701_my-plugin-installed-only.md) | B | 未安装插件草稿混入我的扩展并显示安装按钮 | lizhiyuan | jiuwenswarm/server/runtime, jiuwenswarm/channels/web/frontend, tests/unit_tests/agentserver | jiuwenswarm/server/runtime/extension_package_manager.py, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MarketplacePage.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MyMarketCard.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MarketCard.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/PluginDetailPage.tsx, tests/unit_tests/server/extensions/test_extension_package_hub.py, jiuwenswarm/channels/web/frontend/tests/pluginMineActions.test.mjs, jiuwenswarm/channels/web/frontend/tests/pluginDetailInstall.test.mjs, jiuwenswarm/channels/web/frontend/tests/pluginInstallConcurrency.test.mjs, tests/unit_tests/agentserver/test_paid_search_configuration.py, tests/unit_tests/agentserver/test_deep_adapter_empty_run_guard.py | 无独立 D：用户在本次对话明确确认插件列表归属及按钮策略，属于现有市场行为的小范围修复，无独立设计文档。 |
+| [F_20261128_1901_attachment_bridge_experiment](features/F_20261128_1901_attachment_bridge_experiment.md) | feature | Workswarm MCP attachment bridge feasibility experiment | Employee Agent Bot | scripts/experiments/attachment_bridge, tests/unit_tests/agentserver | scripts/experiments/attachment_bridge/bridge.py, scripts/experiments/attachment_bridge/reader_mcp.py, scripts/experiments/attachment_bridge/core_probe.mjs, scripts/experiments/attachment_bridge/README.md, tests/unit_tests/agentserver/test_attachment_bridge_experiment.py, .github/workflows/macos-test.yml | 无独立 D：User approved local validation before a functional PR; this implementation is limited to feasibility and product wiring remains unfinished. |
 
-<a id="module-42"></a>
+<a id="module-43"></a>
 
 ## tests/unit_tests/gateway
 
@@ -486,7 +496,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261031_1038_cron-migration-ut](bugfix/tests/unit_tests/B_20261031_1038_cron-migration-ut.md) | B | cron 会话迁移的实时流测试与类清点兼容修复 | kdgmpw | tests/unit_tests/gateway, tests/unit_tests/personal_context | tests/unit_tests/gateway/test_cron_live_bus.py, tests/unit_tests/personal_context/test_closed_class_inventory.py | 无独立 D：对现有测试契约和解释器兼容性的小范围修复，无独立设计。 |
 
-<a id="module-43"></a>
+<a id="module-44"></a>
 
 ## tests/unit_tests/personal_context
 
@@ -494,7 +504,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261031_1038_cron-migration-ut](bugfix/tests/unit_tests/B_20261031_1038_cron-migration-ut.md) | B | cron 会话迁移的实时流测试与类清点兼容修复 | kdgmpw | tests/unit_tests/gateway, tests/unit_tests/personal_context | tests/unit_tests/gateway/test_cron_live_bus.py, tests/unit_tests/personal_context/test_closed_class_inventory.py | 无独立 D：对现有测试契约和解释器兼容性的小范围修复，无独立设计。 |
 
-<a id="module-44"></a>
+<a id="module-45"></a>
 
 ## tests/unit_tests/server
 
@@ -502,7 +512,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261110_1849_group-lock-cancellation](bugfix/jiuwenswarm/server/runtime/B_20261110_1849_group-lock-cancellation.md) | B | 群任务取消期间等待文件锁清理完成 | ShowHsiang | jiuwenswarm/server/runtime, tests/unit_tests/server | jiuwenswarm/server/runtime/group_service.py, tests/unit_tests/server/test_group_lock.py, tests/conftest.py | 无独立 D：修复现有群锁的取消清理契约，不新增管理器或调整任务并发策略。 |
 
-<a id="module-45"></a>
+<a id="module-46"></a>
 
 ## tests/unit_tests/server/extensions
 
@@ -510,7 +520,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261031_1006_ttse-runtime-fixture](bugfix/tests/unit_tests/agentserver/B_20261031_1006_ttse-runtime-fixture.md) | B | TTSE runtime UT 使用版本化夹具修复整批 setup error | xinyang_bali | tests/unit_tests/agentserver, tests/unit_tests/server/extensions, tests/fixtures/ttse_plugin, scripts | tests/unit_tests/agentserver/test_ttse_plugin_runtime.py, tests/unit_tests/server/extensions/test_ttse_plugin_package.py, tests/unit_tests/conftest.py, tests/fixtures/ttse_plugin/manifest.json, tests/fixtures/ttse_plugin/config.yaml, tests/fixtures/ttse_plugin/rails/ttse_plugin_rail.py, scripts/package_ttse_plugin.py | 无独立 D：修复用户报告的 CI 测试数据缺失，保持现有 plugin_runtime v1 与生产默认打包路径，无独立 D。 |
 
-<a id="module-46"></a>
+<a id="module-47"></a>
 
 ## 未分类
 
