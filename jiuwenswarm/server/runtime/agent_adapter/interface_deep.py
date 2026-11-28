@@ -2064,6 +2064,9 @@ class JiuWenSwarmDeepAdapter:
         # MCP Apps: tag UI-linked MCP tool results with an ``mcp_app`` block
         # (resourceUri + raw CallToolResult) for the web renderer. Idempotent.
         apply_mcp_apps_patch()
+        from jiuwenswarm.server.runtime.mcp.attachment_context import apply_attachment_transport_patch
+
+        apply_attachment_transport_patch()
         from jiuwenswarm.runtime.project_lsp import install_project_lsp_leases
         install_project_lsp_leases()
         self._kernel_identity = None
@@ -11943,6 +11946,22 @@ class JiuWenSwarmDeepAdapter:
             )
             return None
 
+    def _get_mcp_attachment_controller(self):
+        controller = getattr(self, "_mcp_attachment_controller", None)
+        if controller is None:
+            from jiuwenswarm.server.runtime.attachments.mcp_attachment_controller import McpAttachmentController
+
+            controller = McpAttachmentController(
+                lambda: getattr(self, "_registered_mcp_servers", {}),
+            )
+            self._mcp_attachment_controller = controller
+        return controller
+
+    def _build_mcp_attachment_approval_rail(self):
+        from jiuwenswarm.agents.harness.common.rails.mcp_attachment_approval_rail import McpAttachmentApprovalRail
+
+        return McpAttachmentApprovalRail(self._get_mcp_attachment_controller())
+
     def _resolve_cua_card_language(self) -> str:
         """Resolve the cua approval card language; read each time a card is raised."""
         return self._resolve_runtime_language()
@@ -12061,6 +12080,7 @@ class JiuWenSwarmDeepAdapter:
                 "_cua_delegation_approval_rail",
                 self._build_cua_delegation_approval_rail,
             ),
+            _RailBuildInfo("_mcp_attachment_approval_rail", self._build_mcp_attachment_approval_rail),
             *([_RailBuildInfo("_permission_rail", lambda: group["_permission_rail"])]
               if group is not None else self._permission_interrupt_rail_infos(config_base)),
             _RailBuildInfo(
@@ -15755,6 +15775,10 @@ class JiuWenSwarmDeepAdapter:
         else:
             await self.close_moa_runtime()
         finally:
+            attachment_controller = getattr(self, "_mcp_attachment_controller", None)
+            if attachment_controller is not None:
+                attachment_controller.close()
+                self._mcp_attachment_controller = None
             snapshot = getattr(self, "_rsi_selected_package_snapshot", None)
             if snapshot is not None:
                 snapshot.cleanup()
@@ -16452,6 +16476,9 @@ class JiuWenSwarmDeepAdapter:
             else None
         )
         if isinstance(retained_context, RootDecisionContext):
+            inputs = self._get_mcp_attachment_controller().prepare_inputs(
+                request, inputs, retained_context, external=False,
+            )
             prepared = put_root_decision_context_in_inputs(inputs, retained_context)
             return put_permission_owner_in_inputs(
                 prepared,
@@ -16484,6 +16511,9 @@ class JiuWenSwarmDeepAdapter:
             trusted_turns=trusted_turns,
             auto_review_block_reason=auto_review_block_reason,
         )
+        inputs = self._get_mcp_attachment_controller().prepare_inputs(
+            request, inputs, context, external=external_user_dispatch,
+        )
         prepared = put_root_decision_context_in_inputs(inputs, context)
         return put_permission_owner_in_inputs(prepared, TOOL_PERMISSION_CONTEXT.get())
 
@@ -16495,7 +16525,11 @@ class JiuWenSwarmDeepAdapter:
     ) -> dict[str, Any]:
         """Stamp the root context at the Host dispatch boundary."""
 
-        if not self._enable_auto_permission:
+        attachment_enabled = any(
+            (cfg.params or {}).get("attachment_bridge")
+            for cfg in getattr(self, "_registered_mcp_servers", {}).values()
+        )
+        if not self._enable_auto_permission and not attachment_enabled:
             return inputs
         return self._with_root_context(
             request,

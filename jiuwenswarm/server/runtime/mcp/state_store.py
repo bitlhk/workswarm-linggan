@@ -45,6 +45,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from jiuwenswarm.common.mcp_attachment_contract import validate_attachment_bridge
 from jiuwenswarm.common.utils import get_workspace_dir  # re-export for test patches
 
 logger = logging.getLogger(__name__)
@@ -307,6 +308,13 @@ def upsert_mcp_record(
                   "timeout_s", "server_id_scope"):
             if k in entry:
                 record[k] = entry[k]
+        # Upsert replaces this opt-in declaration; removing it must not retain
+        # stale grant configuration. State-only changes use set_mcp_state.
+        record.pop("attachment_bridge", None)
+        if "attachment_bridge" in entry:
+            if record.get("transport") != "stdio":
+                raise ValueError("ATTACHMENT_BRIDGE_CONFIG_INVALID")
+            record["attachment_bridge"] = validate_attachment_bridge(entry["attachment_bridge"])
         record["state"] = state
         if integration_type is not None:
             record["integration_type"] = integration_type
@@ -391,11 +399,18 @@ def record_to_mcp_entry(name: str, record: dict[str, Any]) -> dict[str, Any] | N
         or record.get("url")
         or record.get("command")
     )
+    bridge = None
+    if "attachment_bridge" in record:
+        if record.get("transport") != "stdio":
+            raise ValueError("ATTACHMENT_BRIDGE_CONFIG_INVALID")
+        bridge = validate_attachment_bridge(record["attachment_bridge"])
     if not has_mcp_host:
         return None
     entry: dict[str, Any] = {"name": n}
     transport = record.get("transport") or "streamable-http"
     entry["transport"] = transport
+    if bridge is not None:
+        entry["attachment_bridge"] = bridge
     for k in ("url", "headers", "command", "args", "env",
               "timeout_s", "server_id_scope"):
         if k in record and record[k] is not None:

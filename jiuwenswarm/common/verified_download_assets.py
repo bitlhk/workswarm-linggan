@@ -81,9 +81,12 @@ class VerifiedDownloadAssetOwner:
         file_name: str,
         expires_at: float,
         reference_only: bool = False,
+        max_bytes: int | None = None,
     ) -> VerifiedDownloadAsset:
         """Register delivery-time bytes, optionally without copying the source."""
 
+        if max_bytes is not None and (type(max_bytes) is not int or max_bytes < 0):
+            raise ValueError("download_asset_max_bytes_invalid")
         if reference_only:
             if type(expires_at) not in (int, float) or expires_at != 0:
                 raise ValueError("download_asset_reference_expiry_invalid")
@@ -103,6 +106,7 @@ class VerifiedDownloadAssetOwner:
             actual_size, actual_digest = self._copy_verified_source(
                 source,
                 None if reference_only else sealed_path,
+                max_bytes=max_bytes,
             )
             payload = {
                 "asset_id": asset_id,
@@ -283,6 +287,7 @@ class VerifiedDownloadAssetOwner:
     def _copy_verified_source(
         source: Path,
         destination: Path | None,
+        max_bytes: int | None = None,
     ) -> tuple[int, str]:
         try:
             source_stat = source.stat(follow_symlinks=False)
@@ -292,20 +297,30 @@ class VerifiedDownloadAssetOwner:
             raise ValueError("download_asset_source_not_file")
         read_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
         write_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-        source_fd = os.open(source, read_flags, 0o600)
+        source_fd = (
+            _open_bounded_source(source) if max_bytes is not None
+            else os.open(source, read_flags, 0o600)
+        )
         destination_fd: int | None = None
         try:
             opened_source_stat = os.fstat(source_fd)
             if not stat.S_ISREG(opened_source_stat.st_mode):
                 raise ValueError("download_asset_source_not_file")
+            if max_bytes is not None and opened_source_stat.st_size > max_bytes:
+                raise ValueError("download_asset_too_large")
             if destination is not None:
                 destination_fd = os.open(destination, write_flags, 0o600)
             digest = hashlib.sha256()
             copied = 0
             while True:
-                chunk = os.read(source_fd, _DIGEST_CHUNK_SIZE)
+                read_size = _DIGEST_CHUNK_SIZE
+                if max_bytes is not None:
+                    read_size = min(read_size, max_bytes - copied + 1)
+                chunk = os.read(source_fd, read_size)
                 if not chunk:
                     break
+                if max_bytes is not None and copied + len(chunk) > max_bytes:
+                    raise ValueError("download_asset_too_large")
                 if destination_fd is not None:
                     _write_all(destination_fd, chunk)
                 copied += len(chunk)
@@ -313,6 +328,12 @@ class VerifiedDownloadAssetOwner:
             actual_digest = f"sha256:{digest.hexdigest()}"
             if copied != opened_source_stat.st_size:
                 raise ValueError("download_asset_size_mismatch")
+            if max_bytes is not None:
+                after = os.fstat(source_fd)
+                if any(getattr(after, key) != getattr(opened_source_stat, key) for key in (
+                    "st_size", "st_mtime_ns", "st_ctime_ns", "st_nlink",
+                )):
+                    raise ValueError("download_asset_source_changed")
             if destination_fd is not None:
                 os.fsync(destination_fd)
                 os.chmod(destination, 0o400)
@@ -386,6 +407,29 @@ class VerifiedDownloadAssetOwner:
             path.unlink(missing_ok=True)
         except OSError:
             logger.warning("Failed to remove verified download asset path=%s", path)
+
+
+def _open_bounded_source(path: Path) -> int:
+    """Open a regular single-link file through pinned no-follow directories."""
+    if os.name != "posix" or not hasattr(os, "O_NOFOLLOW"):
+        raise ValueError("download_asset_bounded_platform_unsupported")
+    parts = path.absolute().parts
+    if ".." in parts:
+        raise ValueError("download_asset_source_invalid")
+    directory = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for part in parts[1:-1]:
+            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            os.close(fd)
+            raise ValueError("download_asset_source_not_file")
+        return fd
+    finally:
+        os.close(directory)
 
 
 def _normalize_asset_id(value: str) -> str:

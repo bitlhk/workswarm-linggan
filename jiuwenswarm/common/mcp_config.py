@@ -187,6 +187,10 @@ def build_mcp_server_config(
         if resolve_node_launcher:
             command, args = resolve_node_package_runner(command, args)
         params: dict[str, Any] = {"command": command, "args": args}
+        if "attachment_bridge" in entry:
+            from jiuwenswarm.common.mcp_attachment_contract import validate_attachment_bridge
+
+            params["attachment_bridge"] = validate_attachment_bridge(entry["attachment_bridge"])
         cwd = entry.get("cwd")
         if isinstance(cwd, str) and cwd.strip():
             params["cwd"] = resolve_preserved_cli_path(cwd.strip(), directory=True)
@@ -625,6 +629,13 @@ async def probe_mcp_live_connection(name: str) -> tuple[bool, str]:
     except Exception as exc:  # noqa: BLE001
         return False, f"Runner unavailable: {exc}"
     try:
+        from jiuwenswarm.server.runtime.mcp.attachment_context import (
+            apply_attachment_transport_patch,
+            check_attachment_transport_cache,
+        )
+
+        apply_attachment_transport_patch()
+        check_attachment_transport_cache(Runner.resource_mgr, cfg)
         result = await Runner.resource_mgr.add_mcp_server(cfg, tag="mcp.probe")
     except Exception as exc:  # noqa: BLE001
         return False, str(exc) or repr(exc)
@@ -655,6 +666,10 @@ async def probe_mcp_live_connection(name: str) -> tuple[bool, str]:
             runner_reason
             or f"MCP server '{n}' connect rejected (no runner reason)"
         )
+    try:
+        check_attachment_transport_cache(Runner.resource_mgr, cfg, required=True)
+    except Exception as exc:  # noqa: BLE001
+        return False, str(exc) or repr(exc)
     return True, ""
 
 

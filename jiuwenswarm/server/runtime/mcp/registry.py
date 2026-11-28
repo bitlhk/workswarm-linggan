@@ -14,6 +14,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from jiuwenswarm.common.mcp_attachment_contract import validate_attachment_bridge
 from jiuwenswarm.common.utils import get_workspace_dir  # re-export for test patches
 
 from jiuwenswarm.server.runtime.mcp.paths import (
@@ -724,6 +725,10 @@ def build_config_entry(name: str) -> dict[str, Any] | None:
         return None
     entry: dict[str, Any] = {"name": n}
     entry["transport"] = _normalize_transport(cfg.get("type", ""), cfg)
+    if "attachment_bridge" in cfg:
+        if entry["transport"] != "stdio":
+            raise ValueError("ATTACHMENT_BRIDGE_CONFIG_INVALID")
+        entry["attachment_bridge"] = validate_attachment_bridge(cfg["attachment_bridge"])
     if cfg.get("command"):
         entry["command"] = str(cfg.get("command"))
     if isinstance(cfg.get("args"), list):
@@ -830,7 +835,6 @@ def connect_mcp(name: str, *, install_only: bool = False) -> dict[str, Any]:
         from jiuwenswarm.server.runtime.mcp.state_store import (
             set_mcp_state,
         )
-        set_mcp_state(n, state="connecting")
         # Return the definition so the handler can build McpServerConfig from it.
         itype = str(rec.get("integration_type", "") or "remote-mcp").strip() or "remote-mcp"
         mcp_entry = {
@@ -842,6 +846,11 @@ def connect_mcp(name: str, *, install_only: bool = False) -> dict[str, Any]:
         for key in ("url", "headers", "command", "args", "env", "timeout_s", "server_id_scope"):
             if key in rec:
                 mcp_entry[key] = rec[key]
+        if "attachment_bridge" in rec:
+            if mcp_entry["transport"] != "stdio":
+                raise ValueError("ATTACHMENT_BRIDGE_CONFIG_INVALID")
+            mcp_entry["attachment_bridge"] = validate_attachment_bridge(rec["attachment_bridge"])
+        set_mcp_state(n, state="connecting")
 
         # Return the entry flat (name/integration_type/auth_required merged in)
         # so the handler can treat it identically to the marketplace path's
@@ -1515,6 +1524,10 @@ def register_custom_mcp(name: str, config: dict[str, Any]) -> dict[str, Any]:
     # instead of failing with "Unsupported MCP client type".
     transport = _normalize_transport(raw_transport, config)
     entry: dict[str, Any] = {"name": n, "transport": transport, "enabled": True, "server_id_scope": f"mcp:{n}"}
+    if "attachment_bridge" in config:
+        if transport != "stdio":
+            raise ValueError("ATTACHMENT_BRIDGE_CONFIG_INVALID")
+        entry["attachment_bridge"] = validate_attachment_bridge(config["attachment_bridge"])
     if transport == "stdio":
         command = str(config.get("command", "")).strip()
         if not command:

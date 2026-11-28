@@ -31,8 +31,10 @@ generated: true
 | [jiuwenswarm/server/control](#module-15) |
 | [jiuwenswarm/server/runtime](#module-16) |
 | [jiuwenswarm/server/runtime/agent_adapter](#module-17) |
-| [scripts](#module-18) |
-| [未分类](#module-19) |
+| [jiuwenswarm/server/runtime/attachments](#module-18) |
+| [jiuwenswarm/server/runtime/mcp](#module-19) |
+| [scripts](#module-20) |
+| [未分类](#module-21) |
 
 <a id="module-1"></a>
 
@@ -181,13 +183,29 @@ generated: true
 
 <a id="module-18"></a>
 
+## jiuwenswarm/server/runtime/attachments
+
+| ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
+|---|---|---|---|---|---|---|
+| [S_01_mcp_file_authorization](attachments/S_01_mcp_file_authorization.md) | spec | Opt-in MCP file authorization | Employee Agent Bot | jiuwenswarm/server/runtime/attachments, jiuwenswarm/server/runtime/mcp | jiuwenswarm/common/mcp_attachment_contract.py, jiuwenswarm/server/runtime/attachments/mcp_attachment_controller.py, jiuwenswarm/server/runtime/attachments/mcp_attachment_store.py, jiuwenswarm/server/runtime/mcp/attachment_context.py | — |
+
+<a id="module-19"></a>
+
+## jiuwenswarm/server/runtime/mcp
+
+| ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
+|---|---|---|---|---|---|---|
+| [S_01_mcp_file_authorization](attachments/S_01_mcp_file_authorization.md) | spec | Opt-in MCP file authorization | Employee Agent Bot | jiuwenswarm/server/runtime/attachments, jiuwenswarm/server/runtime/mcp | jiuwenswarm/common/mcp_attachment_contract.py, jiuwenswarm/server/runtime/attachments/mcp_attachment_controller.py, jiuwenswarm/server/runtime/attachments/mcp_attachment_store.py, jiuwenswarm/server/runtime/mcp/attachment_context.py | — |
+
+<a id="module-20"></a>
+
 ## scripts
 
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
 |---|---|---|---|---|---|---|
 | [S_02_web-retrieval](jiuwenswarm/server/runtime/agent_adapter/S_02_web-retrieval.md) | S | SDK Web 检索接入与免费来源配置 | ShowHsiang | jiuwenswarm/server/runtime/agent_adapter, jiuwenswarm/common/config_panel, jiuwenswarm/server/control, jiuwenswarm/channels/web/frontend, jiuwenswarm/agents/harness/common/tools, jiuwenswarm/agents/harness/common/prompt, jiuwenswarm/agents/harness/common/rails, jiuwenswarm/agents/harness/common/recommendation, scripts | jiuwenswarm/server/runtime/agent_adapter/trusted_web_search.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, jiuwenswarm/server/runtime/agent_adapter/interface_code.py, jiuwenswarm/common/utils.py, jiuwenswarm/common/config_panel/config_set_handlers.py, jiuwenswarm/server/control/config_service.py, jiuwenswarm/channels/web/frontend/src/features/settings/services/settingsContract.ts, jiuwenswarm/channels/web/frontend/src/features/settings/modules/agent/definition.ts, jiuwenswarm/agents/harness/common/tools/search_tools.py, jiuwenswarm/agents/harness/common/tools/mcp_toolkits.py, jiuwenswarm/agents/harness/common/prompt/browser_task_prompt.py, jiuwenswarm/agents/harness/common/rails/browser_task_prompt_rail.py, jiuwenswarm/agents/harness/common/recommendation/topic_search.py, jiuwenswarm/agents/harness/common/recommendation/topic_model.py, jiuwenswarm/agents/harness/common/recommendation/topic_starter.py, scripts/release_dependencies.py, scripts/build.sh, scripts/build.ps1, setup.py, pyproject.toml | — |
 
-<a id="module-19"></a>
+<a id="module-21"></a>
 
 ## 未分类
 

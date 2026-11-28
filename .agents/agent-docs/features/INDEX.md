@@ -32,9 +32,11 @@ generated: true
 | [jiuwenswarm/server/control](#module-16) |
 | [jiuwenswarm/server/runtime](#module-17) |
 | [jiuwenswarm/server/runtime/agent_adapter](#module-18) |
-| [scripts](#module-19) |
-| [scripts/experiments/attachment_bridge](#module-20) |
-| [tests/unit_tests/agentserver](#module-21) |
+| [jiuwenswarm/server/runtime/attachments](#module-19) |
+| [jiuwenswarm/server/runtime/mcp](#module-20) |
+| [scripts](#module-21) |
+| [scripts/experiments/attachment_bridge](#module-22) |
+| [tests/unit_tests/agentserver](#module-23) |
 
 <a id="module-1"></a>
 
@@ -68,6 +70,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [F_20261027_2015_bilingual-progressive-tool-discovery](jiuwenswarm/agents/harness/common/tools/F_20261027_2015_bilingual-progressive-tool-discovery.md) | F | 中英文渐进式工具发现 | MengHan18 | jiuwenswarm/agents/harness/common/tools, jiuwenswarm/agents/harness/common/rails, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/agents/harness/common/tools/tool_discovery_catalog.py, jiuwenswarm/agents/harness/common/tools/tool_retrieval_toolkits.py, jiuwenswarm/agents/harness/common/rails/tool_retrieval_prompt_rail.py, jiuwenswarm/agents/harness/code/rails/heartbeat_rail.py, jiuwenswarm/agents/harness/team/rails/team_member_skill_toolkit_rail.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, jiuwenswarm/server/runtime/agent_adapter/interface_code.py, tests/unit_tests/agentserver/test_tool_discovery_language.py | 无独立 D：针对 Issue 5615 后续扩展的已确认实现，未建立独立仓内设计编号 |
 | [F_20261103_1124_sdk-web-retrieval](F_20261103_1124_sdk-web-retrieval.md) | F | 接入 SDK Web 质量控制与检索预算 | ShowHsiang | jiuwenswarm/server/runtime/agent_adapter, jiuwenswarm/resources, jiuwenswarm/common/config_panel, jiuwenswarm/server/control, jiuwenswarm/agents/harness/common/tools, jiuwenswarm/agents/harness/common/recommendation, jiuwenswarm/channels/web/frontend, jiuwenswarm/agents/harness/common/rails, scripts | jiuwenswarm/server/runtime/agent_adapter/trusted_web_search.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, jiuwenswarm/server/runtime/agent_adapter/interface_code.py, jiuwenswarm/resources/.env.template, tests/unit_tests/agentserver/permissions/test_trusted_web_search.py, tests/unit_tests/agentserver/permissions/test_deep_required_composition.py, tests/unit_tests/agentserver/permissions/test_permission_cold_build.py, jiuwenswarm/common/utils.py, jiuwenswarm/common/config_panel/config_set_handlers.py, jiuwenswarm/server/control/config_service.py, jiuwenswarm/agents/harness/common/tools/search_tools.py, jiuwenswarm/agents/harness/common/tools/mcp_toolkits.py, jiuwenswarm/agents/harness/common/recommendation/topic_search.py, jiuwenswarm/agents/harness/common/recommendation/topic_model.py, jiuwenswarm/agents/harness/common/recommendation/topic_starter.py, jiuwenswarm/channels/web/frontend/src/features/settings/services/settingsContract.ts, jiuwenswarm/channels/web/frontend/src/features/settings/modules/agent/definition.ts, jiuwenswarm/channels/web/frontend/src/i18n/locales/zh.json, jiuwenswarm/channels/web/frontend/src/i18n/locales/en.json, jiuwenswarm/channels/web/frontend/tests/settingsRefactor.test.mjs, jiuwenswarm/channels/web/frontend/tests/fixtures/free-search-settings/index.html, jiuwenswarm/channels/web/frontend/tests/fixtures/free-search-settings/main.tsx, jiuwenswarm/channels/web/frontend/tests/fixtures/free-search-settings/vite.config.ts, tests/unit_tests/common/test_free_search_settings.py, tests/unit_tests/gateway/test_app_web_handlers.py, docs/en/Configuration.md, docs/zh/配置信息.md, jiuwenswarm/agents/harness/common/rails/browser_task_prompt_rail.py, scripts/release_dependencies.py, scripts/build.sh, scripts/build.ps1, tests/unit_tests/agentserver/test_browser_search_fallback_prompt.py, tests/unit_tests/test_release_dependencies.py, pyproject.toml, uv.lock | 无独立 D：用户在对话中确认实际搜索案例分析后的调整策略，无独立设计文档。 |
+| [F_20261128_2300_mcp_attachment_host](F_20261128_2300_mcp_attachment_host.md) | feature | Opt-in host authorization for external MCP attachments | Employee Agent Bot | jiuwenswarm/server/runtime/attachments, jiuwenswarm/server/runtime/mcp, jiuwenswarm/agents/harness/common/rails | jiuwenswarm/server/runtime/attachments/mcp_attachment_controller.py, jiuwenswarm/server/runtime/attachments/mcp_attachment_store.py, jiuwenswarm/server/runtime/mcp/attachment_context.py, jiuwenswarm/agents/harness/common/rails/mcp_attachment_approval_rail.py, jiuwenswarm/common/mcp_attachment_contract.py, scripts/experiments/attachment_bridge/host_reader_mcp.py | 无独立 D：User approved generic first-read file consent and code submission; Mac build is paused pending colleague build fixes. |
 
 <a id="module-5"></a>
 
@@ -199,13 +202,29 @@ generated: true
 
 <a id="module-19"></a>
 
+## jiuwenswarm/server/runtime/attachments
+
+| ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
+|---|---|---|---|---|---|---|
+| [F_20261128_2300_mcp_attachment_host](F_20261128_2300_mcp_attachment_host.md) | feature | Opt-in host authorization for external MCP attachments | Employee Agent Bot | jiuwenswarm/server/runtime/attachments, jiuwenswarm/server/runtime/mcp, jiuwenswarm/agents/harness/common/rails | jiuwenswarm/server/runtime/attachments/mcp_attachment_controller.py, jiuwenswarm/server/runtime/attachments/mcp_attachment_store.py, jiuwenswarm/server/runtime/mcp/attachment_context.py, jiuwenswarm/agents/harness/common/rails/mcp_attachment_approval_rail.py, jiuwenswarm/common/mcp_attachment_contract.py, scripts/experiments/attachment_bridge/host_reader_mcp.py | 无独立 D：User approved generic first-read file consent and code submission; Mac build is paused pending colleague build fixes. |
+
+<a id="module-20"></a>
+
+## jiuwenswarm/server/runtime/mcp
+
+| ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
+|---|---|---|---|---|---|---|
+| [F_20261128_2300_mcp_attachment_host](F_20261128_2300_mcp_attachment_host.md) | feature | Opt-in host authorization for external MCP attachments | Employee Agent Bot | jiuwenswarm/server/runtime/attachments, jiuwenswarm/server/runtime/mcp, jiuwenswarm/agents/harness/common/rails | jiuwenswarm/server/runtime/attachments/mcp_attachment_controller.py, jiuwenswarm/server/runtime/attachments/mcp_attachment_store.py, jiuwenswarm/server/runtime/mcp/attachment_context.py, jiuwenswarm/agents/harness/common/rails/mcp_attachment_approval_rail.py, jiuwenswarm/common/mcp_attachment_contract.py, scripts/experiments/attachment_bridge/host_reader_mcp.py | 无独立 D：User approved generic first-read file consent and code submission; Mac build is paused pending colleague build fixes. |
+
+<a id="module-21"></a>
+
 ## scripts
 
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
 |---|---|---|---|---|---|---|
 | [F_20261103_1124_sdk-web-retrieval](F_20261103_1124_sdk-web-retrieval.md) | F | 接入 SDK Web 质量控制与检索预算 | ShowHsiang | jiuwenswarm/server/runtime/agent_adapter, jiuwenswarm/resources, jiuwenswarm/common/config_panel, jiuwenswarm/server/control, jiuwenswarm/agents/harness/common/tools, jiuwenswarm/agents/harness/common/recommendation, jiuwenswarm/channels/web/frontend, jiuwenswarm/agents/harness/common/rails, scripts | jiuwenswarm/server/runtime/agent_adapter/trusted_web_search.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, jiuwenswarm/server/runtime/agent_adapter/interface_code.py, jiuwenswarm/resources/.env.template, tests/unit_tests/agentserver/permissions/test_trusted_web_search.py, tests/unit_tests/agentserver/permissions/test_deep_required_composition.py, tests/unit_tests/agentserver/permissions/test_permission_cold_build.py, jiuwenswarm/common/utils.py, jiuwenswarm/common/config_panel/config_set_handlers.py, jiuwenswarm/server/control/config_service.py, jiuwenswarm/agents/harness/common/tools/search_tools.py, jiuwenswarm/agents/harness/common/tools/mcp_toolkits.py, jiuwenswarm/agents/harness/common/recommendation/topic_search.py, jiuwenswarm/agents/harness/common/recommendation/topic_model.py, jiuwenswarm/agents/harness/common/recommendation/topic_starter.py, jiuwenswarm/channels/web/frontend/src/features/settings/services/settingsContract.ts, jiuwenswarm/channels/web/frontend/src/features/settings/modules/agent/definition.ts, jiuwenswarm/channels/web/frontend/src/i18n/locales/zh.json, jiuwenswarm/channels/web/frontend/src/i18n/locales/en.json, jiuwenswarm/channels/web/frontend/tests/settingsRefactor.test.mjs, jiuwenswarm/channels/web/frontend/tests/fixtures/free-search-settings/index.html, jiuwenswarm/channels/web/frontend/tests/fixtures/free-search-settings/main.tsx, jiuwenswarm/channels/web/frontend/tests/fixtures/free-search-settings/vite.config.ts, tests/unit_tests/common/test_free_search_settings.py, tests/unit_tests/gateway/test_app_web_handlers.py, docs/en/Configuration.md, docs/zh/配置信息.md, jiuwenswarm/agents/harness/common/rails/browser_task_prompt_rail.py, scripts/release_dependencies.py, scripts/build.sh, scripts/build.ps1, tests/unit_tests/agentserver/test_browser_search_fallback_prompt.py, tests/unit_tests/test_release_dependencies.py, pyproject.toml, uv.lock | 无独立 D：用户在对话中确认实际搜索案例分析后的调整策略，无独立设计文档。 |
 
-<a id="module-20"></a>
+<a id="module-22"></a>
 
 ## scripts/experiments/attachment_bridge
 
@@ -213,7 +232,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [F_20261128_1901_attachment_bridge_experiment](F_20261128_1901_attachment_bridge_experiment.md) | feature | Workswarm MCP attachment bridge feasibility experiment | Employee Agent Bot | scripts/experiments/attachment_bridge, tests/unit_tests/agentserver | scripts/experiments/attachment_bridge/bridge.py, scripts/experiments/attachment_bridge/reader_mcp.py, scripts/experiments/attachment_bridge/core_probe.mjs, scripts/experiments/attachment_bridge/README.md, tests/unit_tests/agentserver/test_attachment_bridge_experiment.py, .github/workflows/macos-test.yml | 无独立 D：User approved local validation before a functional PR; this implementation is limited to feasibility and product wiring remains unfinished. |
 
-<a id="module-21"></a>
+<a id="module-23"></a>
 
 ## tests/unit_tests/agentserver
 

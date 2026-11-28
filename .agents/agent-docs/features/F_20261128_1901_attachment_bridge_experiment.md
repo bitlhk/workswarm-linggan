@@ -79,3 +79,8 @@ or runs and manual dispatch returns 404. Repository Actions permission is
 enabled. Mac compilation and DMG delivery remain BLOCKED pending resolution;
 there is no successful Mac build receipt. The user was asked to check the
 repository Actions page for account-level verification or billing prompts.
+
+Later status: the user enabled Actions and baseline build 46145796581 succeeded
+at b8cf0d2a9. The newer host integration is tracked separately in
+F_20261128_2300_mcp_attachment_host. Its code push must not start another build:
+the user is waiting for the colleague to repair the customized Mac build script.

@@ -1918,6 +1918,7 @@ class JiuwenSwarmCodeAdapter(JiuWenSwarmDeepAdapter):
             ),
             _RailBuildInfo("_code_plan_pre_permission_rail", self._build_plan_pre_permission_rail),
             _RailBuildInfo("_code_ask_user_rail", self._build_structured_ask_user_rail),
+            _RailBuildInfo("_mcp_attachment_approval_rail", self._build_mcp_attachment_approval_rail),
             _RailBuildInfo(
                 "_code_confirm_interrupt_rail",
                 self._build_confirm_interrupt_rail,
