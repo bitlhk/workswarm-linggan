@@ -64,10 +64,18 @@ The user authorized a private GitHub testing repository and confirmed Apple
 Silicon. A fresh GitCode fetch still points to the same base above. The manual
 macOS workflow reuses `scripts/build-macos.sh`, records the commit, platform,
 dependency lock and SHA-256, and uploads seven-day test artifacts only. It does
-not publish a release or automatically run on pushes. Documentation-only LFS
+not publish a release. Only changes to the workflow file on the test branch
+also trigger an arm64 build; ordinary source pushes do not. Documentation-only LFS
 videos are not downloaded. Builds use ad-hoc signing without notarization.
 
 Private repository: `https://github.com/bitlhk/workswarm-mac-test`.
 Creating a build workflow does not register the experiment with chat uploads or
 the MCP Runner. That integration and Mac user acceptance remain outstanding.
 Do not submit the colleague PR until the user approves the actual Mac test.
+
+The latest local repeat passed all 98 tests in 14.56 s. The private repository
+received the source and workflow, but Actions reports no registered workflows
+or runs and manual dispatch returns 404. Repository Actions permission is
+enabled. Mac compilation and DMG delivery remain BLOCKED pending resolution;
+there is no successful Mac build receipt. The user was asked to check the
+repository Actions page for account-level verification or billing prompts.
