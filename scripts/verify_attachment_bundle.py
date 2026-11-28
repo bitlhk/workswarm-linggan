@@ -29,7 +29,7 @@ def main():
         raise RuntimeError(f"Expected one Electron app, found {len(apps)}")
     resources = apps[0] / "Contents/Resources"
     sso = resources / "app/linggan_sso.cjs"
-    original_sso = ROOT / "jiuwenswarm/channels/desktop/linggan_sso.cjs"
+    original_sso = ROOT / "jiuwenswarm/channels/desktop/electron/linggan_sso.cjs"
     assert sso.read_bytes() == original_sso.read_bytes(), "SSO source mismatch"
     archives = []
     for path in (resources / "backend").iterdir():
