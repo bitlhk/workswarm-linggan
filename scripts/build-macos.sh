@@ -23,6 +23,16 @@ set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# Use the existing macOS Electron build for Linggan SSO. Keep all product names
+# in build_config.py unchanged; the original pywebview flow remains opt-in.
+if [ "${JIUWENSWARM_MACOS_LEGACY_PYWEBVIEW:-0}" != "1" ]; then
+  if [ "$(uname -s)" != "Darwin" ]; then
+    echo "ERROR: macOS desktop packaging requires macOS." >&2
+    exit 1
+  fi
+  exec bash "$PROJECT_ROOT/scripts/build-electron-exe.sh" "$@"
+fi
+
 # 在项目环境同步前用 uv 管理的 Python 更新静态消费者，避免额外手动步骤。
 BUILD_CONFIG_SHELL="$(uv run --no-project --python 3.11 python \
   "$PROJECT_ROOT/scripts/build_config.py" --sync --emit-shell)"

@@ -5,6 +5,8 @@ before the backend starts. Set `JIUWENSWARM_SSO_ENABLED=0` to switch it off.
 The frontend development server does not enable SSO by default. Browser-only
 WebUI and FrontendOnly builds do not support desktop SSO.
 
+On macOS, the existing `bash scripts/build-macos.sh` command delegates to the existing Electron builder for Linggan SSO, preserving product and artifact naming configuration. Set `JIUWENSWARM_MACOS_LEGACY_PYWEBVIEW=1` only to use the original pywebview flow without desktop SSO.
+
 | Environment variable | Full desktop default |
 | --- | --- |
 | `JIUWENSWARM_SSO_ENABLED` | `1` |

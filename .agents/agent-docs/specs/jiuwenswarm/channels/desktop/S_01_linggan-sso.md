@@ -50,3 +50,4 @@ files:
 - 凭据不可取时目标请求失败；登出清理内存会话；重启要求重新登录。
 - 配置与操作方式见 docs/zh/desktop-sso.md。UAG 验证、长连接撤销属于接收端契约，
   本实现不将未验证身份当作授权；纯 WebUI 与任意外部工具自动注入不在支持范围内。
+- macOS 原入口 `build-macos.sh` 默认委托已有 Electron 构建以包含 SSO，不更改产品及产物命名配置；原 pywebview 流程保留在同一脚本内，仅通过 `JIUWENSWARM_MACOS_LEGACY_PYWEBVIEW=1` 显式启用。

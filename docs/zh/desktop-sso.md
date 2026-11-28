@@ -4,6 +4,8 @@
 将 `JIUWENSWARM_SSO_ENABLED` 设为 `0` 可关闭登录。前端开发模式默认不启用 SSO，
 纯 WebUI 和 FrontendOnly 桌面包不支持桌面 SSO。
 
+macOS 使用原有命令 `bash scripts/build-macos.sh`，默认调用已有的 Electron 构建以包含灵感 SSO；产品名与产物命名配置保持原样。需要旧 pywebview 流程时，可显式设置 `JIUWENSWARM_MACOS_LEGACY_PYWEBVIEW=1`，该流程不包含桌面 SSO。
+
 | 环境变量 | 完整桌面默认值 |
 | --- | --- |
 | `JIUWENSWARM_SSO_ENABLED` | `1` |
