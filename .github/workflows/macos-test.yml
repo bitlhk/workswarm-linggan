@@ -1,6 +1,9 @@
 name: macOS private test package
 
 on:
+  push:
+    branches: [test/mcp-file-bridge]
+    paths: [.github/workflows/macos-test.yml]
   workflow_dispatch:
     inputs:
       architecture:
@@ -20,7 +23,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ${{ inputs.architecture == 'arm64' && 'macos-15' || 'macos-15-intel' }}
+    runs-on: ${{ inputs.architecture == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 90
     env:
       SIGN_IDENTITY: '-'
@@ -40,7 +43,7 @@ jobs:
           version: '0.9.5'
       - name: Check target and lock
         env:
-          TARGET_ARCH: ${{ inputs.architecture }}
+          TARGET_ARCH: ${{ inputs.architecture || 'arm64' }}
         run: |
           test "$(uname -m)" = "$TARGET_ARCH"
           uv lock --check
@@ -67,7 +70,7 @@ jobs:
           shasum -a 256 *.dmg uv.lock > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: workswarm-test-${{ inputs.architecture }}-${{ github.sha }}
+          name: workswarm-test-${{ inputs.architecture || 'arm64' }}-${{ github.sha }}
           path: dist/test-delivery/
           if-no-files-found: error
           retention-days: 7
