@@ -642,19 +642,38 @@ def _dispatch() -> int | None:
         return None
     # 子进程模式：argv 有任何参数（.py 脚本或 -m 等），不检查单实例锁
     if getattr(sys, "frozen", False) and len(sys.argv) >= 2:
-        script_path = next((arg for arg in sys.argv[1:] if arg.endswith(".py") or arg.endswith(".pyw")), None)
-        if script_path:
+        script_index = next(
+            (
+                index
+                for index, arg in enumerate(sys.argv[1:], start=1)
+                if arg.endswith(".py") or arg.endswith(".pyw")
+            ),
+            None,
+        )
+        if script_index is not None:
             import runpy
+            script_path = sys.argv[script_index]
             script_abs = Path(script_path)
             if not script_abs.is_absolute() and _ORIGINAL_CWD:
                 script_abs = (Path(_ORIGINAL_CWD) / script_path).resolve()
             else:
                 script_abs = script_abs.resolve()
-            if script_abs.exists():
-                sys.argv.remove(script_path)
-                sys.argv[0] = str(script_abs)
+            if not script_abs.is_file():
+                raise FileNotFoundError(f"frozen Python script not found: {script_abs}")
+
+            # Match ``python [interpreter options] script.py [script args]``.
+            # openjiuwen's POSIX shell owner launches this executable as
+            # ``-I -S _posix_command.py /bin/sh ...``.  Passing -I/-S on to
+            # the helper makes it try to exec "-I"; silently ignoring a
+            # missing helper previously returned exit code 0 without running
+            # the command at all.
+            original_argv = sys.argv
+            sys.argv = [str(script_abs), *original_argv[script_index + 1 :]]
+            try:
                 runpy.run_path(str(script_abs), run_name="__main__")
-                return 0
+            finally:
+                sys.argv = original_argv
+            return 0
 
         if sys.argv[1] == "-m" and len(sys.argv) >= 3:
             # ruff is a native binary; its Python wrapper module is not
@@ -676,10 +695,30 @@ def _dispatch() -> int | None:
                 sys.argv = original_argv
             return 0
 
-        # 其他有参数的情况：直接执行，不检查单实例锁
-        # 例如 code 工具、browser tools 等
-        # 让子进程自己处理参数或报错
-        return 0
+        command_index = next(
+            (index for index, arg in enumerate(sys.argv[1:], start=1) if arg == "-c"),
+            None,
+        )
+        if command_index is not None and command_index + 1 < len(sys.argv):
+            # The packaged backend is also exposed as ``python``/``python3``
+            # inside the app-local PATH.  Keep the small command mode needed
+            # by Skills and diagnostics without pretending to be a complete
+            # standalone Python distribution.
+            code = sys.argv[command_index + 1]
+            original_argv = sys.argv
+            sys.argv = ["-c", *original_argv[command_index + 2 :]]
+            namespace = {
+                "__name__": "__main__",
+                "__package__": None,
+                "__builtins__": __builtins__,
+            }
+            try:
+                exec(compile(code, "<string>", "exec"), namespace, namespace)
+            finally:
+                sys.argv = original_argv
+            return 0
+
+        raise ValueError(f"unsupported frozen child arguments: {sys.argv[1:]!r}")
 
     # 只有无参数时才检查单实例锁（双击启动桌面应用）
     if not _acquire_single_instance_lock():
