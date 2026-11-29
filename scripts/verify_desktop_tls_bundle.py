@@ -15,6 +15,18 @@ import certifi
 import httpx
 
 
+def fixture_openssl():
+    # Apple's /usr/bin/openssl is LibreSSL and cannot bind s_server to a
+    # loopback address. Use the build worker's OpenSSL 3, never a public bind.
+    if sys.platform == 'darwin':
+        for prefix in ('/opt/homebrew', '/usr/local'):
+            candidate = Path(prefix, 'opt/openssl@3/bin/openssl')
+            if candidate.is_file():
+                return str(candidate)
+        raise RuntimeError('TLS test fixture requires Homebrew openssl@3 on the build worker')
+    return '/usr/bin/openssl'
+
+
 def is_certificate_rejection(error):
     """Native macOS errors are localized; inspect the typed exception chain."""
     seen = set()
@@ -55,7 +67,7 @@ def create_tls_fixture(directory):
         ["verify", "-purpose", "sslserver", "-CAfile", str(ca), str(cert)],
     ]
     for command in commands:
-        subprocess.run(["/usr/bin/openssl", *command], check=True,
+        subprocess.run([fixture_openssl(), *command], check=True,
                        capture_output=True, timeout=30)
     return ca, cert, key
 
@@ -68,7 +80,8 @@ def main():
         configure_macos_tls()
     assert ssl.SSLContext.__module__.startswith("truststore"), "Native TLS initialization missing"
     assert Path(certifi.where()).is_file(), "Bundled CA missing"
-    results = {"frozen": frozen, "tls_backend": ssl.SSLContext.__module__}
+    results = {"frozen": frozen, "tls_backend": ssl.SSLContext.__module__,
+               "fixture_openssl": subprocess.check_output([fixture_openssl(), 'version'], text=True).strip()}
     with tempfile.TemporaryDirectory() as tmp:
         ca, cert, key = create_tls_fixture(tmp)
         # Keep the fixture server independent of application-wide client TLS
@@ -77,7 +90,7 @@ def main():
             reservation.bind(('127.0.0.1', 0))
             port = reservation.getsockname()[1]
         server = subprocess.Popen(
-            ['/usr/bin/openssl', 's_server', '-accept', f'127.0.0.1:{port}',
+            [fixture_openssl(), 's_server', '-accept', f'127.0.0.1:{port}',
              '-cert', str(cert), '-key', str(key), '-www', '-quiet'],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
