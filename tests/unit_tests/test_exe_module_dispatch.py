@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import importlib.util
 from pathlib import Path
 import runpy
@@ -117,4 +118,45 @@ def test_frozen_inline_python_executes_and_restores_argv(monkeypatch, tmp_path: 
 
     assert entry._dispatch() == 0
     assert marker.read_text(encoding="utf-8") == "ok"
+    assert sys.argv is original_argv
+
+
+def test_frozen_inline_python_preserves_parent_cwd(monkeypatch, tmp_path: Path) -> None:
+    entry = _entry_module()
+    parent_cwd = tmp_path / "requested-workdir"
+    data_cwd = tmp_path / "workswarm-data"
+    parent_cwd.mkdir()
+    data_cwd.mkdir()
+    original_argv = ["python3", "-c", "from pathlib import Path; Path('cwd.txt').write_text('ok')"]
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "argv", original_argv)
+    monkeypatch.setattr(entry, "_ORIGINAL_CWD", str(parent_cwd), raising=False)
+    monkeypatch.setattr(entry, "_ensure_stdio", lambda: None)
+    monkeypatch.chdir(data_cwd)
+
+    assert entry._dispatch() == 0
+    assert (parent_cwd / "cwd.txt").read_text(encoding="utf-8") == "ok"
+    assert not (data_cwd / "cwd.txt").exists()
+    assert sys.argv is original_argv
+
+
+def test_frozen_stdin_python_executes_in_parent_cwd(monkeypatch, tmp_path: Path) -> None:
+    entry = _entry_module()
+    parent_cwd = tmp_path / "requested-workdir"
+    data_cwd = tmp_path / "workswarm-data"
+    parent_cwd.mkdir()
+    data_cwd.mkdir()
+    original_argv = ["python3", "-I", "-"]
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "argv", original_argv)
+    monkeypatch.setattr(
+        sys, "stdin", io.StringIO("from pathlib import Path; Path('stdin.txt').write_text('ok')")
+    )
+    monkeypatch.setattr(entry, "_ORIGINAL_CWD", str(parent_cwd), raising=False)
+    monkeypatch.setattr(entry, "_ensure_stdio", lambda: None)
+    monkeypatch.chdir(data_cwd)
+
+    assert entry._dispatch() == 0
+    assert (parent_cwd / "stdin.txt").read_text(encoding="utf-8") == "ok"
+    assert not (data_cwd / "stdin.txt").exists()
     assert sys.argv is original_argv
