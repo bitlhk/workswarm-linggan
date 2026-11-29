@@ -12,6 +12,12 @@ from pathlib import Path
 
 from jiuwenswarm.common._build_config import DISPLAY_NAME, ERROR_LOG_NAME
 
+# Application-only injection must precede HTTP client and SDK imports.
+if getattr(sys, "frozen", False) and sys.platform == "darwin":
+    from jiuwenswarm.common.desktop_tls import configure_macos_tls
+
+    configure_macos_tls()
+
 _ENTRY_ARGV = tuple(sys.argv)
 
 # frozen（PyInstaller 打包）模式下，macOS 双击 .app 启动时 cwd 为 "/"，

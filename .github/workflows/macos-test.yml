@@ -51,8 +51,16 @@ jobs:
           test "$(uname -m)" = "$TARGET_ARCH"
           uv lock --check
       - name: Build using the upstream macOS script
+        env:
+          WORKSWARM_TLS_PROBE_URL: https://example.com/
         run: bash scripts/build-macos.sh
+      - name: Desktop TLS and menu regressions
+        run: |
+          uv run --no-sync python -m unittest tests.unit_tests.test_desktop_tls -v
+          node --test tests/electron/macos_edit_menu.test.cjs tests/electron/linggan_sso.test.cjs
       - name: Verify attachment bridge and SSO in the packaged backend
+        env:
+          WORKSWARM_TLS_PROBE_URL: https://example.com/
         run: uv run --no-sync python scripts/verify_attachment_bundle.py
       - name: Record package identity
         run: |

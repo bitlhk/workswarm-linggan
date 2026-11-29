@@ -1,0 +1,48 @@
+import os
+import ssl
+import sys
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from jiuwenswarm.common.desktop_tls import configure_macos_tls
+
+
+class DesktopTlsTests(unittest.TestCase):
+    def setUp(self):
+        self.inject = Mock()
+        self.modules = patch.dict(sys.modules, {"truststore": SimpleNamespace(inject_into_ssl=self.inject)})
+        self.modules.start()
+        self.env = patch.dict(os.environ, {}, clear=True)
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        self.modules.stop()
+
+    def test_valid_bundle_enables_native_trust(self):
+        configure_macos_tls()
+        self.inject.assert_called_once_with()
+
+    def test_invalid_override_fails_closed(self):
+        for name in ("SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+            with self.subTest(name=name), patch.dict(os.environ, {name: "/nonexistent/ca"}):
+                with self.assertRaisesRegex(RuntimeError, name):
+                    configure_macos_tls()
+        self.inject.assert_not_called()
+
+    def test_explicit_valid_ca_preserved(self):
+        import certifi
+        with patch.dict(os.environ, {"SSL_CERT_FILE": certifi.where()}):
+            configure_macos_tls()
+            self.assertEqual(os.environ["SSL_CERT_FILE"], certifi.where())
+
+    def test_broken_bundle_fails_closed(self):
+        with patch('certifi.where', return_value='/nonexistent/bundle'):
+            with self.assertRaisesRegex(RuntimeError, 'TLS_BUNDLED_CA_INVALID'):
+                configure_macos_tls()
+        self.inject.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

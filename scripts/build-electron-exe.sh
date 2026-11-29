@@ -235,6 +235,10 @@ if [ "$FRONTEND_ONLY" = false ]; then
     fi
     check_arch "$BACKEND_DIST/$BUILD_EXECUTABLE_NAME"
 
+    if [ "$(uname -s)" = "Darwin" ]; then
+        "$BACKEND_DIST/$BUILD_EXECUTABLE_NAME" "$PROJECT_ROOT/scripts/verify_desktop_tls_bundle.py"
+    fi
+
     # Verify the actual frozen runtime, not only the source configuration
     # (same self-check as the Python packaging build in build-macos.sh).
     uv run --no-sync python "$PROJECT_ROOT/scripts/verify_memory_bundle.py" \

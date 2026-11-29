@@ -11,6 +11,7 @@ from PyInstaller.archive.readers import CArchiveReader
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = (
+    "jiuwenswarm.common.desktop_tls",
     "jiuwenswarm.common.mcp_attachment_contract",
     "jiuwenswarm.common.mcp_config",
     "jiuwenswarm.server.runtime.attachments.mcp_attachment_controller",
@@ -31,6 +32,9 @@ def main():
     sso = resources / "app/linggan_sso.cjs"
     original_sso = ROOT / "jiuwenswarm/channels/desktop/electron/linggan_sso.cjs"
     assert sso.read_bytes() == original_sso.read_bytes(), "SSO source mismatch"
+    assert (resources / "app/main.cjs").read_bytes() == (
+        ROOT / "jiuwenswarm/channels/desktop/electron/main.cjs"
+    ).read_bytes(), "Electron menu source mismatch"
     archives = []
     for path in (resources / "backend").iterdir():
         if not path.is_file() or path.name == "openjiuwen-team-mcp":
@@ -44,6 +48,10 @@ def main():
     if len(archives) != 1:
         raise RuntimeError(f"Expected one backend archive, found {len(archives)}")
     executable, archive = archives[0]
+    tls_check = subprocess.run(
+        [str(executable), str(ROOT / "scripts/verify_desktop_tls_bundle.py")],
+        check=True, capture_output=True, text=True, timeout=90,
+    )
     pyz = archive.open_embedded_archive("PYZ.pyz")
     results = []
     for name in MODULES:
@@ -57,6 +65,7 @@ def main():
     receipt = {"status": "PASS", "scope": "packaged code identity; not Mac GUI authorization acceptance",
                "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
                "backend": str(executable.relative_to(ROOT)), "modules": results,
+               "tls_probe_stdout": tls_check.stdout,
                "sso_sha256": hashlib.sha256(sso.read_bytes()).hexdigest()}
     (ROOT / "dist/attachment-bundle-check.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print(json.dumps(receipt, indent=2))
