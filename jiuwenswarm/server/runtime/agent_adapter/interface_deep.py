@@ -11946,13 +11946,28 @@ class JiuWenSwarmDeepAdapter:
             )
             return None
 
+    def _attachment_mcp_configs(self):
+        """Include live package-bound MCPs; unloading removes their authority."""
+        configs = dict(getattr(self, "_registered_mcp_servers", {}))
+        instance = getattr(self, "_instance", None)
+        config = getattr(instance, "deep_config", None)
+        for server in getattr(config, "mcps", None) or []:
+            server_id = getattr(server, "server_id", None)
+            if not server_id:
+                continue
+            existing = configs.get(server_id)
+            if existing is not None and existing != server:
+                raise ValueError("ATTACHMENT_MCP_IDENTITY_CONFLICT")
+            configs[server_id] = server
+        return configs
+
     def _get_mcp_attachment_controller(self):
         controller = getattr(self, "_mcp_attachment_controller", None)
         if controller is None:
             from jiuwenswarm.server.runtime.attachments.mcp_attachment_controller import McpAttachmentController
 
             controller = McpAttachmentController(
-                lambda: getattr(self, "_registered_mcp_servers", {}),
+                self._attachment_mcp_configs,
             )
             self._mcp_attachment_controller = controller
         return controller
@@ -16527,7 +16542,7 @@ class JiuWenSwarmDeepAdapter:
 
         attachment_enabled = any(
             (cfg.params or {}).get("attachment_bridge")
-            for cfg in getattr(self, "_registered_mcp_servers", {}).values()
+            for cfg in self._attachment_mcp_configs().values()
         )
         if not self._enable_auto_permission and not attachment_enabled:
             return inputs
