@@ -4,6 +4,8 @@ import sys
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+import runpy
+from pathlib import Path
 
 from jiuwenswarm.common.desktop_tls import configure_macos_tls
 
@@ -42,6 +44,15 @@ class DesktopTlsTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'TLS_BUNDLED_CA_INVALID'):
                 configure_macos_tls()
         self.inject.assert_not_called()
+
+    def test_native_certificate_errors_not_matched_by_english_message(self):
+        import httpx
+        probe = runpy.run_path(str(Path(__file__).resolve().parents[2] / 'scripts/verify_desktop_tls_bundle.py'))
+        certificate_error = ssl.SSLCertVerificationError('Native localized rejection')
+        wrapped = httpx.ConnectError('Connection failed')
+        wrapped.__cause__ = certificate_error
+        self.assertTrue(probe['is_certificate_rejection'](wrapped))
+        self.assertFalse(probe['is_certificate_rejection'](httpx.ConnectError('Connection refused')))
 
 
 if __name__ == '__main__':

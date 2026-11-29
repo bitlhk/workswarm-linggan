@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import certifi
@@ -24,11 +25,26 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def is_certificate_rejection(error):
+    """Native macOS errors are localized; inspect the typed exception chain."""
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, ssl.SSLCertVerificationError):
+            return True
+        error = error.__cause__ or error.__context__
+    return False
+
+
 def main():
-    assert getattr(sys, "frozen", False), "Must test the distributed Python executable"
+    frozen = bool(getattr(sys, "frozen", False))
+    if not frozen:
+        assert sys.platform == 'darwin' and '--source-check' in sys.argv
+        from jiuwenswarm.common.desktop_tls import configure_macos_tls
+        configure_macos_tls()
     assert ssl.SSLContext.__module__.startswith("truststore"), "Native TLS initialization missing"
     assert Path(certifi.where()).is_file(), "Bundled CA missing"
-    results = {"frozen": True, "tls_backend": ssl.SSLContext.__module__}
+    results = {"frozen": frozen, "tls_backend": ssl.SSLContext.__module__}
     with tempfile.TemporaryDirectory() as tmp:
         cert, key = Path(tmp, "cert.pem"), Path(tmp, "key.pem")
         config = Path(tmp, "openssl.cnf")
@@ -62,7 +78,7 @@ def main():
                     with httpx.Client(verify=ctx, trust_env=False, timeout=5) as client:
                         client.get(f"https://{host}:{port}")
                 except httpx.ConnectError as exc:
-                    assert "CERTIFICATE_VERIFY_FAILED" in str(exc), str(exc)
+                    assert is_certificate_rejection(exc), str(exc)
                     results[label] = "PASS"
                 else:
                     raise AssertionError(f"{label}: unsafe certificate accepted")
@@ -81,4 +97,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        # Windowed backend otherwise records the error only in a local file.
+        traceback.print_exc()
+        raise
