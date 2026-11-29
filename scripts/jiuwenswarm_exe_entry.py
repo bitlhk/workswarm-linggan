@@ -408,6 +408,16 @@ def _pop_flag(flag: str) -> bool:
 def main() -> None:
     _acquire_windows_app_mutexes()
     try:
+        # Restore windowed stdio before TLS diagnostics; still before SDK imports.
+        if getattr(sys, "frozen", False) and sys.platform == "darwin":
+            _ensure_stdio()
+            from jiuwenswarm.common.desktop_tls import configure_macos_tls
+
+            try:
+                configure_macos_tls()
+            except Exception:
+                traceback.print_exc()
+                raise
         code = _dispatch()
     except SystemExit as exc:
         # 被调用的业务模块自行 raise SystemExit（如 desktop_main）。
