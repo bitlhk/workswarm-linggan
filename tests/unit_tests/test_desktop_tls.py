@@ -5,6 +5,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import runpy
+import subprocess
+import tempfile
 from pathlib import Path
 
 from jiuwenswarm.common.desktop_tls import configure_macos_tls
@@ -53,6 +55,17 @@ class DesktopTlsTests(unittest.TestCase):
         wrapped.__cause__ = certificate_error
         self.assertTrue(probe['is_certificate_rejection'](wrapped))
         self.assertFalse(probe['is_certificate_rejection'](httpx.ConnectError('Connection refused')))
+
+    def test_tls_fixture_has_separate_ca_and_server_auth_leaf(self):
+        probe = runpy.run_path(str(Path(__file__).resolve().parents[2] / 'scripts/verify_desktop_tls_bundle.py'))
+        with tempfile.TemporaryDirectory() as tmp:
+            ca, cert, _ = probe['create_tls_fixture'](tmp)
+            self.assertNotEqual(ca.read_bytes(), cert.read_bytes())
+            details = subprocess.check_output(
+                ['/usr/bin/openssl', 'x509', '-in', str(cert), '-noout', '-text'], text=True)
+            self.assertIn('CA:FALSE', details)
+            self.assertIn('TLS Web Server Authentication', details)
+            self.assertIn('DNS:localhost', details)
 
 
 if __name__ == '__main__':

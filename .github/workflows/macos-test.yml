@@ -50,6 +50,13 @@ jobs:
         run: |
           test "$(uname -m)" = "$TARGET_ARCH"
           uv lock --check
+      - name: Native Mac TLS preflight before packaging
+        env:
+          PYTHONPATH: .
+          WORKSWARM_TLS_PROBE_URL: https://example.com/
+        run: >-
+          uv run --no-project --with truststore==0.10.5 --with httpx==0.28.1
+          --with certifi==2026.4.22 python scripts/verify_desktop_tls_bundle.py --source-check
       - name: Build using the upstream macOS script
         env:
           WORKSWARM_TLS_PROBE_URL: https://example.com/

@@ -36,6 +36,40 @@ def is_certificate_rejection(error):
     return False
 
 
+def create_tls_fixture(directory):
+    """Separate CA and TLS leaf roles to satisfy native macOS SSL policy."""
+    root = Path(directory)
+    ca, ca_key = root / "ca.pem", root / "ca-key.pem"
+    cert, key, csr = root / "server.pem", root / "server-key.pem", root / "server.csr"
+    config = root / "openssl.cnf"
+    config.write_text(
+        "[req]\nprompt=no\ndistinguished_name=dn\n"
+        "[dn]\nCN=Workswarm temporary test CA\n"
+        "[ca_ext]\nbasicConstraints=critical,CA:TRUE\n"
+        "keyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\n"
+        "[server_ext]\nbasicConstraints=critical,CA:FALSE\n"
+        "keyUsage=critical,digitalSignature,keyEncipherment\n"
+        "extendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost\n"
+        "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n",
+        encoding="utf-8",
+    )
+    commands = [
+        ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256",
+         "-keyout", str(ca_key), "-out", str(ca), "-days", "1",
+         "-config", str(config), "-extensions", "ca_ext"],
+        ["req", "-new", "-newkey", "rsa:2048", "-nodes", "-sha256",
+         "-keyout", str(key), "-out", str(csr), "-subj", "/CN=localhost"],
+        ["x509", "-req", "-in", str(csr), "-CA", str(ca), "-CAkey", str(ca_key),
+         "-set_serial", "2", "-out", str(cert), "-days", "1", "-sha256",
+         "-extfile", str(config), "-extensions", "server_ext"],
+        ["verify", "-purpose", "sslserver", "-CAfile", str(ca), str(cert)],
+    ]
+    for command in commands:
+        subprocess.run(["/usr/bin/openssl", *command], check=True,
+                       capture_output=True, timeout=30)
+    return ca, cert, key
+
+
 def main():
     frozen = bool(getattr(sys, "frozen", False))
     if not frozen:
@@ -46,18 +80,7 @@ def main():
     assert Path(certifi.where()).is_file(), "Bundled CA missing"
     results = {"frozen": frozen, "tls_backend": ssl.SSLContext.__module__}
     with tempfile.TemporaryDirectory() as tmp:
-        cert, key = Path(tmp, "cert.pem"), Path(tmp, "key.pem")
-        config = Path(tmp, "openssl.cnf")
-        config.write_text(
-            "[req]\nprompt=no\ndistinguished_name=dn\nx509_extensions=ext\n"
-            "[dn]\nCN=localhost\n[ext]\nsubjectAltName=DNS:localhost\n"
-            "basicConstraints=critical,CA:TRUE\n", encoding="utf-8"
-        )
-        subprocess.run([
-            "/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-            "-keyout", str(key), "-out", str(cert), "-days", "1",
-            "-config", str(config),
-        ], check=True, capture_output=True, timeout=30)
+        ca, cert, key = create_tls_fixture(tmp)
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(str(cert), str(key))
@@ -66,7 +89,7 @@ def main():
         thread.start()
         port = server.server_port
         try:
-            trusted = ssl.create_default_context(cafile=str(cert))
+            trusted = ssl.create_default_context(cafile=str(ca))
             with httpx.Client(verify=trusted, trust_env=False, timeout=5) as client:
                 assert client.get(f"https://localhost:{port}").text == "tls-ok"
             results["explicit_trusted_ca"] = "PASS"
