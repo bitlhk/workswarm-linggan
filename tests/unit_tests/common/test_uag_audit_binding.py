@@ -1,6 +1,7 @@
 import asyncio
 import json
 import sqlite3
+import time
 from types import SimpleNamespace
 from urllib.parse import urlparse
 
@@ -152,6 +153,42 @@ def test_separate_trusted_tool_origin(configured, monkeypatch):
 
 def test_receipts_are_read_by_conversation_and_workbench(configured, monkeypatch, tmp_path):
     asyncio.run(check_conversation_receipts(monkeypatch, tmp_path))
+
+
+def test_old_conversation_receipt_survives_new_calls(configured, monkeypatch, tmp_path):
+    database = tmp_path / "receipts.sqlite3"
+    monkeypatch.setattr(uag_audit, "_database", lambda binding: sqlite3.connect(database))
+    old_call = "037ac42e-0ac1-4048-9a81-000000000010"
+    new_call = "037ac42e-0ac1-4048-9a81-000000000011"
+
+    async def record(session, call):
+        request = httpx.Request("POST", "https://gateway.example.test/mcp/customers", extensions={
+            uag_audit.MCP_REQUEST_EXTENSION: True,
+            uag_audit.MCP_SESSION_EXTENSION: session,
+        })
+        await uag_audit.observe(httpx.Response(200, request=request, headers={"x-uag-call-id": call}))
+
+    asyncio.run(record("web_old_session", old_call))
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE receipts SET seen=? WHERE call=?", (int(time.time()) - 86400, old_call))
+    asyncio.run(record("web_new_session", new_call))
+
+    def respond(request):
+        assert request.url.path == "/v1/audit/receipts"
+        assert json.loads(request.content)["callIds"] == [old_call]
+        return httpx.Response(200, json={"rows": [{"callId": old_call}]})
+
+    async_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **options: async_client(
+        transport=httpx.MockTransport(respond), **options))
+
+    async def credential():
+        return "audit-session"
+
+    monkeypatch.setattr(uag_identity, "_credential", credential)
+    assert asyncio.run(uag_audit.read_conversation("web_old_session")) == [{"callId": old_call}]
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT count(*) FROM receipts").fetchone()[0] == 2
 
 
 async def check_conversation_receipts(monkeypatch, tmp_path):

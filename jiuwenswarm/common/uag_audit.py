@@ -19,7 +19,6 @@ _CALL_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _AUDIT_PATH = "/v1/audit/receipts"
 MCP_REQUEST_EXTENSION = "workswarm_audit_mcp"
 MCP_SESSION_EXTENSION = "workswarm_audit_session"
-_TTL_SECONDS = 1800
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -110,12 +109,10 @@ async def observe(response: httpx.Response) -> None:
     if not session:
         _LOGGER.warning("Gateway tool receipt could not be associated with the active WorkSwarm conversation")
         return
-    now = int(time.time())
     try:
         with closing(_database(binding)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS receipts (session TEXT, call TEXT, seen INTEGER, PRIMARY KEY(session,call))")
-            db.execute("DELETE FROM receipts WHERE seen < ?", (now - _TTL_SECONDS,))
-            db.execute("INSERT OR IGNORE INTO receipts VALUES (?,?,?)", (session, call_id, now))
+            db.execute("INSERT OR IGNORE INTO receipts VALUES (?,?,?)", (session, call_id, int(time.time())))
     except sqlite3.Error:
         # Read-side display is independent of delivery of the business response.
         return
@@ -131,8 +128,8 @@ async def read_conversation(session_id: str) -> list[dict]:
     try:
         with closing(_database(binding)) as db:
             calls = [row[0] for row in db.execute(
-                "SELECT call FROM receipts WHERE session=? AND seen>=? ORDER BY seen DESC LIMIT 32",
-                (session_id, int(time.time()) - _TTL_SECONDS))]
+                "SELECT call FROM receipts WHERE session=? ORDER BY seen DESC LIMIT 32",
+                (session_id,))]
     except sqlite3.OperationalError as error:
         if "no such table" in str(error):
             return []
