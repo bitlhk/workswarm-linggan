@@ -37,7 +37,10 @@ def main():
     ).read_bytes(), "Electron menu source mismatch"
     archives = []
     for path in (resources / "backend").iterdir():
-        if not path.is_file() or path.name == "openjiuwen-team-mcp":
+        # python/python3 are app-local aliases to the same frozen backend.
+        # Inspect the real archive once instead of counting each symlink as a
+        # separate packaged executable.
+        if path.is_symlink() or not path.is_file() or path.name == "openjiuwen-team-mcp":
             continue
         try:
             archive = CArchiveReader(str(path))

@@ -43,6 +43,8 @@ def test_packaged_bridge_identity(tmp_path, monkeypatch, fault):
     pyz = tmp_path / "PYZ.pyz"
     ZlibArchiveWriter(str(pyz), entries, codes)
     CArchiveWriter(str(resources / "backend/test-backend"), [("PYZ.pyz", str(pyz), False, "z")], "libpython3.11.so")
+    (resources / "backend/python").symlink_to("test-backend")
+    (resources / "backend/python3").symlink_to("test-backend")
     monkeypatch.setattr(check, "ROOT", tmp_path)
     monkeypatch.setattr(check.subprocess, "check_output", lambda *a, **k: "fixture-commit")
     # This fixture is an archive, not an executable. Mac CI runs the real probe.
