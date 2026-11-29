@@ -4,25 +4,15 @@ import json
 import os
 from pathlib import Path
 import ssl
+import socket
 import subprocess
 import sys
 import tempfile
-import threading
+import time
 import traceback
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import certifi
 import httpx
-
-
-class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(b"tls-ok")
-
-    def log_message(self, *args):
-        pass
 
 
 def is_certificate_rejection(error):
@@ -81,17 +71,32 @@ def main():
     results = {"frozen": frozen, "tls_backend": ssl.SSLContext.__module__}
     with tempfile.TemporaryDirectory() as tmp:
         ca, cert, key = create_tls_fixture(tmp)
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain(str(cert), str(key))
-        server.socket = context.wrap_socket(server.socket, server_side=True)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        port = server.server_port
+        # Keep the fixture server independent of application-wide client TLS
+        # injection: truststore is a client trust implementation on macOS.
+        with socket.socket() as reservation:
+            reservation.bind(('127.0.0.1', 0))
+            port = reservation.getsockname()[1]
+        server = subprocess.Popen(
+            ['/usr/bin/openssl', 's_server', '-accept', f'127.0.0.1:{port}',
+             '-cert', str(cert), '-key', str(key), '-www', '-quiet'],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        )
         try:
+            deadline = time.monotonic() + 5
+            while True:
+                if server.poll() is not None:
+                    raise RuntimeError(server.stderr.read().decode(errors='replace'))
+                try:
+                    with socket.create_connection(('127.0.0.1', port), timeout=.2):
+                        break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError('TLS fixture server startup timed out')
+                    time.sleep(.05)
             trusted = ssl.create_default_context(cafile=str(ca))
             with httpx.Client(verify=trusted, trust_env=False, timeout=5) as client:
-                assert client.get(f"https://localhost:{port}").text == "tls-ok"
+                response = client.get(f"https://localhost:{port}")
+                assert response.status_code == 200 and 's_server' in response.text
             results["explicit_trusted_ca"] = "PASS"
             for label, host, ctx in (
                 ("unknown_ca_rejected", "localhost", ssl.create_default_context()),
@@ -106,9 +111,12 @@ def main():
                 else:
                     raise AssertionError(f"{label}: unsafe certificate accepted")
         finally:
-            server.shutdown()
-            server.server_close()
-            thread.join(timeout=5)
+            server.terminate()
+            try:
+                server.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.communicate(timeout=5)
     # Optional credential-free endpoint probe, configured only by the build job.
     url = os.environ.get("WORKSWARM_TLS_PROBE_URL")
     if url:
