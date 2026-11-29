@@ -55,3 +55,24 @@ and verify the full SHA-256 before use. No credential may enter model output.
 The reference consumer is `scripts/experiments/attachment_bridge/host_reader_mcp.py`.
 This boundary does not sandbox arbitrary executables running as the local user.
 Mac GUI and native end-to-end resume acceptance are separate from callback tests.
+
+## Runtime argument representation
+
+The Runtime callback may carry `tool_args` as a JSON object string, while the MCP
+transport carries a dictionary. The host strictly decodes the string once and
+binds consent to the complete decoded object. It does not repair malformed JSON,
+unwrap an arbitrary `args` envelope, or mutate the actual invocation. Transport
+arguments must equal the approved object; changes are rejected.
+
+Tools not declared in the bridge bypass attachment processing. A declared tool
+with neither configured reference field follows ordinary transport, including
+workspace-file tools; their own workspace permission checks still apply.
+Malformed or partial references are rejected. Schema validity does not establish
+resource ownership or version validity.
+
+Diagnostics distinguish decode errors (`ATTACHMENT_ARGUMENTS_INVALID`), reference
+format errors (`ATTACHMENT_REFERENCE_INVALID`, including configured field path),
+resources outside the session (`ATTACHMENT_NOT_IN_SESSION`), and a changed version
+of a registered session resource (`ATTACHMENT_VERSION_MISMATCH`). Consent and
+provider errors remain separate. Stage logs contain only representation type,
+stage, outcome and reference count, never paths, arguments, content or tokens.

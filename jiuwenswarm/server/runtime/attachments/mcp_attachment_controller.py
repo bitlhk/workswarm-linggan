@@ -6,16 +6,20 @@ from copy import deepcopy
 from dataclasses import dataclass
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import tempfile
 import uuid
 
-from jiuwenswarm.common.mcp_attachment_contract import attachment_references
+from jiuwenswarm.common.mcp_attachment_contract import attachment_references, normalize_attachment_arguments
 from jiuwenswarm.common.utils import get_user_workspace_dir
 from jiuwenswarm.agents.harness.common.rails.permissions.root_context import (
     current_root_decision_context, root_decision_context_from_extra, ROOT_CONTEXT_KEY,
 )
+
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -200,11 +204,13 @@ class McpAttachmentController:
         config = (cfg.params or {}).get("attachment_bridge") if cfg else None
         if config is None:
             return None
-        arguments = ctx.inputs.tool_args
-        if not isinstance(arguments, dict):
-            raise ValueError("ATTACHMENT_ARGUMENTS_INVALID")
+        if underlying not in config["tools"]:
+            return None
+        _LOGGER.info("MCP attachment stage=decode representation=%s", type(ctx.inputs.tool_args).__name__)
+        arguments = normalize_attachment_arguments(ctx.inputs.tool_args)
         refs = attachment_references(config, underlying, arguments)
         if not refs:
+            _LOGGER.info("MCP attachment stage=reference outcome=no_attachment_reference")
             return None
         callback_extra = getattr(ctx, "extra", None)
         run_context = getattr(ctx.inputs, "run_context", None)
@@ -225,11 +231,14 @@ class McpAttachmentController:
         records = self._resources.get((user, root.session_id), [])
         selected = []
         for ref in refs:
-            record = next((row for row in records if row["resource_id"] == ref["resource_id"] and row["version"] == ref["version"]), None)
+            record = next((row for row in records if row["resource_id"] == ref["resource_id"]), None)
             if record is None:
                 raise PermissionError("ATTACHMENT_NOT_IN_SESSION")
+            if record["version"] != ref["version"]:
+                raise PermissionError("ATTACHMENT_VERSION_MISMATCH: stage=reference use_current_host_reference")
             # The native rail fingerprints descriptors across interrupt/resume.
             selected.append({**deepcopy(record), "config_identity": self._bindings[server_id][2]})
+        _LOGGER.info("MCP attachment stage=reference outcome=matched count=%d", len(selected))
         return AttachmentAccess(user, root.session_id, root.request_id, server_id, underlying,
                                 deepcopy(arguments), refs, selected, str(cfg.server_name),
                                 self._bindings[server_id][2])
@@ -241,12 +250,15 @@ class McpAttachmentController:
     def approve(self, access: AttachmentAccess) -> None:
         self._validate_access(access)
         self._get_store().approve(access.user_id, access.session_id, access.server_id, access.refs)
+        _LOGGER.info("MCP attachment stage=consent outcome=approved")
 
     def metadata(self, access: AttachmentAccess, server_id: str, tool_name: str, arguments: dict) -> dict:
         if self._closed or server_id != access.server_id or tool_name != access.tool_name or arguments != access.arguments:
             raise PermissionError("ATTACHMENT_APPROVED_CALL_MISMATCH")
         self._validate_access(access)
-        return self._get_store().mint(access.user_id, access.session_id, server_id, access.refs)
+        metadata = self._get_store().mint(access.user_id, access.session_id, server_id, access.refs)
+        _LOGGER.info("MCP attachment stage=transport outcome=metadata_issued")
+        return metadata
 
     def revoke_session(self, session_id: str) -> None:
         user = self._owners.pop(session_id, None)

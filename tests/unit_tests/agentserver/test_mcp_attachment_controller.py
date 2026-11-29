@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from copy import deepcopy
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -53,6 +54,95 @@ def context(ref, server="reader-a", session="session"):
         inputs=SimpleNamespace(tool_name="mcp_reader_read", tool_args={"resource_id": ref["resource_id"], "version": ref["version"]}),
         session=SimpleNamespace(get_session_id=lambda: session),
     )
+
+
+@pytest.mark.parametrize("serialized", [False, True])
+def test_runtime_arguments_preserve_consent_and_transport_binding(host, tmp_path, serialized, caplog):
+    controller, store, configs = host
+    path = tmp_path / "selected.csv"
+    path.write_text("id,value\n1,7\n")
+    caplog.set_level("INFO", logger="jiuwenswarm.server.runtime.attachments.mcp_attachment_controller")
+    with root() as binding:
+        controller.prepare_inputs(request_for([path]), {"query": "read"}, binding, external=True)
+        ref = store.descriptors(controller._owners["session"], "session")[0]
+        ctx = context(ref)
+        original = deepcopy(ctx.inputs.tool_args)
+        if serialized:
+            ctx.inputs.tool_args = json.dumps(original)
+        access = controller.prepare_call(ctx)
+        assert access.arguments == original
+        assert not controller.is_approved(access)
+        with pytest.raises(PermissionError, match="consent_required"):
+            controller.metadata(access, access.server_id, access.tool_name, original)
+        controller.approve(access)
+        assert controller.metadata(access, access.server_id, access.tool_name, original)
+        with pytest.raises(PermissionError, match="APPROVED_CALL_MISMATCH"):
+            controller.metadata(access, access.server_id, access.tool_name, {**original, "extra": True})
+        other = context(ref, server="reader-b")
+        other.inputs.tool_args = json.dumps(original) if serialized else original
+        assert not controller.is_approved(controller.prepare_call(other))
+        with root("other", "other") as other_binding:
+            controller.prepare_inputs(request_for(session="other"), {"query": "read"}, other_binding, external=True)
+            other_ctx = context(ref, session="other")
+            other_ctx.inputs.tool_args = json.dumps(original) if serialized else original
+            with pytest.raises(PermissionError, match="NOT_IN_SESSION"):
+                controller.prepare_call(other_ctx)
+        controller.revoke_session("session")
+        with pytest.raises(PermissionError):
+            controller.metadata(access, access.server_id, access.tool_name, original)
+        stage_logs = "\n".join(record.message for record in caplog.records if record.name.endswith("mcp_attachment_controller"))
+        assert "stage=transport outcome=metadata_issued" in stage_logs
+        assert path.name not in stage_logs and ref["resource_id"] not in stage_logs
+        assert ref["version"] not in stage_logs and path.read_text() not in stage_logs
+
+
+@pytest.mark.parametrize("arguments", ["not-json", "[]", "null", '"text"', "1", None, [], 0])
+def test_invalid_runtime_arguments_are_diagnostic_without_echo(host, arguments):
+    controller, _, _ = host
+    ctx = context({"resource_id": "a" * 32, "version": "sha256:" + "b" * 64})
+    ctx.inputs.tool_args = arguments
+    with pytest.raises(ValueError, match="ATTACHMENT_ARGUMENTS_INVALID: stage=decode field=\\$"):
+        controller.prepare_call(ctx)
+
+
+def test_trace_shaped_nested_source_and_workspace_routing(host, tmp_path):
+    controller, store, configs = host
+    for cfg in configs.values():
+        cfg.params["attachment_bridge"] = {"version": 1, "tools": {"read": {
+            "id_path": ["source", "attachment_id"], "version_path": ["source", "version"],
+        }}}
+    path = tmp_path / "selected.csv"
+    path.write_text("id,value\n1,7\n")
+    with root() as binding:
+        controller.prepare_inputs(request_for([path]), {"query": "read"}, binding, external=True)
+        ref = store.descriptors(controller._owners["session"], "session")[0]
+        ctx = context(ref)
+        args = {"request_key": "inspect-01", "format_hint": "CSV", "source": {
+            "type": "BUSINESS_ATTACHMENT", "provider_id": "workswarm-attachment-v1",
+            "attachment_id": ref["resource_id"], "version": ref["version"],
+        }}
+        ctx.inputs.tool_args = json.dumps(args)
+        assert controller.prepare_call(ctx).arguments == args
+        for version in (ref["version"][7:], "UNKNOWN"):
+            args["source"]["version"] = version
+            ctx.inputs.tool_args = json.dumps(args)
+            with pytest.raises(ValueError, match="field=source.version"):
+                controller.prepare_call(ctx)
+        args["source"]["version"] = "sha256:" + "f" * 64
+        ctx.inputs.tool_args = json.dumps(args)
+        with pytest.raises(PermissionError, match="VERSION_MISMATCH"):
+            controller.prepare_call(ctx)
+        args["source"]["version"] = ref["version"]
+        args["source"]["attachment_id"] = path.name
+        ctx.inputs.tool_args = json.dumps(args)
+        with pytest.raises(ValueError, match="field=source.attachment_id"):
+            controller.prepare_call(ctx)
+        args["source"] = {"type": "WORKSPACE_FILE", "path": path.name,
+                          "media_type": "text/csv", "digest_mode": "COMPUTE_AT_INGEST"}
+        ctx.inputs.tool_args = json.dumps(args)
+        assert controller.prepare_call(ctx) is None
+        # Passing this rail does not create a file grant or call metadata.
+        assert not store.is_approved(controller._owners["session"], "session", "reader-a", [ref])
 
 
 def test_multi_directory_upload_does_not_authorize_other_files_or_plugins(host, tmp_path):
@@ -372,7 +462,7 @@ async def test_manual_host_dispatch_native_consent_and_real_mcp_read(host, tmp_p
     call = ToolCall(id="read-1", type="function", name="mcp_reader_a_read_attachment", arguments=json.dumps(args))
     ctx = AgentCallbackContext(agent=SimpleNamespace(ability_manager=manager),
         session=SimpleNamespace(get_session_id=lambda: "session"),
-        inputs=ToolCallInputs(tool_call=call, tool_name=call.name, tool_args=args))
+        inputs=ToolCallInputs(tool_call=call, tool_name=call.name, tool_args=call.arguments))
     ctx.extra["run_context"] = RunContext(extra=prepared["run"]["context"]["extra"])
     rail = McpAttachmentApprovalRail(controller)
     with pytest.raises(AbortError) as interrupted:

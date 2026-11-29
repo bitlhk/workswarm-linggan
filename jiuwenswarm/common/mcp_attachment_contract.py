@@ -1,6 +1,19 @@
 """Opt-in, host-configured attachment argument paths for local MCP tools."""
 
 from copy import deepcopy
+import json
+
+
+def normalize_attachment_arguments(value: object) -> dict:
+    """Decode the Runtime envelope without repairing or unwrapping model input."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except (ValueError, RecursionError):
+            raise ValueError("ATTACHMENT_ARGUMENTS_INVALID: stage=decode field=$ expected=JSON_object") from None
+    if not isinstance(value, dict):
+        raise ValueError("ATTACHMENT_ARGUMENTS_INVALID: stage=decode field=$ expected=object")
+    return deepcopy(value)
 
 
 def validate_attachment_bridge(value: object) -> dict:
@@ -40,10 +53,8 @@ def attachment_references(config: dict, tool_name: str, arguments: dict) -> list
     resource_id, version = read(paths["id_path"]), read(paths["version_path"])
     if resource_id is None and version is None:
         return []
-    if not isinstance(resource_id, str) or not isinstance(version, str):
-        raise ValueError("ATTACHMENT_REFERENCE_INVALID")
-    if len(resource_id) != 32 or any(c not in "0123456789abcdef" for c in resource_id):
-        raise ValueError("ATTACHMENT_REFERENCE_INVALID")
-    if len(version) != 71 or not version.startswith("sha256:") or any(c not in "0123456789abcdef" for c in version[7:]):
-        raise ValueError("ATTACHMENT_REFERENCE_INVALID")
+    if not isinstance(resource_id, str) or len(resource_id) != 32 or any(c not in "0123456789abcdef" for c in resource_id):
+        raise ValueError("ATTACHMENT_REFERENCE_INVALID: stage=reference field=" + ".".join(paths["id_path"]) + " expected=host_resource_id")
+    if not isinstance(version, str) or len(version) != 71 or not version.startswith("sha256:") or any(c not in "0123456789abcdef" for c in version[7:]):
+        raise ValueError("ATTACHMENT_REFERENCE_INVALID: stage=reference field=" + ".".join(paths["version_path"]) + " expected=host_sha256_version")
     return [{"resource_id": resource_id, "version": version}]
