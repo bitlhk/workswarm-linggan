@@ -9,6 +9,8 @@ from pathlib import Path
 import runpy
 import sys
 
+import pytest
+
 
 def test_frozen_module_receives_only_its_own_arguments(monkeypatch) -> None:
     entry_path = Path(__file__).resolve().parents[2] / "scripts" / "jiuwenswarm_exe_entry.py"
@@ -38,4 +40,81 @@ def test_frozen_module_receives_only_its_own_arguments(monkeypatch) -> None:
 
     monkeypatch.setattr(runpy, "run_module", run_module)
     assert entry._dispatch() == 0
+    assert sys.argv is original_argv
+
+
+def _entry_module():
+    entry_path = Path(__file__).resolve().parents[2] / "scripts" / "jiuwenswarm_exe_entry.py"
+    spec = importlib.util.spec_from_file_location("test_exe_script_dispatch_entry", entry_path)
+    assert spec is not None and spec.loader is not None
+    entry = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(entry)
+    return entry
+
+
+def test_frozen_script_strips_interpreter_options(monkeypatch, tmp_path: Path) -> None:
+    entry = _entry_module()
+    script = tmp_path / "helper.py"
+    script.write_text("pass\n", encoding="utf-8")
+    original_argv = [
+        "workswarm",
+        "-I",
+        "-S",
+        str(script),
+        "/bin/sh",
+        "-c",
+        "printf ok",
+    ]
+    observed = {}
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "argv", original_argv)
+    monkeypatch.setattr(entry, "_ensure_stdio", lambda: None)
+
+    def run_path(path: str, *, run_name: str) -> None:
+        observed["path"] = path
+        observed["run_name"] = run_name
+        observed["argv"] = list(sys.argv)
+
+    monkeypatch.setattr(runpy, "run_path", run_path)
+    assert entry._dispatch() == 0
+    assert observed == {
+        "path": str(script),
+        "run_name": "__main__",
+        "argv": [str(script), "/bin/sh", "-c", "printf ok"],
+    }
+    assert sys.argv is original_argv
+
+
+def test_frozen_script_missing_is_an_error(monkeypatch, tmp_path: Path) -> None:
+    entry = _entry_module()
+    missing = tmp_path / "missing-helper.py"
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "argv", ["workswarm", "-I", "-S", str(missing), "/bin/sh"])
+    monkeypatch.setattr(entry, "_ensure_stdio", lambda: None)
+
+    with pytest.raises(FileNotFoundError, match="frozen Python script not found"):
+        entry._dispatch()
+
+
+def test_frozen_unknown_child_arguments_are_an_error(monkeypatch) -> None:
+    entry = _entry_module()
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "argv", ["workswarm", "--unknown-child-mode"])
+    monkeypatch.setattr(entry, "_ensure_stdio", lambda: None)
+
+    with pytest.raises(ValueError, match="unsupported frozen child arguments"):
+        entry._dispatch()
+
+
+def test_frozen_inline_python_executes_and_restores_argv(monkeypatch, tmp_path: Path) -> None:
+    entry = _entry_module()
+    marker = tmp_path / "inline.txt"
+    code = f"from pathlib import Path; Path({str(marker)!r}).write_text('ok')"
+    original_argv = ["python3", "-I", "-c", code, "argument"]
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "argv", original_argv)
+    monkeypatch.setattr(entry, "_ensure_stdio", lambda: None)
+
+    assert entry._dispatch() == 0
+    assert marker.read_text(encoding="utf-8") == "ok"
     assert sys.argv is original_argv

@@ -235,8 +235,16 @@ if [ "$FRONTEND_ONLY" = false ]; then
     fi
     check_arch "$BACKEND_DIST/$BUILD_EXECUTABLE_NAME"
 
+    # Skills execute local Python scripts through the Shell tool.  macOS no
+    # longer guarantees a system Python, so expose the frozen backend through
+    # app-local aliases; its directory is already prepended to PATH.
+    ln -sf "$BUILD_EXECUTABLE_NAME" "$BACKEND_DIST/python3"
+    ln -sf "$BUILD_EXECUTABLE_NAME" "$BACKEND_DIST/python"
+
     if [ "$(uname -s)" = "Darwin" ]; then
         "$BACKEND_DIST/$BUILD_EXECUTABLE_NAME" "$PROJECT_ROOT/scripts/verify_desktop_tls_bundle.py"
+        echo "  Verifying frozen POSIX shell execution..."
+        "$BACKEND_DIST/$BUILD_EXECUTABLE_NAME" "$PROJECT_ROOT/scripts/verify_frozen_shell.py"
     fi
 
     # Verify the actual frozen runtime, not only the source configuration
