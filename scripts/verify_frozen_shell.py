@@ -67,14 +67,32 @@ async def _verify() -> dict[str, object]:
         inline_code = "print('WS_PYTHON_INLINE_OK')"
         python_inline_result = await _execute(
             shell,
-            f"{python_command} -c {shlex.quote(inline_code)}",
+            f"{python_command} -c {shlex.quote(inline_code + '; import os; print(os.getcwd())')}",
             root,
         )
         if (
             python_inline_result.data.exit_code != 0
-            or python_inline_result.data.stdout != "WS_PYTHON_INLINE_OK\n"
+            or python_inline_result.data.stdout != f"WS_PYTHON_INLINE_OK\n{root}\n"
         ):
             raise RuntimeError(f"frozen Python inline probe failed: {python_inline_result}")
+
+        stdin_marker = root / "python-stdin-marker.txt"
+        stdin_code = (
+            "from pathlib import Path\n"
+            "Path('python-stdin-marker.txt').write_text('WS_PYTHON_STDIN_OK\\n', encoding='utf-8')\n"
+            "print('WS_PYTHON_STDIN_OK')\n"
+        )
+        python_stdin_result = await _execute(
+            shell,
+            f"printf %s {shlex.quote(stdin_code)} | {python_command} -",
+            root,
+        )
+        if (
+            python_stdin_result.data.exit_code != 0
+            or python_stdin_result.data.stdout != "WS_PYTHON_STDIN_OK\n"
+            or stdin_marker.read_text(encoding="utf-8") != "WS_PYTHON_STDIN_OK\n"
+        ):
+            raise RuntimeError(f"frozen Python stdin probe failed: {python_stdin_result}")
 
         python_result = await _execute(
             shell,
@@ -95,6 +113,7 @@ async def _verify() -> dict[str, object]:
             "stderr_exit": "PASS",
             "shell_file": "PASS",
             "frozen_python_inline": "PASS",
+            "frozen_python_stdin": "PASS",
             "frozen_python_script": "PASS",
         }
 

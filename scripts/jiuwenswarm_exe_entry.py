@@ -14,6 +14,14 @@ from jiuwenswarm.common._build_config import DISPLAY_NAME, ERROR_LOG_NAME
 
 _ENTRY_ARGV = tuple(sys.argv)
 
+
+def _restore_frozen_child_cwd() -> None:
+    """Restore the cwd supplied by the parent before running Python children."""
+    original_cwd = globals().get("_ORIGINAL_CWD")
+    if original_cwd:
+        os.chdir(original_cwd)
+
+
 # frozen（PyInstaller 打包）模式下，macOS 双击 .app 启动时 cwd 为 "/"，
 # 导致 openjiuwen 的默认日志路径 "./logs/" 解析为 "/logs/"（只读）。
 # 在任何业务 import 之前，将 cwd 切换到用户数据目录 ~/.jiuwenswarm，
@@ -652,6 +660,7 @@ def _dispatch() -> int | None:
         )
         if script_index is not None:
             import runpy
+            _restore_frozen_child_cwd()
             script_path = sys.argv[script_index]
             script_abs = Path(script_path)
             if not script_abs.is_absolute() and _ORIGINAL_CWD:
@@ -676,6 +685,7 @@ def _dispatch() -> int | None:
             return 0
 
         if sys.argv[1] == "-m" and len(sys.argv) >= 3:
+            _restore_frozen_child_cwd()
             # ruff is a native binary; its Python wrapper module is not
             # bundled in the frozen exe. Forward `-m ruff ...` to the
             # bundled ruff binary, capturing its stdout/stderr and emitting
@@ -705,6 +715,7 @@ def _dispatch() -> int | None:
             # by Skills and diagnostics without pretending to be a complete
             # standalone Python distribution.
             code = sys.argv[command_index + 1]
+            _restore_frozen_child_cwd()
             original_argv = sys.argv
             sys.argv = ["-c", *original_argv[command_index + 2 :]]
             namespace = {
@@ -714,6 +725,27 @@ def _dispatch() -> int | None:
             }
             try:
                 exec(compile(code, "<string>", "exec"), namespace, namespace)
+            finally:
+                sys.argv = original_argv
+            return 0
+
+        stdin_index = next(
+            (index for index, arg in enumerate(sys.argv[1:], start=1) if arg == "-"),
+            None,
+        )
+        if stdin_index is not None:
+            # Match ``python [interpreter options] - [args]`` for pipes and heredocs.
+            code = sys.stdin.read()
+            _restore_frozen_child_cwd()
+            original_argv = sys.argv
+            sys.argv = ["-", *original_argv[stdin_index + 1 :]]
+            namespace = {
+                "__name__": "__main__",
+                "__package__": None,
+                "__builtins__": __builtins__,
+            }
+            try:
+                exec(compile(code, "<stdin>", "exec"), namespace, namespace)
             finally:
                 sys.argv = original_argv
             return 0
