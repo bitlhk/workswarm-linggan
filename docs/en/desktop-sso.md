@@ -102,6 +102,10 @@ separate conversations inside each partition. This does not provide complete
 local isolation when switching employees; that must be addressed together with
 chat history, attachments and runtime state. During development, changed
 partition settings create a new database without migrating old caches.
+The local database stores only conversation-to-call-ID associations and no longer
+removes them after 30 minutes. UAG still decides whether historical receipts are
+visible under current audit permissions and server-side evidence retention.
+Associations already deleted by older versions cannot be recovered automatically.
 
 Receipts remain isolated by tenant, workbench and conversation. UAG checks the
 employee's current membership and audit permission and rejects missing workbench
