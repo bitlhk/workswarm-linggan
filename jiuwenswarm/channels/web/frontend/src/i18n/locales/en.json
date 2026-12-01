@@ -4930,6 +4930,12 @@
     "justNow": "Just now"
   },
   "updatePanel": {
+    "gitcodeNoReleaseHint": "No latest stable release is visible. Check repository access and release status on GitCode.",
+    "openGitcodeFailed": "Could not open GitCode. Visit the release page in your browser.",
+    "lingganSource": "Update source: Linggan releases (GitCode)",
+    "gitcodePermissionHint": "Release information requires access. Open GitCode, sign in, and confirm repository access.",
+    "gitcodeDownloadHint": "View release notes and download the installer on GitCode, then install it manually.",
+    "openGitcode": "View updates on GitCode",
     "title": "App Updates",
     "subtitle": "Check for new versions and download the installer.",
     "configTitle": "Update Source Config",

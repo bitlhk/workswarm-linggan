@@ -1,0 +1,55 @@
+name: macOS desktop build
+
+on:
+  push:
+    branches: [feat/npm-plugin-import]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      SIGN_IDENTITY: '-'
+      NOTARIZE: '0'
+      UV_PYTHON: '3.11'
+      NODE_VERSION: 'v22.13.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.13.0'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.9.5'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.3'
+      - name: Check target and lock
+        run: |
+          test "$(uname -m)" = arm64
+          uv lock --check
+      - name: Build complete desktop with Linggan SSO
+        run: bash scripts/build-macos.sh
+      - name: Verify desktop SSO
+        run: node --test tests/electron/linggan_sso.test.cjs
+      - name: Collect package
+        run: |
+          uv run --no-project --python 3.11 python scripts/linggan_release.py collect --platform macos --output dist/macos-artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linggan-macos-arm64-${{ github.sha }}
+          path: dist/macos-artifacts/
+          if-no-files-found: error
+          retention-days: 7

@@ -7,6 +7,11 @@ interface UpdatePanelProps {
 }
 
 interface UpdateStatusPayload {
+  edition?: unknown;
+  edition_version?: unknown;
+  release_version?: unknown;
+  release_page_url?: unknown;
+  update_mode?: unknown;
   current_version?: unknown;
   current_build_date?: unknown;
   latest_version?: unknown;
@@ -92,8 +97,9 @@ export function UpdatePanel({ isConnected, request }: UpdatePanelProps) {
   const [resettingSource, setResettingSource] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const install = useSyncExternalStore(subscribeDesktopInstall, getDesktopInstall);
-  const installingDesktop = install === 'installing';
-  const visibleError = installingDesktop ? null : install?.error ?? error;
+  const installingDesktop = install === 'installing' && status?.update_mode !== 'browser';
+  const desktopInstallError = typeof install === 'object' ? install?.error : null;
+  const visibleError = status?.update_mode === 'browser' ? error : installingDesktop ? null : desktopInstallError ?? error;
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -262,6 +268,51 @@ export function UpdatePanel({ isConnected, request }: UpdatePanelProps) {
   const canUpgradePip = isPipMode && hasUpdate && state !== 'upgrading' && state !== 'restart_pending' && state !== 'restarting';
   const canRestartPip = isPipMode && state === 'restart_pending';
   const platformSupported = status == null ? true : normalizeBoolean(status.platform_supported);
+
+  if (status?.edition === 'linggan' && status.update_mode === 'browser') {
+    const releaseVersion = normalizeString(status.release_version);
+    const releasePage = normalizeString(status.release_page_url);
+    const allowedReleasePage = /^https:\/\/gitcode\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/releases$/.test(releasePage);
+    return (
+      <div className="flex-1 min-h-0" data-testid="update-panel">
+        <div className="card main-panel-card w-full h-full flex flex-col gap-5">
+          <h2 className="text-lg font-semibold" data-testid="update-panel-title">{t('updatePanel.title')}</h2>
+          <p className="text-sm text-text-muted" data-testid="update-panel-source">{t('updatePanel.lingganSource')}</p>
+          <div className="rounded-xl border border-border bg-panel-strong/70 px-4 py-3" data-testid="update-panel-current-build">
+            <div className="text-xs text-text-muted" data-testid="update-panel-version-label">{t('updatePanel.currentVersion')}</div>
+            <div className="mt-2 font-semibold" data-testid="update-panel-release-version">{releaseVersion}</div>
+          </div>
+          {hasLatestRelease && (
+            <div data-testid="update-panel-latest-release">{t('updatePanel.latestVersion')}: {latestVersion}</div>
+          )}
+          <p className="text-sm text-text-muted" data-testid="update-panel-browser-hint">
+            {t(state === 'no_release' ? 'updatePanel.gitcodeNoReleaseHint' : state === 'browser_required' ? 'updatePanel.gitcodePermissionHint' : 'updatePanel.gitcodeDownloadHint')}
+          </p>
+          {visibleError && <p className="text-sm text-danger" data-testid="update-panel-error">{visibleError}</p>}
+          <div className="flex items-center gap-2">
+            <button className="btn secondary" onClick={() => void handleCheck()} disabled={!isConnected || checking} data-testid="update-panel-check-btn">
+              {checking ? t('updatePanel.checking') : t('updatePanel.checkNow')}
+            </button>
+            {allowedReleasePage && (
+              <a className="btn primary" href={releasePage} target="_blank" rel="noopener noreferrer" data-testid="update-panel-gitcode-link"
+                onClick={async event => {
+                  const open = window.pywebview?.api?.open_app_link;
+                  if (!open) return;
+                  event.preventDefault();
+                  try {
+                    if (!await open(releasePage)) setError(t('updatePanel.openGitcodeFailed'));
+                  } catch {
+                    setError(t('updatePanel.openGitcodeFailed'));
+                  }
+                }}>
+                {t('updatePanel.openGitcode')}
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 min-h-0" data-testid="update-panel">

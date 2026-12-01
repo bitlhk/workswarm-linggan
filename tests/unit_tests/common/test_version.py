@@ -54,6 +54,7 @@ def test_runtime_build_date_missing_or_invalid_is_unknown(monkeypatch, tmp_path,
 
 @pytest.mark.parametrize("build_date", ["2026-10-26", ""])
 def test_diagnostic_label_keeps_machine_version_unchanged(monkeypatch, build_date) -> None:
+    monkeypatch.setattr(version_module._build_config, "EDITION", "")
     monkeypatch.setattr(version_module.metadata, "version", lambda _package: "0.2.8.dev20261026")
     monkeypatch.setattr(version_module, "get_runtime_build_date", lambda: build_date)
 

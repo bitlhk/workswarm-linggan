@@ -26,6 +26,7 @@ from jiuwenswarm.common.version_source import (
     release_timestamp_key,
 )
 from jiuwenswarm.common.utils import get_user_workspace_dir
+from jiuwenswarm.common.linggan_release import NoLatestReleaseError, fetch_latest_release, release_identity, version_key
 
 DEFAULT_RELEASE_API_GITCODE = "https://api.gitcode.com/api/v5/repos/{owner}/{repo}/releases/latest"
 DEFAULT_RELEASE_API_GITHUB = "https://api.github.com/repos/{owner}/{repo}/releases/latest"
@@ -144,9 +145,13 @@ class UpdaterService:
             status = asdict(self._status)
         status["platform"] = sys.platform
         status["platform_supported"] = True
+        status.update(release_identity())
         return status
 
     def get_runtime_config(self) -> dict[str, Any]:
+        identity = release_identity()
+        if identity:
+            return {**identity, "release_api_type": "gitcode", "release_api_url": identity["release_page_url"]}
         config = self._load_config()
         return {
             "enabled": config["enabled"],
@@ -172,6 +177,30 @@ class UpdaterService:
         return token[:4] + "****" + token[-4:]
 
     def check(self, manual: bool = False) -> dict[str, Any]:
+        identity = release_identity()
+        if identity:
+            self._update_status(state="checking", error="")
+            try:
+                latest = fetch_latest_release()
+                newer = version_key(latest["latest_version"]) > version_key(identity["release_version"])
+                self._update_status(
+                    **latest,
+                    has_update=newer,
+                    state="update_available" if newer else "up_to_date",
+                    error="",
+                    checked_at=time.time(),
+                )
+            except PermissionError:
+                self._update_status(
+                    state="browser_required", error="", has_update=False, latest_version="", published_at="", release_notes="",
+                )
+            except NoLatestReleaseError:
+                self._update_status(
+                    state="no_release", error="", has_update=False, latest_version="", published_at="", release_notes="",
+                )
+            except Exception as exc:
+                self._update_status(state="error", error=str(exc), has_update=False)
+            return self.get_status()
         config = self._load_config()
         if not config["enabled"]:
             self._update_status(state="disabled", error="Updater is disabled.")
@@ -197,6 +226,9 @@ class UpdaterService:
         return self.get_status()
 
     def start_download(self) -> dict[str, Any]:
+        if release_identity():
+            self._update_status(state="browser_required", error="")
+            return self.get_status()
         status = self.get_status()
         install_mode = status.get("install_mode", "desktop")
 
@@ -243,6 +275,9 @@ class UpdaterService:
         return self.get_status()
 
     def start_upgrade(self) -> dict[str, Any]:
+        if release_identity():
+            self._update_status(state="browser_required", error="")
+            return self.get_status()
         status = self.get_status()
         install_mode = status.get("install_mode", "desktop")
 

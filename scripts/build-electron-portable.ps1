@@ -59,7 +59,8 @@ foreach ($Entry in $RequiredEntries) {
 }
 
 $ManifestPath = Join-Path $AppDirectory 'resources\app\package.json'
-$Version = (Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json).version
+$AppManifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
+$Version = $AppManifest.version
 if ($Version -isnot [string] -or $Version -notmatch '^[0-9][A-Za-z0-9.+-]*$') {
     throw "Invalid version in '$ManifestPath'."
 }
@@ -76,7 +77,9 @@ if ($OutputPrefix.StartsWith($AppPrefix, [StringComparison]::OrdinalIgnoreCase))
 $null = [IO.Directory]::CreateDirectory($OutputDirectory)
 
 $Format = $Format.ToLowerInvariant()
-$ArchivePath = Join-Path $OutputDirectory "WorkSwarm-$Version-windows-portable.$Format"
+$ArchiveBase = if ($AppManifest.portableBaseName) { $AppManifest.portableBaseName } else { "WorkSwarm-$Version-windows-portable" }
+if ($ArchiveBase -notmatch '^[A-Za-z0-9.+-]+$') { throw 'Invalid portable archive name.' }
+$ArchivePath = Join-Path $OutputDirectory "$ArchiveBase.$Format"
 if (Test-Path -LiteralPath $ArchivePath) {
     if ((Test-Path -LiteralPath $ArchivePath -PathType Container) -or -not $Force) {
         throw "Output already exists at '$ArchivePath'. Choose a different directory or pass -Force to replace a file."
