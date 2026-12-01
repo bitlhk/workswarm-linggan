@@ -106,6 +106,54 @@ async def _verify() -> dict[str, object]:
         ):
             raise RuntimeError(f"frozen Python script probe failed: {python_result}")
 
+        python_argument = root / "input.py"
+        python_argument.write_text("raise AssertionError('must not execute')\n", encoding="utf-8")
+        (root / "frozen_local.py").write_text("VALUE = 'WS_ARGUMENT_OK'\n", encoding="utf-8")
+        argument_code = (
+            "import sys; import frozen_local; print(frozen_local.VALUE + '=' + sys.argv[1])"
+        )
+        command_argument_result = await _execute(
+            shell,
+            f"{python_command} -c {shlex.quote(argument_code)} {shlex.quote(str(python_argument))}",
+            root,
+        )
+        if command_argument_result.data.stdout != f"WS_ARGUMENT_OK={python_argument}\n":
+            raise RuntimeError(f"frozen Python -c argument probe failed: {command_argument_result}")
+
+        stdin_argument_result = await _execute(
+            shell,
+            f"printf %s {shlex.quote(argument_code)} | {python_command} - {shlex.quote(str(python_argument))}",
+            root,
+        )
+        if stdin_argument_result.data.stdout != f"WS_ARGUMENT_OK={python_argument}\n":
+            raise RuntimeError(f"frozen Python stdin argument probe failed: {stdin_argument_result}")
+
+        module = root / "probe_module.py"
+        module.write_text(argument_code + "\n", encoding="utf-8")
+        module_argument_result = await _execute(
+            shell,
+            f"{python_command} -m probe_module {shlex.quote(str(python_argument))}",
+            root,
+        )
+        if module_argument_result.data.stdout != f"WS_ARGUMENT_OK={python_argument}\n":
+            raise RuntimeError(f"frozen Python module argument probe failed: {module_argument_result}")
+
+        skill_directory = root / "skill"
+        skill_directory.mkdir()
+        (skill_directory / "neighbor.py").write_text("VALUE = 'WS_NEIGHBOR_OK'\n", encoding="utf-8")
+        skill_script = skill_directory / "probe.py"
+        skill_script.write_text(
+            "import sys\nimport neighbor\nprint(neighbor.VALUE)\nprint('|'.join(sys.argv[1:]))\n",
+            encoding="utf-8",
+        )
+        neighbor_result = await _execute(
+            shell,
+            f"{python_command} {shlex.quote(str(skill_script))} -c literal -m also-literal",
+            root,
+        )
+        if neighbor_result.data.stdout != "WS_NEIGHBOR_OK\n-c|literal|-m|also-literal\n":
+            raise RuntimeError(f"frozen Python neighboring module probe failed: {neighbor_result}")
+
         return {
             "frozen": True,
             "platform": sys.platform,
@@ -115,6 +163,8 @@ async def _verify() -> dict[str, object]:
             "frozen_python_inline": "PASS",
             "frozen_python_stdin": "PASS",
             "frozen_python_script": "PASS",
+            "frozen_python_entry_arguments": "PASS",
+            "frozen_python_neighbor_import": "PASS",
         }
 
 
