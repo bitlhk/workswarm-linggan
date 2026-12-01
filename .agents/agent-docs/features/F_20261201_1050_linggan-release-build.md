@@ -17,6 +17,10 @@ files:
   - scripts/linggan_release.py
   - scripts/build-electron-exe.ps1
   - scripts/build-electron-portable.ps1
+  - tests/unit_tests/scripts/test_windows_portable_archive.py
+  - .github/workflows/windows-build.yml
+  - .github/workflows/macos-build.yml
+  - .github/workflows/release.yml
   - jiuwenswarm/common/linggan_release.py
   - jiuwenswarm/common/version.py
   - jiuwenswarm/common/updater.py
@@ -39,7 +43,7 @@ UpdaterService 的少量入口委托独立 linggan_release 模块；灵感构建
 
 已执行合并范围 181 项 Python 回归通过，覆盖构建配置、旧主线路径、灵感版本、两端产物完整性、损坏或不同 SHA 拒绝、预发布上传模拟、权限失败和现有 Electron 契约；后续异常类型细分及旧版本缓存清除后再验专用 26 项通过。前端 9 项行为测试通过，包括系统浏览器桥、旧安装状态不干扰手动更新及无可见正式版提示。前端生产构建通过；期间发现手动更新模式使原安装错误联合类型无法自动收窄，已显式区分错误对象并完成最终构建。未执行真实桌面窗口视觉验收。uv lock --check 和构建配置同步检查通过，未修改 uv.lock。
 
-真实发行列表以及无 type 参数的 latest API 匿名访问返回 HTTP 403（Unauthorized access）；latest?type=latest 返回 HTTP 400，消息为 No latest release found。当前环境没有专用读取 Token，未读取到真实最新版本，不能由这些响应证明仓库没有发布。客户端将该明确的无可见 latest 响应映射为 no_release，其余权限拒绝为 browser_required，清除旧的“最新版本”缓存，不把失败当作已是最新。发布账号未配置，未在 GitHub runner 上构建，也未向 GitCode 上传；不能把本地测试当作跨平台实际打包通过。当前 Windows 未签名、Mac ad-hoc 未公证方案仅为测试发行。
+真实发行列表以及无 type 参数的 latest API 匿名访问返回 HTTP 403（Unauthorized access）；latest?type=latest 返回 HTTP 400，消息为 No latest release found。当前环境没有专用读取 Token，未读取到真实最新版本，不能由这些响应证明仓库没有发布。客户端将该明确的无可见 latest 响应映射为 no_release，其余权限拒绝为 browser_required，清除旧的“最新版本”缓存，不把失败当作已是最新。本地验收阶段尚未在 GitHub runner 上构建，云端验证结果见下方记录；未向 GitCode 上传 Release。当前 Windows 未签名、Mac ad-hoc 未公证方案仅为测试发行。
 
 
 ## 2026-12-01 首次云端构建与归档修复
@@ -51,4 +55,6 @@ UpdaterService 的少量入口委托独立 linggan_release 模块；灵感构建
 - 修复：CI 显式选择 runner 预装 7-Zip；原 SevenZipPath 参数扩展为同时支持 ZIP/7z。ZIP 强制 UTF-8 文件名，并用 .NET 读取目录校验必需文件，避开 tar ZIP 创建/读取。未提供 SevenZipPath 时仍保留既有 tar 创建能力。
 - 新增真实 Windows 归档回归，使用官方 7-Zip 25.01 独立控制台程序（只解压到 .git 内临时工具目录，不安装系统软件），验证空格路径、中文文件名、超过 260 字符的嵌套依赖、ZIP CRC 和发行包名。本地初测发现默认 ZIP 文件名编码不兼容，强制 Unicode 后本测试及发行回归共 27 项通过。
 
-Windows 修复后的云端复验结果待追加；没有创建或推广 GitCode Release。
+Windows 修复后 run 46569144890 在 e7e2e7345 上成功：安装包生成、7-Zip 归档、.NET 必需文件检查、收集与摘要计算以及 Artifact 上传均通过。便携包 729.7 MiB；Artifact 15450407607 包含安装包和便携包，合计压缩后 1381512697 字节。链接 https://github.com/bitlhk/workswarm-linggan/actions/runs/46569144890 。修复提交使用 [skip ci] 避免重复触发 Mac，再显式 workflow_dispatch 重跑 Windows，已验证该分支工作流可通过 CLI 手动触发。
+
+两端均已实际构建通过。Mac 包来自 c26d85d53；Windows 包来自仅修复 Windows 归档与记录的 e7e2e7345。它们是本轮分别验证的测试产物，不混合作为同一源码 tag 的正式发行；正式发布仍需统一 tag 工作流重新构建两端并核对相同 SHA。Mac 的 codesign 与 DMG 摘要验证通过，Gatekeeper 因 ad-hoc/未公证而拒绝属于测试签名限制；Windows 未签名。未执行安装后真实账号登录或完整桌面运行验收，没有创建或推广 GitCode Release。
