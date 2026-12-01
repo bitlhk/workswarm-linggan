@@ -1,4 +1,5 @@
 name: macOS private test package
+# PR #7 review rebuild: validate frozen Python entry-point semantics.
 
 on:
   push:
