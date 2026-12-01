@@ -8,6 +8,7 @@ import sys
 import ctypes
 import subprocess
 import traceback
+from contextlib import contextmanager
 from pathlib import Path
 
 from jiuwenswarm.common._build_config import DISPLAY_NAME, ERROR_LOG_NAME
@@ -20,6 +21,68 @@ def _restore_frozen_child_cwd() -> None:
     original_cwd = globals().get("_ORIGINAL_CWD")
     if original_cwd:
         os.chdir(original_cwd)
+
+
+_PYTHON_FLAGS_WITHOUT_VALUE = frozenset({
+    "-b", "-B", "-d", "-E", "-i", "-I", "-O", "-OO", "-P", "-q",
+    "-s", "-S", "-u", "-v", "-V", "-x", "--help", "--version",
+})
+_PYTHON_FLAGS_WITH_VALUE = frozenset({"-W", "-X", "--check-hash-based-pycs"})
+
+
+def _parse_frozen_python_arguments(arguments: list[str]) -> tuple[str, str | None, list[str], bool]:
+    """Parse one Python entry point without inspecting its later arguments."""
+    isolated = False
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == "--":
+            index += 1
+            if index >= len(arguments):
+                break
+            return "script", arguments[index], arguments[index + 1 :], isolated
+        if argument == "-c":
+            if index + 1 >= len(arguments):
+                raise ValueError("frozen Python -c requires a command")
+            return "command", arguments[index + 1], arguments[index + 2 :], isolated
+        if argument == "-m":
+            if index + 1 >= len(arguments):
+                raise ValueError("frozen Python -m requires a module")
+            return "module", arguments[index + 1], arguments[index + 2 :], isolated
+        if argument == "-":
+            return "stdin", None, arguments[index + 1 :], isolated
+        if argument in _PYTHON_FLAGS_WITHOUT_VALUE:
+            isolated = isolated or argument in {"-I", "-P"}
+            index += 1
+            continue
+        if argument in _PYTHON_FLAGS_WITH_VALUE:
+            if index + 1 >= len(arguments):
+                raise ValueError(f"frozen Python {argument} requires a value")
+            index += 2
+            continue
+        if argument.startswith("-W") or argument.startswith("-X"):
+            index += 1
+            continue
+        if argument.startswith("-"):
+            raise ValueError(f"unsupported frozen child arguments: {arguments!r}")
+        return "script", argument, arguments[index + 1 :], isolated
+    raise ValueError(f"unsupported frozen child arguments: {arguments!r}")
+
+
+@contextmanager
+def _frozen_python_path(path: Path | None, *, isolated: bool):
+    """Temporarily match Python's entry-specific ``sys.path[0]`` behavior."""
+    original = list(sys.path)
+    try:
+        if not isolated:
+            path0 = str(path) if path is not None else ""
+            if sys.path:
+                sys.path[0] = path0
+            else:
+                sys.path.append(path0)
+        yield
+    finally:
+        sys.path[:] = original
 
 
 # frozen（PyInstaller 打包）模式下，macOS 双击 .app 启动时 cwd 为 "/"，
@@ -650,18 +713,15 @@ def _dispatch() -> int | None:
         return None
     # 子进程模式：argv 有任何参数（.py 脚本或 -m 等），不检查单实例锁
     if getattr(sys, "frozen", False) and len(sys.argv) >= 2:
-        script_index = next(
-            (
-                index
-                for index, arg in enumerate(sys.argv[1:], start=1)
-                if arg.endswith(".py") or arg.endswith(".pyw")
-            ),
-            None,
-        )
-        if script_index is not None:
-            import runpy
-            _restore_frozen_child_cwd()
-            script_path = sys.argv[script_index]
+        import runpy
+
+        mode, target, child_arguments, isolated = _parse_frozen_python_arguments(sys.argv[1:])
+        _restore_frozen_child_cwd()
+        original_argv = sys.argv
+
+        if mode == "script":
+            assert target is not None
+            script_path = target
             script_abs = Path(script_path)
             if not script_abs.is_absolute() and _ORIGINAL_CWD:
                 script_abs = (Path(_ORIGINAL_CWD) / script_path).resolve()
@@ -676,81 +736,67 @@ def _dispatch() -> int | None:
             # the helper makes it try to exec "-I"; silently ignoring a
             # missing helper previously returned exit code 0 without running
             # the command at all.
-            original_argv = sys.argv
-            sys.argv = [str(script_abs), *original_argv[script_index + 1 :]]
+            sys.argv = [str(script_abs), *child_arguments]
             try:
-                runpy.run_path(str(script_abs), run_name="__main__")
+                with _frozen_python_path(script_abs.parent, isolated=isolated):
+                    runpy.run_path(str(script_abs), run_name="__main__")
             finally:
                 sys.argv = original_argv
             return 0
 
-        if sys.argv[1] == "-m" and len(sys.argv) >= 3:
-            _restore_frozen_child_cwd()
+        if mode == "module":
+            assert target is not None
             # ruff is a native binary; its Python wrapper module is not
             # bundled in the frozen exe. Forward `-m ruff ...` to the
             # bundled ruff binary, capturing its stdout/stderr and emitting
             # via the rebound stdio so callers receive it.
-            if sys.argv[2] == "ruff":
-                return _forward_to_ruff_binary(sys.argv[3:])
-            import runpy
-            module_name = sys.argv[2]
-            original_argv = sys.argv
+            if target == "ruff":
+                return _forward_to_ruff_binary(child_arguments)
             # Match ``python -m module args``: the module must receive only its
             # own arguments. runpy temporarily replaces argv[0] with the module
             # path, but it does not remove the -m/module tokens for us.
-            sys.argv = [module_name, *original_argv[3:]]
+            sys.argv = [target, *child_arguments]
             try:
-                runpy.run_module(module_name, run_name="__main__", alter_sys=True)
+                with _frozen_python_path(Path.cwd(), isolated=isolated):
+                    runpy.run_module(target, run_name="__main__", alter_sys=True)
             finally:
                 sys.argv = original_argv
             return 0
 
-        command_index = next(
-            (index for index, arg in enumerate(sys.argv[1:], start=1) if arg == "-c"),
-            None,
-        )
-        if command_index is not None and command_index + 1 < len(sys.argv):
+        if mode == "command":
+            assert target is not None
             # The packaged backend is also exposed as ``python``/``python3``
             # inside the app-local PATH.  Keep the small command mode needed
             # by Skills and diagnostics without pretending to be a complete
             # standalone Python distribution.
-            code = sys.argv[command_index + 1]
-            _restore_frozen_child_cwd()
-            original_argv = sys.argv
-            sys.argv = ["-c", *original_argv[command_index + 2 :]]
+            sys.argv = ["-c", *child_arguments]
             namespace = {
                 "__name__": "__main__",
                 "__package__": None,
                 "__builtins__": __builtins__,
             }
             try:
-                exec(compile(code, "<string>", "exec"), namespace, namespace)
+                with _frozen_python_path(None, isolated=isolated):
+                    exec(compile(target, "<string>", "exec"), namespace, namespace)
             finally:
                 sys.argv = original_argv
             return 0
 
-        stdin_index = next(
-            (index for index, arg in enumerate(sys.argv[1:], start=1) if arg == "-"),
-            None,
-        )
-        if stdin_index is not None:
+        if mode == "stdin":
             # Match ``python [interpreter options] - [args]`` for pipes and heredocs.
             code = sys.stdin.read()
-            _restore_frozen_child_cwd()
-            original_argv = sys.argv
-            sys.argv = ["-", *original_argv[stdin_index + 1 :]]
+            sys.argv = ["-", *child_arguments]
             namespace = {
                 "__name__": "__main__",
                 "__package__": None,
                 "__builtins__": __builtins__,
             }
             try:
-                exec(compile(code, "<stdin>", "exec"), namespace, namespace)
+                with _frozen_python_path(None, isolated=isolated):
+                    exec(compile(code, "<stdin>", "exec"), namespace, namespace)
             finally:
                 sys.argv = original_argv
             return 0
-
-        raise ValueError(f"unsupported frozen child arguments: {sys.argv[1:]!r}")
 
     # 只有无参数时才检查单实例锁（双击启动桌面应用）
     if not _acquire_single_instance_lock():
