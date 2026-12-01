@@ -51,7 +51,8 @@ jobs:
         run: |
           & .\scripts\build-electron-portable.ps1 `
             -AppDirectory .\dist\WorkSwarm-Electron `
-            -Format zip
+            -Format zip `
+            -SevenZipPath "${env:ProgramFiles}\7-Zip\7z.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Collect packages and checksums

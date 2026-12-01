@@ -40,3 +40,15 @@ UpdaterService 的少量入口委托独立 linggan_release 模块；灵感构建
 已执行合并范围 181 项 Python 回归通过，覆盖构建配置、旧主线路径、灵感版本、两端产物完整性、损坏或不同 SHA 拒绝、预发布上传模拟、权限失败和现有 Electron 契约；后续异常类型细分及旧版本缓存清除后再验专用 26 项通过。前端 9 项行为测试通过，包括系统浏览器桥、旧安装状态不干扰手动更新及无可见正式版提示。前端生产构建通过；期间发现手动更新模式使原安装错误联合类型无法自动收窄，已显式区分错误对象并完成最终构建。未执行真实桌面窗口视觉验收。uv lock --check 和构建配置同步检查通过，未修改 uv.lock。
 
 真实发行列表以及无 type 参数的 latest API 匿名访问返回 HTTP 403（Unauthorized access）；latest?type=latest 返回 HTTP 400，消息为 No latest release found。当前环境没有专用读取 Token，未读取到真实最新版本，不能由这些响应证明仓库没有发布。客户端将该明确的无可见 latest 响应映射为 no_release，其余权限拒绝为 browser_required，清除旧的“最新版本”缓存，不把失败当作已是最新。发布账号未配置，未在 GitHub runner 上构建，也未向 GitCode 上传；不能把本地测试当作跨平台实际打包通过。当前 Windows 未签名、Mac ad-hoc 未公证方案仅为测试发行。
+
+
+## 2026-12-01 首次云端构建与归档修复
+
+提交 c26d85d53 已同步到 origin 与 github 的 feat/npm-plugin-import。GitHub 默认分支有独立附件/Mac 实验，未覆盖或合并其变更；两端工作流在本次功能分支 push 触发。
+
+- macOS run 46566003196 成功，完整 DMG 生成，SSO 测试和收集通过，Artifact 15449182963 上传成功，压缩后 798529361 字节。来源 c26d85d53，链接 https://github.com/bitlhk/workswarm-linggan/actions/runs/46566003196 。
+- Windows run 46566003353 完成后端冻结、完整校验和安装包生成，但便携 ZIP 的系统 tar.exe 进程退出 -1073741819（0xC0000005）。并非前端或后端编译失败。该次未上传 Artifact，失败日志保留在 GitHub。
+- 修复：CI 显式选择 runner 预装 7-Zip；原 SevenZipPath 参数扩展为同时支持 ZIP/7z。ZIP 强制 UTF-8 文件名，并用 .NET 读取目录校验必需文件，避开 tar ZIP 创建/读取。未提供 SevenZipPath 时仍保留既有 tar 创建能力。
+- 新增真实 Windows 归档回归，使用官方 7-Zip 25.01 独立控制台程序（只解压到 .git 内临时工具目录，不安装系统软件），验证空格路径、中文文件名、超过 260 字符的嵌套依赖、ZIP CRC 和发行包名。本地初测发现默认 ZIP 文件名编码不兼容，强制 Unicode 后本测试及发行回归共 27 项通过。
+
+Windows 修复后的云端复验结果待追加；没有创建或推广 GitCode Release。

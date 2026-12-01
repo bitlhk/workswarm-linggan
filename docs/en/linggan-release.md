@@ -29,3 +29,5 @@ The update panel shows the complete Linggan release version and opens the GitCod
 When merging upstream, retain the downstream configuration and rerun build synchronization. Package names automatically combine the new upstream version and the retained Linggan version; workflow version constants do not need editing. Intel Mac publishing requires explicit changes to both the build job and expected artifact set.
 
 An explicit `No latest release found` response keeps the browser entry and reports that no stable release is visible; it does not prove that the private repository contains no releases.
+
+Windows CI uses the runner-provided 7-Zip for portable ZIP creation with UTF-8 names, avoiding native tar crashes on the complete dependency tree.

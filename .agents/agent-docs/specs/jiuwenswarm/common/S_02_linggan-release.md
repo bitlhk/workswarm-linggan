@@ -25,3 +25,5 @@ files:
 - 正式包名包含独立发行版本和平台架构，内部程序名、bundle identifier 和数据路径不变；原生数字版本保持平台合法格式。
 - GitHub 两端构建仅生成 Artifact。统一发布入口校验 tag/源码，要求 Windows 安装包、便携包、Mac arm64 DMG 来自相同 SHA，摘要和大小一致才上传 GitCode pre。目标 GitCode tag 必须已同步到该 SHA。没有自动推广 latest；同版本禁止覆盖。
 - CI 发行凭证只从受保护环境取得，不能嵌入安装包或日志；上传对象存储仅使用 API 返回的上传请求头，不能转发 GitCode 私人 Token；私人 API 不跟随重定向。
+
+- Windows CI 便携 ZIP 使用显式 SevenZipPath 创建，强制 UTF-8 文件名；用 .NET ZIP 目录确认必需程序和资源，覆盖中文及超长依赖路径。

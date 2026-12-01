@@ -39,3 +39,5 @@ probe 读取真实 GitCode latest API，不会发布。默认匿名；如管理�
 主线升级只更新 `[project].version`，保留灵感配置，再执行构建同步；安装包名自动组合新主线号和现有灵感号。无需修改工作流中的版本常量。若以后启用 Mac Intel，需同时扩展平台工作流与精确产物集合，不能只往已有发行包目录塞入任意 dmg。
 
 服务端明确返回 `No latest release found` 时，应用显示暂未读取到正式版，并保留 GitCode 页面入口；这不能证明私有仓中不存在发行版本。
+
+Windows CI 使用 runner 预装的 7-Zip 创建便携 ZIP，强制 UTF-8 文件名，避免系统 tar 在完整依赖目录上崩溃。
