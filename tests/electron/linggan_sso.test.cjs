@@ -121,7 +121,7 @@ test('real loopback bridge authenticates callers, validates issuer every time, a
     assert.equal((await f.get()).status, 401);
     f.setCookies([goodCookie]);
     await f.controller.login();
-    assert.deepEqual(f.controller.getAccount(), { signedIn: true, displayName: null });
+    assert.deepEqual(f.controller.getAccount(), { signedIn: true, displayName: null, id: null });
     const response = await f.get();
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await response.json(), { credential: goodCookie.value });
@@ -152,7 +152,7 @@ test('official issuer exposes only the account ID on the protected identity brid
     const identity = await f.getIdentity();
     assert.equal(identity.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await identity.json(), { user_id: '42' });
-    assert.deepEqual(f.controller.getAccount(), { signedIn: true, displayName: '张三' });
+    assert.deepEqual(f.controller.getAccount(), { signedIn: true, displayName: '张三', id: '42' });
     f.setCookies([{ ...goodCookie, value: 'different-session' }]);
     assert.equal((await f.getIdentity()).status, 401);
     f.setCookies([goodCookie]);
@@ -160,7 +160,7 @@ test('official issuer exposes only the account ID on the protected identity brid
     assert.equal(f.profileReads(), 1);
     await f.controller.logout();
     assert.equal((await f.getIdentity()).status, 401);
-    assert.deepEqual(f.controller.getAccount(), { signedIn: false, displayName: null });
+    assert.deepEqual(f.controller.getAccount(), { signedIn: false, displayName: null, id: null });
   } finally {
     await f.controller.close();
   }
@@ -179,7 +179,7 @@ test('logout invalidates a pending account profile lookup', async () => {
     await f.controller.logout();
     resolveProfile({ result: { data: { json: { id: 42, name: 'Old account' } } } });
     assert.equal((await f.getIdentity()).status, 401);
-    assert.deepEqual(f.controller.getAccount(), { signedIn: false, displayName: null });
+    assert.deepEqual(f.controller.getAccount(), { signedIn: false, displayName: null, id: null });
   } finally {
     await f.controller.close();
   }
@@ -336,5 +336,23 @@ test('a failed cache deletion reports sign-out failure while disabling the curre
     await assert.rejects(f.controller.logout(), /Could not clear saved sign-in/);
     assert.equal(f.controller.getAccount().signedIn, false);
     assert.equal((await f.get()).status, 401);
+  } finally { await f.controller.close(); }
+});
+
+
+test('official account ID is available without a display name and clears on issuer rejection', async () => {
+  const f = await fixture({
+    config: readConfig({ JIUWENSWARM_SSO_ENABLED: '1' }),
+    profile: { ok: true, json: async () => ({ result: { data: { json: { id: 42, name: null } } } }) },
+  });
+  try {
+    f.setCookies([goodCookie]);
+    await f.controller.login();
+    assert.deepEqual(await (await f.getIdentity()).json(), { user_id: '42' });
+    assert.deepEqual(f.controller.getAccount(), { signedIn: true, displayName: null, id: '42' });
+    assert.equal(f.profileReads(), 1);
+    f.revoke();
+    assert.equal((await f.get()).status, 401);
+    assert.equal(f.controller.getAccount().id, null);
   } finally { await f.controller.close(); }
 });

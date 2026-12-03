@@ -122,6 +122,7 @@
   },
   "nav": {
     "lingganAccount": "Linggan account",
+    "lingganAccountId": "ID: {{id}}",
     "lingganSignIn": "Sign in to Linggan",
     "lingganRelogin": "Sign in again",
     "lingganSignOut": "Sign out",

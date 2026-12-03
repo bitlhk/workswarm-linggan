@@ -36,32 +36,33 @@ generated: true
 | [jiuwenswarm/channels/tui](#module-20) |
 | [jiuwenswarm/channels/web](#module-21) |
 | [jiuwenswarm/channels/web/frontend](#module-22) |
-| [jiuwenswarm/channels/web/frontend/src/components/UpdatePanel](#module-23) |
-| [jiuwenswarm/channels/web/frontend/src/features/rsi](#module-24) |
-| [jiuwenswarm/channels/web/frontend/src/features/settings/modules/models](#module-25) |
-| [jiuwenswarm/common](#module-26) |
-| [jiuwenswarm/common/config_panel](#module-27) |
-| [jiuwenswarm/extensions/sdk](#module-28) |
-| [jiuwenswarm/extensions/trace_rsi](#module-29) |
-| [jiuwenswarm/gateway/channel_manager/web](#module-30) |
-| [jiuwenswarm/observability](#module-31) |
-| [jiuwenswarm/resources](#module-32) |
-| [jiuwenswarm/resources/plugins/ttse](#module-33) |
-| [jiuwenswarm/server](#module-34) |
-| [jiuwenswarm/server/control](#module-35) |
-| [jiuwenswarm/server/runtime](#module-36) |
-| [jiuwenswarm/server/runtime/agent_adapter](#module-37) |
-| [jiuwenswarm/server/runtime/skill](#module-38) |
-| [jiuwenswarm/server/supervisor](#module-39) |
-| [jiuwenswarm/server/worker](#module-40) |
-| [scripts](#module-41) |
-| [tests/fixtures/ttse_plugin](#module-42) |
-| [tests/unit_tests/agentserver](#module-43) |
-| [tests/unit_tests/gateway](#module-44) |
-| [tests/unit_tests/personal_context](#module-45) |
-| [tests/unit_tests/server](#module-46) |
-| [tests/unit_tests/server/extensions](#module-47) |
-| [未分类](#module-48) |
+| [jiuwenswarm/channels/web/frontend/src/components/SessionSidebar](#module-23) |
+| [jiuwenswarm/channels/web/frontend/src/components/UpdatePanel](#module-24) |
+| [jiuwenswarm/channels/web/frontend/src/features/rsi](#module-25) |
+| [jiuwenswarm/channels/web/frontend/src/features/settings/modules/models](#module-26) |
+| [jiuwenswarm/common](#module-27) |
+| [jiuwenswarm/common/config_panel](#module-28) |
+| [jiuwenswarm/extensions/sdk](#module-29) |
+| [jiuwenswarm/extensions/trace_rsi](#module-30) |
+| [jiuwenswarm/gateway/channel_manager/web](#module-31) |
+| [jiuwenswarm/observability](#module-32) |
+| [jiuwenswarm/resources](#module-33) |
+| [jiuwenswarm/resources/plugins/ttse](#module-34) |
+| [jiuwenswarm/server](#module-35) |
+| [jiuwenswarm/server/control](#module-36) |
+| [jiuwenswarm/server/runtime](#module-37) |
+| [jiuwenswarm/server/runtime/agent_adapter](#module-38) |
+| [jiuwenswarm/server/runtime/skill](#module-39) |
+| [jiuwenswarm/server/supervisor](#module-40) |
+| [jiuwenswarm/server/worker](#module-41) |
+| [scripts](#module-42) |
+| [tests/fixtures/ttse_plugin](#module-43) |
+| [tests/unit_tests/agentserver](#module-44) |
+| [tests/unit_tests/gateway](#module-45) |
+| [tests/unit_tests/personal_context](#module-46) |
+| [tests/unit_tests/server](#module-47) |
+| [tests/unit_tests/server/extensions](#module-48) |
+| [未分类](#module-49) |
 
 <a id="module-1"></a>
 
@@ -235,7 +236,7 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
 |---|---|---|---|---|---|---|
 | [D-20261201-0957-linggan-desktop-release](designs/active/D-20261201-0957-linggan-desktop-release/design.md) | D | 灵感版桌面构建发布与独立更新设计 | EagleZhou | .github/workflows, scripts, jiuwenswarm/common, jiuwenswarm/channels/desktop, jiuwenswarm/channels/web/frontend/src/components/UpdatePanel | — | — |
-| [F_20261123_2341_desktop-linggan-sso](features/F_20261123_2341_desktop-linggan-sso.md) | F | 桌面灵感登录及 UAG 定向身份透传第一版 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/common, jiuwenswarm/observability, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py, jiuwenswarm/common/utils.py, jiuwenswarm/observability/linggan_trace.py, jiuwenswarm/server/runtime/agent_adapter/interface.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py | 无独立 D：用户在会话中明确授权第一版直接透传登录凭据，并限定 UAG 域名，不另建独立设计。 |
+| [F_20261123_2341_desktop-linggan-sso](features/F_20261123_2341_desktop-linggan-sso.md) | F | 桌面灵感登录及 UAG 定向身份透传第一版 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/channels/web/frontend/src/components/SessionSidebar, jiuwenswarm/common, jiuwenswarm/observability, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/channels/web/frontend/src/components/SessionSidebar/LingganAccount.tsx, jiuwenswarm/channels/web/frontend/src/types/electron.ts, tests/electron/linggan_sso.test.cjs, jiuwenswarm/channels/web/frontend/tests/lingganAccount.test.mjs, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py, jiuwenswarm/common/utils.py, jiuwenswarm/observability/linggan_trace.py, jiuwenswarm/server/runtime/agent_adapter/interface.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py | 无独立 D：用户在会话中明确授权第一版直接透传登录凭据，并限定 UAG 域名，不另建独立设计。 |
 | [F_20261128_2139_macos-electron-sso-entry](features/F_20261128_2139_macos-electron-sso-entry.md) | F | macOS 原打包入口包含灵感 SSO | EagleZhou | scripts, jiuwenswarm/channels/desktop | scripts/build-macos.sh, tests/unit_tests/scripts/test_macos_desktop_entry.py, docs/zh/desktop-sso.md, docs/en/desktop-sso.md | 无独立 D：用户要求 macOS 打包包含灵感 SSO 和当前仓库代码，并明确要求保留原命名、避免扩大修改范围。 |
 | [B_20261202_0917_gateway-release-updater](bugfix/jiuwenswarm/common/B_20261202_0917_gateway-release-updater.md) | B | 灵感更新器未接入网关真实请求链路 | EagleZhou | jiuwenswarm/server, jiuwenswarm/channels/desktop, jiuwenswarm/common | jiuwenswarm/server/gateway_entry.py, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/channels/desktop/desktop_app.py, jiuwenswarm/app.py, scripts/jiuwenswarm_exe_entry.py, pyproject.toml, tests/unit_tests/scripts/test_linggan_release.py | [D-20261201-0957-linggan-desktop-release](designs/active/D-20261201-0957-linggan-desktop-release/design.md) |
 | [S_01_linggan-sso](specs/jiuwenswarm/channels/desktop/S_01_linggan-sso.md) | S | 桌面灵感 SSO 与 UAG 身份透传 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/channels/web, jiuwenswarm/common, jiuwenswarm/observability | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/channels/desktop/electron/preload.cjs, jiuwenswarm/channels/web/app_web.py, jiuwenswarm/channels/web/frontend/src/App.tsx, jiuwenswarm/channels/web/frontend/src/components/SessionSidebar/LingganAccount.tsx, jiuwenswarm/common/uag_audit.py, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py, jiuwenswarm/observability/linggan_trace.py | — |
@@ -291,6 +292,14 @@ generated: true
 
 <a id="module-23"></a>
 
+## jiuwenswarm/channels/web/frontend/src/components/SessionSidebar
+
+| ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
+|---|---|---|---|---|---|---|
+| [F_20261123_2341_desktop-linggan-sso](features/F_20261123_2341_desktop-linggan-sso.md) | F | 桌面灵感登录及 UAG 定向身份透传第一版 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/channels/web/frontend/src/components/SessionSidebar, jiuwenswarm/common, jiuwenswarm/observability, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/channels/web/frontend/src/components/SessionSidebar/LingganAccount.tsx, jiuwenswarm/channels/web/frontend/src/types/electron.ts, tests/electron/linggan_sso.test.cjs, jiuwenswarm/channels/web/frontend/tests/lingganAccount.test.mjs, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py, jiuwenswarm/common/utils.py, jiuwenswarm/observability/linggan_trace.py, jiuwenswarm/server/runtime/agent_adapter/interface.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py | 无独立 D：用户在会话中明确授权第一版直接透传登录凭据，并限定 UAG 域名，不另建独立设计。 |
+
+<a id="module-24"></a>
+
 ## jiuwenswarm/channels/web/frontend/src/components/UpdatePanel
 
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
@@ -299,7 +308,7 @@ generated: true
 | [F_20261201_1050_linggan-release-build](features/F_20261201_1050_linggan-release-build.md) | F | 灵感版独立身份、GitHub 构建与 GitCode 预发布 | EagleZhou | scripts, .github/workflows, jiuwenswarm/common, jiuwenswarm/channels/web/frontend/src/components/UpdatePanel | pyproject.toml, scripts/build_config.py, scripts/linggan_release.py, scripts/build-electron-exe.ps1, scripts/build-electron-portable.ps1, tests/unit_tests/scripts/test_windows_portable_archive.py, .github/workflows/windows-build.yml, .github/workflows/macos-build.yml, .github/workflows/release.yml, jiuwenswarm/common/linggan_release.py, jiuwenswarm/common/version.py, jiuwenswarm/common/updater.py, jiuwenswarm/channels/web/frontend/src/components/UpdatePanel/index.tsx | [D-20261201-0957-linggan-desktop-release](designs/active/D-20261201-0957-linggan-desktop-release/design.md) |
 | [S_02_linggan-release](specs/jiuwenswarm/common/S_02_linggan-release.md) | S | 灵感版发行身份与手动更新契约 | EagleZhou | jiuwenswarm/common, jiuwenswarm/server/control, scripts, .github/workflows, jiuwenswarm/channels/web/frontend/src/components/UpdatePanel | scripts/build_config.py, scripts/linggan_release.py, jiuwenswarm/common/linggan_release.py, jiuwenswarm/common/updater.py, jiuwenswarm/server/control/config_service.py, jiuwenswarm/common/config_panel/config_set_handlers.py, jiuwenswarm/common/config_panel/tui_models_handlers.py, jiuwenswarm/channels/web/frontend/src/components/UpdatePanel/index.tsx | — |
 
-<a id="module-24"></a>
+<a id="module-25"></a>
 
 ## jiuwenswarm/channels/web/frontend/src/features/rsi
 
@@ -308,7 +317,7 @@ generated: true
 | [B_20261114_1302_terminal-metrics-and-model-errors](bugfix/jiuwenswarm/agents/harness/common/rsi/B_20261114_1302_terminal-metrics-and-model-errors.md) | B | RSI 终态统计、侧栏运行态和论文模型错误修复 | l_x_d | jiuwenswarm/agents/harness/common/rsi, jiuwenswarm/channels/web/frontend/src/features/rsi | jiuwenswarm/agents/harness/common/rsi/services.py, jiuwenswarm/agents/harness/common/rsi/artifact_adapter.py, jiuwenswarm/channels/web/frontend/src/features/rsi/rsiStore.ts | 无独立 D：按用户确认修复现有行为及 Issue 6558、6539、6532，无独立设计。 |
 | [S_01_observation-projection](specs/jiuwenswarm/agents/harness/common/rsi/S_01_observation-projection.md) | S | RSI 进度、报告与前端终态投影 | l_x_d | jiuwenswarm/agents/harness/common/rsi, jiuwenswarm/channels/web/frontend/src/features/rsi | jiuwenswarm/agents/harness/common/rsi/artifact_adapter.py, jiuwenswarm/agents/harness/common/rsi/paper_workspace_provider.py, jiuwenswarm/agents/harness/common/rsi/services.py, jiuwenswarm/channels/web/frontend/src/features/rsi/rsiStore.ts, jiuwenswarm/channels/web/frontend/src/features/rsi/components/RsiResultSummary.tsx | — |
 
-<a id="module-25"></a>
+<a id="module-26"></a>
 
 ## jiuwenswarm/channels/web/frontend/src/features/settings/modules/models
 
@@ -317,14 +326,14 @@ generated: true
 | [B_20261116_1636_custom-model-reasoning-policy](bugfix/jiuwenswarm/channels/web/frontend/B_20261116_1636_custom-model-reasoning-policy.md) | B | 自定义模型误展示推理配置修复 | lizhiyuan | jiuwenswarm/channels/web/frontend/src/features/settings/modules/models | jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/ModelDialog.tsx, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/modelAdapters.ts, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/modelReasoning.ts, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/modelValidation.ts, jiuwenswarm/channels/web/frontend/tests/modelReasoning.test.mjs, jiuwenswarm/channels/web/frontend/tests/modelSettings.test.mjs | 无独立 D：用户已确认的既有设置页能力边界收敛；不新增模型发现或跨仓接口，属于局部回归修复。 |
 | [B_20261117_1727_model-output-token-limit](bugfix/jiuwenswarm/channels/web/frontend/B_20261117_1727_model-output-token-limit.md) | B | 模型单次最大输出配置修复 | lizhiyuan | jiuwenswarm/channels/web/frontend/src/features/settings/modules/models, jiuwenswarm/common/config_panel | jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/ModelDialog.tsx, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/ModelsSettings.tsx, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/OutputTokenField.tsx, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/OutputTokenField.css, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/outputTokens.ts, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/modelAdapters.ts, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/modelValidation.ts, jiuwenswarm/channels/web/frontend/src/features/settings/services/settingsContract.ts, jiuwenswarm/channels/web/frontend/src/i18n/locales/en.json, jiuwenswarm/channels/web/frontend/src/i18n/locales/zh.json, jiuwenswarm/channels/web/frontend/src/types/index.ts, jiuwenswarm/common/config.py, jiuwenswarm/common/config_panel/models_handlers.py, jiuwenswarm/channels/web/frontend/tests/modelSettings.test.mjs, jiuwenswarm/channels/web/frontend/tests/settingsRefactor.test.mjs, tests/unit_tests/common/test_config_validate_model_mcc.py, tests/unit_tests/gateway/test_app_web_handlers.py, tests/unit_tests/test_model_resource_fixes.py | 无独立 D：用户在本轮会话确认的模型设置范围调整，未形成独立设计文档。 |
 
-<a id="module-26"></a>
+<a id="module-27"></a>
 
 ## jiuwenswarm/common
 
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
 |---|---|---|---|---|---|---|
 | [D-20261201-0957-linggan-desktop-release](designs/active/D-20261201-0957-linggan-desktop-release/design.md) | D | 灵感版桌面构建发布与独立更新设计 | EagleZhou | .github/workflows, scripts, jiuwenswarm/common, jiuwenswarm/channels/desktop, jiuwenswarm/channels/web/frontend/src/components/UpdatePanel | — | — |
-| [F_20261123_2341_desktop-linggan-sso](features/F_20261123_2341_desktop-linggan-sso.md) | F | 桌面灵感登录及 UAG 定向身份透传第一版 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/common, jiuwenswarm/observability, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py, jiuwenswarm/common/utils.py, jiuwenswarm/observability/linggan_trace.py, jiuwenswarm/server/runtime/agent_adapter/interface.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py | 无独立 D：用户在会话中明确授权第一版直接透传登录凭据，并限定 UAG 域名，不另建独立设计。 |
+| [F_20261123_2341_desktop-linggan-sso](features/F_20261123_2341_desktop-linggan-sso.md) | F | 桌面灵感登录及 UAG 定向身份透传第一版 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/channels/web/frontend/src/components/SessionSidebar, jiuwenswarm/common, jiuwenswarm/observability, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/channels/web/frontend/src/components/SessionSidebar/LingganAccount.tsx, jiuwenswarm/channels/web/frontend/src/types/electron.ts, tests/electron/linggan_sso.test.cjs, jiuwenswarm/channels/web/frontend/tests/lingganAccount.test.mjs, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py, jiuwenswarm/common/utils.py, jiuwenswarm/observability/linggan_trace.py, jiuwenswarm/server/runtime/agent_adapter/interface.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py | 无独立 D：用户在会话中明确授权第一版直接透传登录凭据，并限定 UAG 域名，不另建独立设计。 |
 | [F_20261127_1153_semantic-gateway-provider](features/F_20261127_1153_semantic-gateway-provider.md) | F | 模型设置增加语义网关 | EagleZhou | jiuwenswarm/channels/web/frontend, jiuwenswarm/common | jiuwenswarm/common/semantic_gateway_identity.py, jiuwenswarm/common/llm_provider_compat_patch.py, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/modelAdapters.ts, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/ModelProviderSelect.tsx, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/ModelDialog.tsx, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/modelVendorLabels.ts, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/modelPresentation.ts | 无独立 D：用户明确指定厂商名称、OpenAI 协议、默认地址和模型名，并要求只填写 API Key 与上下文长度。 |
 | [F_20261127_1504_uag-agent-id-header](features/F_20261127_1504_uag-agent-id-header.md) | F | MCP 与自定义工具 UAG 请求增加可配置 Agent ID | EagleZhou | jiuwenswarm/common | jiuwenswarm/common/uag_identity.py, tests/unit_tests/common/test_uag_identity.py, docs/zh/desktop-sso.md, docs/en/desktop-sso.md | 无独立 D：用户明确要求增加 X-UAG-AGENT-ID、支持环境变量配置，默认 WorkSwarm-Finance，沿用现有 UAG 请求头链路。 |
 | [F_20261201_1050_linggan-release-build](features/F_20261201_1050_linggan-release-build.md) | F | 灵感版独立身份、GitHub 构建与 GitCode 预发布 | EagleZhou | scripts, .github/workflows, jiuwenswarm/common, jiuwenswarm/channels/web/frontend/src/components/UpdatePanel | pyproject.toml, scripts/build_config.py, scripts/linggan_release.py, scripts/build-electron-exe.ps1, scripts/build-electron-portable.ps1, tests/unit_tests/scripts/test_windows_portable_archive.py, .github/workflows/windows-build.yml, .github/workflows/macos-build.yml, .github/workflows/release.yml, jiuwenswarm/common/linggan_release.py, jiuwenswarm/common/version.py, jiuwenswarm/common/updater.py, jiuwenswarm/channels/web/frontend/src/components/UpdatePanel/index.tsx | [D-20261201-0957-linggan-desktop-release](designs/active/D-20261201-0957-linggan-desktop-release/design.md) |
@@ -335,7 +344,7 @@ generated: true
 | [S_01_semantic-gateway-identity](specs/jiuwenswarm/common/S_01_semantic-gateway-identity.md) | S | 语义网关模型调用身份请求头 | EagleZhou | jiuwenswarm/common | jiuwenswarm/common/semantic_gateway_identity.py, jiuwenswarm/common/llm_provider_compat_patch.py, jiuwenswarm/common/uag_identity.py | — |
 | [S_02_linggan-release](specs/jiuwenswarm/common/S_02_linggan-release.md) | S | 灵感版发行身份与手动更新契约 | EagleZhou | jiuwenswarm/common, jiuwenswarm/server/control, scripts, .github/workflows, jiuwenswarm/channels/web/frontend/src/components/UpdatePanel | scripts/build_config.py, scripts/linggan_release.py, jiuwenswarm/common/linggan_release.py, jiuwenswarm/common/updater.py, jiuwenswarm/server/control/config_service.py, jiuwenswarm/common/config_panel/config_set_handlers.py, jiuwenswarm/common/config_panel/tui_models_handlers.py, jiuwenswarm/channels/web/frontend/src/components/UpdatePanel/index.tsx | — |
 
-<a id="module-27"></a>
+<a id="module-28"></a>
 
 ## jiuwenswarm/common/config_panel
 
@@ -345,7 +354,7 @@ generated: true
 | [B_20261117_1727_model-output-token-limit](bugfix/jiuwenswarm/channels/web/frontend/B_20261117_1727_model-output-token-limit.md) | B | 模型单次最大输出配置修复 | lizhiyuan | jiuwenswarm/channels/web/frontend/src/features/settings/modules/models, jiuwenswarm/common/config_panel | jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/ModelDialog.tsx, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/ModelsSettings.tsx, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/OutputTokenField.tsx, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/OutputTokenField.css, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/outputTokens.ts, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/modelAdapters.ts, jiuwenswarm/channels/web/frontend/src/features/settings/modules/models/modelValidation.ts, jiuwenswarm/channels/web/frontend/src/features/settings/services/settingsContract.ts, jiuwenswarm/channels/web/frontend/src/i18n/locales/en.json, jiuwenswarm/channels/web/frontend/src/i18n/locales/zh.json, jiuwenswarm/channels/web/frontend/src/types/index.ts, jiuwenswarm/common/config.py, jiuwenswarm/common/config_panel/models_handlers.py, jiuwenswarm/channels/web/frontend/tests/modelSettings.test.mjs, jiuwenswarm/channels/web/frontend/tests/settingsRefactor.test.mjs, tests/unit_tests/common/test_config_validate_model_mcc.py, tests/unit_tests/gateway/test_app_web_handlers.py, tests/unit_tests/test_model_resource_fixes.py | 无独立 D：用户在本轮会话确认的模型设置范围调整，未形成独立设计文档。 |
 | [S_02_web-retrieval](specs/jiuwenswarm/server/runtime/agent_adapter/S_02_web-retrieval.md) | S | SDK Web 检索接入与免费来源配置 | ShowHsiang | jiuwenswarm/server/runtime/agent_adapter, jiuwenswarm/common/config_panel, jiuwenswarm/server/control, jiuwenswarm/channels/web/frontend, jiuwenswarm/agents/harness/common/tools, jiuwenswarm/agents/harness/common/prompt, jiuwenswarm/agents/harness/common/rails, jiuwenswarm/agents/harness/common/recommendation, scripts | jiuwenswarm/server/runtime/agent_adapter/trusted_web_search.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, jiuwenswarm/server/runtime/agent_adapter/interface_code.py, jiuwenswarm/common/utils.py, jiuwenswarm/common/config_panel/config_set_handlers.py, jiuwenswarm/server/control/config_service.py, jiuwenswarm/channels/web/frontend/src/features/settings/services/settingsContract.ts, jiuwenswarm/channels/web/frontend/src/features/settings/modules/agent/definition.ts, jiuwenswarm/agents/harness/common/tools/search_tools.py, jiuwenswarm/agents/harness/common/tools/mcp_toolkits.py, jiuwenswarm/agents/harness/common/prompt/browser_task_prompt.py, jiuwenswarm/agents/harness/common/rails/browser_task_prompt_rail.py, jiuwenswarm/agents/harness/common/recommendation/topic_search.py, jiuwenswarm/agents/harness/common/recommendation/topic_model.py, jiuwenswarm/agents/harness/common/recommendation/topic_starter.py, scripts/release_dependencies.py, scripts/build.sh, scripts/build.ps1, setup.py, pyproject.toml | — |
 
-<a id="module-28"></a>
+<a id="module-29"></a>
 
 ## jiuwenswarm/extensions/sdk
 
@@ -354,7 +363,7 @@ generated: true
 | [F_20261027_1843_ttse-plugin-rail](features/F_20261027_1843_ttse-plugin-rail.md) | F | TTSE 以插件 Rail 接入主 Coding Agent | xinyang_bali | jiuwenswarm/server/runtime/agent_adapter, jiuwenswarm/agents/harness, jiuwenswarm/extensions/sdk, jiuwenswarm/resources/plugins/ttse | jiuwenswarm/server/runtime/agent_adapter/plugin_runtime.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, jiuwenswarm/server/runtime/agent_adapter/interface_code.py, jiuwenswarm/extensions/sdk/plugin_runtime.py, jiuwenswarm/agents/harness/agent_observability.py, jiuwenswarm/resources/plugins/ttse/manifest.json, scripts/package_ttse_plugin.py | 无独立 D：用户确认执行 D:/files/自演进/方案/ttse适配code agent 中的外部适配方案，该资料没有仓内 D 标识。 |
 | [S_03_native-plugin-runtime](specs/jiuwenswarm/server/runtime/agent_adapter/S_03_native-plugin-runtime.md) | S | 原生插件通用运行服务与生命周期 | xinyang_bali | jiuwenswarm/server/runtime/agent_adapter, jiuwenswarm/extensions/sdk | jiuwenswarm/server/runtime/agent_adapter/plugin_runtime.py, jiuwenswarm/extensions/sdk/plugin_runtime.py | — |
 
-<a id="module-29"></a>
+<a id="module-30"></a>
 
 ## jiuwenswarm/extensions/trace_rsi
 
@@ -362,7 +371,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [F_20261126_1656_trace-rsi-real-model](features/F_20261126_1656_trace-rsi-real-model.md) | F | 通用轨迹驱动 RSI 的真实模型闭环验证 | 待确认 | jiuwenswarm/extensions/trace_rsi | jiuwenswarm/extensions/trace_rsi/optimizer.py, jiuwenswarm/extensions/trace_rsi/trial.py, jiuwenswarm/extensions/trace_rsi/skills/trace-rsi/SKILL.md, tests/integration/test_trace_rsi.py, scripts/package_trace_rsi.py, scripts/evaluate_trace_rsi.py | 无独立 D：延续用户已确认的通用 RSI 扩展包原型，按真实回放发现修正实现并验证。 |
 
-<a id="module-30"></a>
+<a id="module-31"></a>
 
 ## jiuwenswarm/gateway/channel_manager/web
 
@@ -370,19 +379,19 @@ generated: true
 |---|---|---|---|---|---|---|
 | [SDD-0025](designs/proposals/SDD-0025-trajectory-session-store-and-serving/design.md) | D | 轨迹数据面：会话级 SQLite 存储、实时变更提示与读取 API | @alan_cheng | jiuwenswarm/observability, jiuwenswarm/gateway/channel_manager/web | — | — |
 
-<a id="module-31"></a>
+<a id="module-32"></a>
 
 ## jiuwenswarm/observability
 
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
 |---|---|---|---|---|---|---|
 | [SDD-0025](designs/proposals/SDD-0025-trajectory-session-store-and-serving/design.md) | D | 轨迹数据面：会话级 SQLite 存储、实时变更提示与读取 API | @alan_cheng | jiuwenswarm/observability, jiuwenswarm/gateway/channel_manager/web | — | — |
-| [F_20261123_2341_desktop-linggan-sso](features/F_20261123_2341_desktop-linggan-sso.md) | F | 桌面灵感登录及 UAG 定向身份透传第一版 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/common, jiuwenswarm/observability, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py, jiuwenswarm/common/utils.py, jiuwenswarm/observability/linggan_trace.py, jiuwenswarm/server/runtime/agent_adapter/interface.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py | 无独立 D：用户在会话中明确授权第一版直接透传登录凭据，并限定 UAG 域名，不另建独立设计。 |
+| [F_20261123_2341_desktop-linggan-sso](features/F_20261123_2341_desktop-linggan-sso.md) | F | 桌面灵感登录及 UAG 定向身份透传第一版 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/channels/web/frontend/src/components/SessionSidebar, jiuwenswarm/common, jiuwenswarm/observability, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/channels/web/frontend/src/components/SessionSidebar/LingganAccount.tsx, jiuwenswarm/channels/web/frontend/src/types/electron.ts, tests/electron/linggan_sso.test.cjs, jiuwenswarm/channels/web/frontend/tests/lingganAccount.test.mjs, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py, jiuwenswarm/common/utils.py, jiuwenswarm/observability/linggan_trace.py, jiuwenswarm/server/runtime/agent_adapter/interface.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py | 无独立 D：用户在会话中明确授权第一版直接透传登录凭据，并限定 UAG 域名，不另建独立设计。 |
 | [F_20261127_1420_trace-source-identity](features/F_20261127_1420_trace-source-identity.md) | F | Swarm 上报来源和版本并固定请求根名称 | EagleZhou | jiuwenswarm/observability | jiuwenswarm/observability/linggan_trace.py, tests/unit_tests/observability/test_trace_source_identity.py, tests/unit_tests/agentserver/test_interface_stream_memory.py, docs/zh/调试追踪.md, docs/en/DebugTrace.md | 无独立 D：用户已确认仅在 Swarm 本地补充来源、版本，并将请求根名称固定为 WorkSwarm-Finance；不修改 agent-core 或服务器 WorkSwarm。 |
 | [S_01_linggan-sso](specs/jiuwenswarm/channels/desktop/S_01_linggan-sso.md) | S | 桌面灵感 SSO 与 UAG 身份透传 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/channels/web, jiuwenswarm/common, jiuwenswarm/observability | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/channels/desktop/electron/preload.cjs, jiuwenswarm/channels/web/app_web.py, jiuwenswarm/channels/web/frontend/src/App.tsx, jiuwenswarm/channels/web/frontend/src/components/SessionSidebar/LingganAccount.tsx, jiuwenswarm/common/uag_audit.py, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py, jiuwenswarm/observability/linggan_trace.py | — |
 | [S_01_trace-source-identity](specs/jiuwenswarm/observability/S_01_trace-source-identity.md) | S | Swarm Trace 来源、版本与请求根名称 | EagleZhou | jiuwenswarm/observability | jiuwenswarm/observability/linggan_trace.py | — |
 
-<a id="module-32"></a>
+<a id="module-33"></a>
 
 ## jiuwenswarm/resources
 
@@ -391,7 +400,7 @@ generated: true
 | [F_20261103_1124_sdk-web-retrieval](features/F_20261103_1124_sdk-web-retrieval.md) | F | 接入 SDK Web 质量控制与检索预算 | ShowHsiang | jiuwenswarm/server/runtime/agent_adapter, jiuwenswarm/resources, jiuwenswarm/common/config_panel, jiuwenswarm/server/control, jiuwenswarm/agents/harness/common/tools, jiuwenswarm/agents/harness/common/recommendation, jiuwenswarm/channels/web/frontend, jiuwenswarm/agents/harness/common/rails, scripts | jiuwenswarm/server/runtime/agent_adapter/trusted_web_search.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, jiuwenswarm/server/runtime/agent_adapter/interface_code.py, jiuwenswarm/resources/.env.template, tests/unit_tests/agentserver/permissions/test_trusted_web_search.py, tests/unit_tests/agentserver/permissions/test_deep_required_composition.py, tests/unit_tests/agentserver/permissions/test_permission_cold_build.py, jiuwenswarm/common/utils.py, jiuwenswarm/common/config_panel/config_set_handlers.py, jiuwenswarm/server/control/config_service.py, jiuwenswarm/agents/harness/common/tools/search_tools.py, jiuwenswarm/agents/harness/common/tools/mcp_toolkits.py, jiuwenswarm/agents/harness/common/recommendation/topic_search.py, jiuwenswarm/agents/harness/common/recommendation/topic_model.py, jiuwenswarm/agents/harness/common/recommendation/topic_starter.py, jiuwenswarm/channels/web/frontend/src/features/settings/services/settingsContract.ts, jiuwenswarm/channels/web/frontend/src/features/settings/modules/agent/definition.ts, jiuwenswarm/channels/web/frontend/src/i18n/locales/zh.json, jiuwenswarm/channels/web/frontend/src/i18n/locales/en.json, jiuwenswarm/channels/web/frontend/tests/settingsRefactor.test.mjs, jiuwenswarm/channels/web/frontend/tests/fixtures/free-search-settings/index.html, jiuwenswarm/channels/web/frontend/tests/fixtures/free-search-settings/main.tsx, jiuwenswarm/channels/web/frontend/tests/fixtures/free-search-settings/vite.config.ts, tests/unit_tests/common/test_free_search_settings.py, tests/unit_tests/gateway/test_app_web_handlers.py, docs/en/Configuration.md, docs/zh/配置信息.md, jiuwenswarm/agents/harness/common/rails/browser_task_prompt_rail.py, scripts/release_dependencies.py, scripts/build.sh, scripts/build.ps1, tests/unit_tests/agentserver/test_browser_search_fallback_prompt.py, tests/unit_tests/test_release_dependencies.py, pyproject.toml, uv.lock | 无独立 D：用户在对话中确认实际搜索案例分析后的调整策略，无独立设计文档。 |
 | [F_20261127_1143_trace-content-defaults](features/F_20261127_1143_trace-content-defaults.md) | F | 随包启用各模式 Trace 并保留问答和工具正文 | EagleZhou | jiuwenswarm/resources | jiuwenswarm/resources/config.yaml, docs/zh/调试追踪.md, docs/en/DebugTrace.md | 无独立 D：用户已确认各模式均上报，保留问答和工具正文，并由服务器 Collector 对凭据做选择性脱敏。 |
 
-<a id="module-33"></a>
+<a id="module-34"></a>
 
 ## jiuwenswarm/resources/plugins/ttse
 
@@ -400,7 +409,7 @@ generated: true
 | [F_20261027_1843_ttse-plugin-rail](features/F_20261027_1843_ttse-plugin-rail.md) | F | TTSE 以插件 Rail 接入主 Coding Agent | xinyang_bali | jiuwenswarm/server/runtime/agent_adapter, jiuwenswarm/agents/harness, jiuwenswarm/extensions/sdk, jiuwenswarm/resources/plugins/ttse | jiuwenswarm/server/runtime/agent_adapter/plugin_runtime.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, jiuwenswarm/server/runtime/agent_adapter/interface_code.py, jiuwenswarm/extensions/sdk/plugin_runtime.py, jiuwenswarm/agents/harness/agent_observability.py, jiuwenswarm/resources/plugins/ttse/manifest.json, scripts/package_ttse_plugin.py | 无独立 D：用户确认执行 D:/files/自演进/方案/ttse适配code agent 中的外部适配方案，该资料没有仓内 D 标识。 |
 | [S_02_ttse-plugin-runtime](specs/jiuwenswarm/server/runtime/agent_adapter/S_02_ttse-plugin-runtime.md) | S | TTSE Coding 插件运行契约 | xinyang_bali | jiuwenswarm/resources/plugins/ttse | jiuwenswarm/resources/plugins/ttse/rails/ttse_plugin_rail.py, jiuwenswarm/resources/plugins/ttse/manifest.json | — |
 
-<a id="module-34"></a>
+<a id="module-35"></a>
 
 ## jiuwenswarm/server
 
@@ -411,7 +420,7 @@ generated: true
 | [B_20261119_1118_a4p-config-without-chat-session](bugfix/jiuwenswarm/channels/web/frontend/B_20261119_1118_a4p-config-without-chat-session.md) | B | 空白新建会话无法读取 A4P 开关 | yukuanj | jiuwenswarm/channels/web/frontend, jiuwenswarm/agents/harness/common/a4p, jiuwenswarm/server | jiuwenswarm/channels/web/frontend/src/features/settings/modules/experimental/A4PSettings.tsx, jiuwenswarm/channels/web/frontend/src/features/A4PAuthorizationModal.tsx, jiuwenswarm/agents/harness/common/a4p/rpc.py, jiuwenswarm/server/agent_ws_server.py | 无独立 D：依据本次会话确认的跨仓修复方案实施，无独立设计文档。 |
 | [B_20261202_0917_gateway-release-updater](bugfix/jiuwenswarm/common/B_20261202_0917_gateway-release-updater.md) | B | 灵感更新器未接入网关真实请求链路 | EagleZhou | jiuwenswarm/server, jiuwenswarm/channels/desktop, jiuwenswarm/common | jiuwenswarm/server/gateway_entry.py, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/channels/desktop/desktop_app.py, jiuwenswarm/app.py, scripts/jiuwenswarm_exe_entry.py, pyproject.toml, tests/unit_tests/scripts/test_linggan_release.py | [D-20261201-0957-linggan-desktop-release](designs/active/D-20261201-0957-linggan-desktop-release/design.md) |
 
-<a id="module-35"></a>
+<a id="module-36"></a>
 
 ## jiuwenswarm/server/control
 
@@ -422,7 +431,7 @@ generated: true
 | [S_02_linggan-release](specs/jiuwenswarm/common/S_02_linggan-release.md) | S | 灵感版发行身份与手动更新契约 | EagleZhou | jiuwenswarm/common, jiuwenswarm/server/control, scripts, .github/workflows, jiuwenswarm/channels/web/frontend/src/components/UpdatePanel | scripts/build_config.py, scripts/linggan_release.py, jiuwenswarm/common/linggan_release.py, jiuwenswarm/common/updater.py, jiuwenswarm/server/control/config_service.py, jiuwenswarm/common/config_panel/config_set_handlers.py, jiuwenswarm/common/config_panel/tui_models_handlers.py, jiuwenswarm/channels/web/frontend/src/components/UpdatePanel/index.tsx | — |
 | [S_02_web-retrieval](specs/jiuwenswarm/server/runtime/agent_adapter/S_02_web-retrieval.md) | S | SDK Web 检索接入与免费来源配置 | ShowHsiang | jiuwenswarm/server/runtime/agent_adapter, jiuwenswarm/common/config_panel, jiuwenswarm/server/control, jiuwenswarm/channels/web/frontend, jiuwenswarm/agents/harness/common/tools, jiuwenswarm/agents/harness/common/prompt, jiuwenswarm/agents/harness/common/rails, jiuwenswarm/agents/harness/common/recommendation, scripts | jiuwenswarm/server/runtime/agent_adapter/trusted_web_search.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, jiuwenswarm/server/runtime/agent_adapter/interface_code.py, jiuwenswarm/common/utils.py, jiuwenswarm/common/config_panel/config_set_handlers.py, jiuwenswarm/server/control/config_service.py, jiuwenswarm/channels/web/frontend/src/features/settings/services/settingsContract.ts, jiuwenswarm/channels/web/frontend/src/features/settings/modules/agent/definition.ts, jiuwenswarm/agents/harness/common/tools/search_tools.py, jiuwenswarm/agents/harness/common/tools/mcp_toolkits.py, jiuwenswarm/agents/harness/common/prompt/browser_task_prompt.py, jiuwenswarm/agents/harness/common/rails/browser_task_prompt_rail.py, jiuwenswarm/agents/harness/common/recommendation/topic_search.py, jiuwenswarm/agents/harness/common/recommendation/topic_model.py, jiuwenswarm/agents/harness/common/recommendation/topic_starter.py, scripts/release_dependencies.py, scripts/build.sh, scripts/build.ps1, setup.py, pyproject.toml | — |
 
-<a id="module-36"></a>
+<a id="module-37"></a>
 
 ## jiuwenswarm/server/runtime
 
@@ -434,7 +443,7 @@ generated: true
 | [B_20261116_1701_my-plugin-installed-only](bugfix/jiuwenswarm/server/runtime/B_20261116_1701_my-plugin-installed-only.md) | B | 未安装插件草稿混入我的扩展并显示安装按钮 | lizhiyuan | jiuwenswarm/server/runtime, jiuwenswarm/channels/web/frontend, tests/unit_tests/agentserver | jiuwenswarm/server/runtime/extension_package_manager.py, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MarketplacePage.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MyMarketCard.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MarketCard.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/PluginDetailPage.tsx, tests/unit_tests/server/extensions/test_extension_package_hub.py, jiuwenswarm/channels/web/frontend/tests/pluginMineActions.test.mjs, jiuwenswarm/channels/web/frontend/tests/pluginDetailInstall.test.mjs, jiuwenswarm/channels/web/frontend/tests/pluginInstallConcurrency.test.mjs, tests/unit_tests/agentserver/test_paid_search_configuration.py, tests/unit_tests/agentserver/test_deep_adapter_empty_run_guard.py | 无独立 D：用户在本次对话明确确认插件列表归属及按钮策略，属于现有市场行为的小范围修复，无独立设计文档。 |
 | [S_01_plugin-marketplace](specs/jiuwenswarm/server/runtime/S_01_plugin-marketplace.md) | S | 插件市场列表归属与操作契约 | lizhiyuan | jiuwenswarm/server/runtime, jiuwenswarm/channels/web/frontend | jiuwenswarm/server/runtime/extension_package_manager.py, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MarketplacePage.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MyMarketCard.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MarketCard.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/PluginDetailPage.tsx, jiuwenswarm/channels/web/frontend/src/components/ChatPanel/ExtensionPickerPanel.tsx, jiuwenswarm/server/runtime/agent_adapter/interface.py | — |
 
-<a id="module-37"></a>
+<a id="module-38"></a>
 
 ## jiuwenswarm/server/runtime/agent_adapter
 
@@ -444,7 +453,7 @@ generated: true
 | [F_20261027_2015_bilingual-progressive-tool-discovery](features/jiuwenswarm/agents/harness/common/tools/F_20261027_2015_bilingual-progressive-tool-discovery.md) | F | 中英文渐进式工具发现 | MengHan18 | jiuwenswarm/agents/harness/common/tools, jiuwenswarm/agents/harness/common/rails, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/agents/harness/common/tools/tool_discovery_catalog.py, jiuwenswarm/agents/harness/common/tools/tool_retrieval_toolkits.py, jiuwenswarm/agents/harness/common/rails/tool_retrieval_prompt_rail.py, jiuwenswarm/agents/harness/code/rails/heartbeat_rail.py, jiuwenswarm/agents/harness/team/rails/team_member_skill_toolkit_rail.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, jiuwenswarm/server/runtime/agent_adapter/interface_code.py, tests/unit_tests/agentserver/test_tool_discovery_language.py | 无独立 D：针对 Issue 5615 后续扩展的已确认实现，未建立独立仓内设计编号 |
 | [F_20261029_1757_mcp-app-agent-stack-refresh](features/F_20261029_1757_mcp-app-agent-stack-refresh.md) | F | MCP App 到 Agent 的 stacked PR 更新 | LI Jinyang | jiuwenswarm/channels/web/frontend, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/channels/web/frontend/src/features/mcpApps/mcpAppContext.ts, jiuwenswarm/channels/web/frontend/src/components/ChatPanel/McpAppView.tsx, jiuwenswarm/channels/web/frontend/src/App.tsx, jiuwenswarm/channels/web/frontend/src/hooks/useWebSocket.ts, jiuwenswarm/server/runtime/agent_adapter/user_turn.py | 无独立 D：本次迁移已有 follow-up 实现，不新建方案；需求依据为主仓库 issue 4944 和原 MR !1。 |
 | [F_20261103_1124_sdk-web-retrieval](features/F_20261103_1124_sdk-web-retrieval.md) | F | 接入 SDK Web 质量控制与检索预算 | ShowHsiang | jiuwenswarm/server/runtime/agent_adapter, jiuwenswarm/resources, jiuwenswarm/common/config_panel, jiuwenswarm/server/control, jiuwenswarm/agents/harness/common/tools, jiuwenswarm/agents/harness/common/recommendation, jiuwenswarm/channels/web/frontend, jiuwenswarm/agents/harness/common/rails, scripts | jiuwenswarm/server/runtime/agent_adapter/trusted_web_search.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, jiuwenswarm/server/runtime/agent_adapter/interface_code.py, jiuwenswarm/resources/.env.template, tests/unit_tests/agentserver/permissions/test_trusted_web_search.py, tests/unit_tests/agentserver/permissions/test_deep_required_composition.py, tests/unit_tests/agentserver/permissions/test_permission_cold_build.py, jiuwenswarm/common/utils.py, jiuwenswarm/common/config_panel/config_set_handlers.py, jiuwenswarm/server/control/config_service.py, jiuwenswarm/agents/harness/common/tools/search_tools.py, jiuwenswarm/agents/harness/common/tools/mcp_toolkits.py, jiuwenswarm/agents/harness/common/recommendation/topic_search.py, jiuwenswarm/agents/harness/common/recommendation/topic_model.py, jiuwenswarm/agents/harness/common/recommendation/topic_starter.py, jiuwenswarm/channels/web/frontend/src/features/settings/services/settingsContract.ts, jiuwenswarm/channels/web/frontend/src/features/settings/modules/agent/definition.ts, jiuwenswarm/channels/web/frontend/src/i18n/locales/zh.json, jiuwenswarm/channels/web/frontend/src/i18n/locales/en.json, jiuwenswarm/channels/web/frontend/tests/settingsRefactor.test.mjs, jiuwenswarm/channels/web/frontend/tests/fixtures/free-search-settings/index.html, jiuwenswarm/channels/web/frontend/tests/fixtures/free-search-settings/main.tsx, jiuwenswarm/channels/web/frontend/tests/fixtures/free-search-settings/vite.config.ts, tests/unit_tests/common/test_free_search_settings.py, tests/unit_tests/gateway/test_app_web_handlers.py, docs/en/Configuration.md, docs/zh/配置信息.md, jiuwenswarm/agents/harness/common/rails/browser_task_prompt_rail.py, scripts/release_dependencies.py, scripts/build.sh, scripts/build.ps1, tests/unit_tests/agentserver/test_browser_search_fallback_prompt.py, tests/unit_tests/test_release_dependencies.py, pyproject.toml, uv.lock | 无独立 D：用户在对话中确认实际搜索案例分析后的调整策略，无独立设计文档。 |
-| [F_20261123_2341_desktop-linggan-sso](features/F_20261123_2341_desktop-linggan-sso.md) | F | 桌面灵感登录及 UAG 定向身份透传第一版 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/common, jiuwenswarm/observability, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py, jiuwenswarm/common/utils.py, jiuwenswarm/observability/linggan_trace.py, jiuwenswarm/server/runtime/agent_adapter/interface.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py | 无独立 D：用户在会话中明确授权第一版直接透传登录凭据，并限定 UAG 域名，不另建独立设计。 |
+| [F_20261123_2341_desktop-linggan-sso](features/F_20261123_2341_desktop-linggan-sso.md) | F | 桌面灵感登录及 UAG 定向身份透传第一版 | EagleZhou | jiuwenswarm/channels/desktop, jiuwenswarm/channels/web/frontend/src/components/SessionSidebar, jiuwenswarm/common, jiuwenswarm/observability, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/channels/desktop/electron/linggan_sso.cjs, jiuwenswarm/channels/desktop/electron/main.cjs, jiuwenswarm/channels/web/frontend/src/components/SessionSidebar/LingganAccount.tsx, jiuwenswarm/channels/web/frontend/src/types/electron.ts, tests/electron/linggan_sso.test.cjs, jiuwenswarm/channels/web/frontend/tests/lingganAccount.test.mjs, jiuwenswarm/common/uag_identity.py, jiuwenswarm/common/mcp_config.py, jiuwenswarm/common/utils.py, jiuwenswarm/observability/linggan_trace.py, jiuwenswarm/server/runtime/agent_adapter/interface.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py | 无独立 D：用户在会话中明确授权第一版直接透传登录凭据，并限定 UAG 域名，不另建独立设计。 |
 | [F_20261125_1517_new-conversation-plugin-defaults](features/F_20261125_1517_new-conversation-plugin-defaults.md) | F | 新建会话默认开启已安装插件 | EagleZhou | jiuwenswarm/server/runtime/agent_adapter, jiuwenswarm/channels/web/frontend | jiuwenswarm/channels/web/frontend/src/App.tsx, jiuwenswarm/channels/web/frontend/src/components/ChatPanel/ExtensionPickerPanel.tsx, jiuwenswarm/channels/web/frontend/src/hooks/useWebSocket.ts, jiuwenswarm/common/schema/chat_send.py, jiuwenswarm/server/runtime/agent_adapter/interface.py | 无独立 D：按用户要求调整已安装插件的会话默认选择，沿用现有安装、连接和会话装备契约。 |
 | [B_20261031_0946_ttse-codecheck-boundaries](bugfix/jiuwenswarm/B_20261031_0946_ttse-codecheck-boundaries.md) | B | TTSE 相关 CodeCheck 受保护访问与关闭条件复杂度修复 | xinyang_bali | jiuwenswarm, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/openjiuwen_fs_rwlock_patch.py, jiuwenswarm/server/runtime/agent_adapter/plugin_runtime.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, tests/unit_tests/test_openjiuwen_fs_rwlock_patch.py, tests/unit_tests/agentserver/test_ttse_plugin_runtime.py, scripts/package_ttse_plugin.py, tests/unit_tests/server/extensions/test_ttse_plugin_package.py | 无独立 D：按用户提供的 20 项 CodeCheck 清单修复实现边界，沿用当前 TTSE 通用运行契约，无独立 D。 |
 | [B_20261031_1042_pr9317-review](bugfix/jiuwenswarm/server/B_20261031_1042_pr9317-review.md) | B | PR 9317 插件模式校验与 Front 遗留启动链清理 | xinyang_bali | jiuwenswarm/server, jiuwenswarm/server/runtime/agent_adapter | jiuwenswarm/server/app_agentserver.py, jiuwenswarm/server/runtime/agent_adapter/plugin_runtime.py, tests/unit_tests/test_app_agentserver.py, tests/unit_tests/agentserver/test_ttse_plugin_runtime.py | 无独立 D：根据 openJiuwen-bot 检视意见清理现有实现，不引入新接口或架构方案，无独立 D。 |
@@ -455,7 +464,7 @@ generated: true
 | [S_02_web-retrieval](specs/jiuwenswarm/server/runtime/agent_adapter/S_02_web-retrieval.md) | S | SDK Web 检索接入与免费来源配置 | ShowHsiang | jiuwenswarm/server/runtime/agent_adapter, jiuwenswarm/common/config_panel, jiuwenswarm/server/control, jiuwenswarm/channels/web/frontend, jiuwenswarm/agents/harness/common/tools, jiuwenswarm/agents/harness/common/prompt, jiuwenswarm/agents/harness/common/rails, jiuwenswarm/agents/harness/common/recommendation, scripts | jiuwenswarm/server/runtime/agent_adapter/trusted_web_search.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, jiuwenswarm/server/runtime/agent_adapter/interface_code.py, jiuwenswarm/common/utils.py, jiuwenswarm/common/config_panel/config_set_handlers.py, jiuwenswarm/server/control/config_service.py, jiuwenswarm/channels/web/frontend/src/features/settings/services/settingsContract.ts, jiuwenswarm/channels/web/frontend/src/features/settings/modules/agent/definition.ts, jiuwenswarm/agents/harness/common/tools/search_tools.py, jiuwenswarm/agents/harness/common/tools/mcp_toolkits.py, jiuwenswarm/agents/harness/common/prompt/browser_task_prompt.py, jiuwenswarm/agents/harness/common/rails/browser_task_prompt_rail.py, jiuwenswarm/agents/harness/common/recommendation/topic_search.py, jiuwenswarm/agents/harness/common/recommendation/topic_model.py, jiuwenswarm/agents/harness/common/recommendation/topic_starter.py, scripts/release_dependencies.py, scripts/build.sh, scripts/build.ps1, setup.py, pyproject.toml | — |
 | [S_03_native-plugin-runtime](specs/jiuwenswarm/server/runtime/agent_adapter/S_03_native-plugin-runtime.md) | S | 原生插件通用运行服务与生命周期 | xinyang_bali | jiuwenswarm/server/runtime/agent_adapter, jiuwenswarm/extensions/sdk | jiuwenswarm/server/runtime/agent_adapter/plugin_runtime.py, jiuwenswarm/extensions/sdk/plugin_runtime.py | — |
 
-<a id="module-38"></a>
+<a id="module-39"></a>
 
 ## jiuwenswarm/server/runtime/skill
 
@@ -464,7 +473,7 @@ generated: true
 | [B_20261103_0936_skill-action-param-type-validation](bugfix/jiuwenswarm/server/runtime/skill/B_20261103_0936_skill-action-param-type-validation.md) | B | 技能安装/更新/卸载入口参数类型校验缺失修复 | openjiuwen_ai | jiuwenswarm/server/runtime/skill | jiuwenswarm/server/runtime/skill/skill_manager.py, tests/unit_tests/agentserver/test_skill_manager_enterprise_state.py | 无独立 D：三个入口的参数契约（string 标识、boolean force）已由前端 webHttpClient 与 EnterpriseSkillSourcePanel 既有调用形态声明，本次为入口 类型校验层缺失的补接，无独立设计。 |
 | [B_20261116_1412_skill-import-validation-and-list](bugfix/jiuwenswarm/server/runtime/skill/B_20261116_1412_skill-import-validation-and-list.md) | B | 技能导入元数据与 ZIP 路径安全校验修复 | zhangzhongteng | jiuwenswarm/server/runtime/skill | jiuwenswarm/server/runtime/skill/skill_manager.py, tests/unit_tests/agentserver/test_skills_import_upload_and_knowledge.py, tests/unit_tests/agentserver/test_skill_manager_path_safety.py, tests/unit_tests/agentserver/test_skill_manager_clawhub_owner_handle.py, tests/unit_tests/test_app_web_skill_upload.py, docs/zh/技能.md, docs/en/Skills.md | 无独立 D：用户确认统一个人版技能导入和市场安装的元数据校验，并修复 ZIP 原始文件名及路径检查；无独立设计。 |
 
-<a id="module-39"></a>
+<a id="module-40"></a>
 
 ## jiuwenswarm/server/supervisor
 
@@ -472,7 +481,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261107_1505_6226-forwarding-replay](bugfix/jiuwenswarm/server/supervisor/B_20261107_1505_6226-forwarding-replay.md) | B | 历史回放触发转发队列溢出及前端计时不收尾 | kdgmpw | jiuwenswarm/server/supervisor, jiuwenswarm/channels/web/frontend | jiuwenswarm/server/supervisor/runtime_supervisor.py, jiuwenswarm/channels/web/frontend/src/hooks/useWebSocket.ts, tests/unit_tests/agentserver/test_supervisor_forwarding.py, jiuwenswarm/channels/web/frontend/tests/sessionInput.test.mjs | 无独立 D：对现有有界转发及前端终态处理的小范围修复，无独立设计。 |
 
-<a id="module-40"></a>
+<a id="module-41"></a>
 
 ## jiuwenswarm/server/worker
 
@@ -480,7 +489,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261105_1518_worker-dispatch-slot-accounting](bugfix/jiuwenswarm/server/worker/B_20261105_1518_worker-dispatch-slot-accounting.md) | B | Worker 派发容量排除已返回的 handler | kdgmpw | jiuwenswarm/server/worker | jiuwenswarm/server/worker/event_store.py | 无独立 D：按会话中确认的最小修复方案调整 Worker 内部计数。 |
 
-<a id="module-41"></a>
+<a id="module-42"></a>
 
 ## scripts
 
@@ -495,7 +504,7 @@ generated: true
 | [S_02_linggan-release](specs/jiuwenswarm/common/S_02_linggan-release.md) | S | 灵感版发行身份与手动更新契约 | EagleZhou | jiuwenswarm/common, jiuwenswarm/server/control, scripts, .github/workflows, jiuwenswarm/channels/web/frontend/src/components/UpdatePanel | scripts/build_config.py, scripts/linggan_release.py, jiuwenswarm/common/linggan_release.py, jiuwenswarm/common/updater.py, jiuwenswarm/server/control/config_service.py, jiuwenswarm/common/config_panel/config_set_handlers.py, jiuwenswarm/common/config_panel/tui_models_handlers.py, jiuwenswarm/channels/web/frontend/src/components/UpdatePanel/index.tsx | — |
 | [S_02_web-retrieval](specs/jiuwenswarm/server/runtime/agent_adapter/S_02_web-retrieval.md) | S | SDK Web 检索接入与免费来源配置 | ShowHsiang | jiuwenswarm/server/runtime/agent_adapter, jiuwenswarm/common/config_panel, jiuwenswarm/server/control, jiuwenswarm/channels/web/frontend, jiuwenswarm/agents/harness/common/tools, jiuwenswarm/agents/harness/common/prompt, jiuwenswarm/agents/harness/common/rails, jiuwenswarm/agents/harness/common/recommendation, scripts | jiuwenswarm/server/runtime/agent_adapter/trusted_web_search.py, jiuwenswarm/server/runtime/agent_adapter/interface_deep.py, jiuwenswarm/server/runtime/agent_adapter/interface_code.py, jiuwenswarm/common/utils.py, jiuwenswarm/common/config_panel/config_set_handlers.py, jiuwenswarm/server/control/config_service.py, jiuwenswarm/channels/web/frontend/src/features/settings/services/settingsContract.ts, jiuwenswarm/channels/web/frontend/src/features/settings/modules/agent/definition.ts, jiuwenswarm/agents/harness/common/tools/search_tools.py, jiuwenswarm/agents/harness/common/tools/mcp_toolkits.py, jiuwenswarm/agents/harness/common/prompt/browser_task_prompt.py, jiuwenswarm/agents/harness/common/rails/browser_task_prompt_rail.py, jiuwenswarm/agents/harness/common/recommendation/topic_search.py, jiuwenswarm/agents/harness/common/recommendation/topic_model.py, jiuwenswarm/agents/harness/common/recommendation/topic_starter.py, scripts/release_dependencies.py, scripts/build.sh, scripts/build.ps1, setup.py, pyproject.toml | — |
 
-<a id="module-42"></a>
+<a id="module-43"></a>
 
 ## tests/fixtures/ttse_plugin
 
@@ -503,7 +512,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261031_1006_ttse-runtime-fixture](bugfix/tests/unit_tests/agentserver/B_20261031_1006_ttse-runtime-fixture.md) | B | TTSE runtime UT 使用版本化夹具修复整批 setup error | xinyang_bali | tests/unit_tests/agentserver, tests/unit_tests/server/extensions, tests/fixtures/ttse_plugin, scripts | tests/unit_tests/agentserver/test_ttse_plugin_runtime.py, tests/unit_tests/server/extensions/test_ttse_plugin_package.py, tests/unit_tests/conftest.py, tests/fixtures/ttse_plugin/manifest.json, tests/fixtures/ttse_plugin/config.yaml, tests/fixtures/ttse_plugin/rails/ttse_plugin_rail.py, scripts/package_ttse_plugin.py | 无独立 D：修复用户报告的 CI 测试数据缺失，保持现有 plugin_runtime v1 与生产默认打包路径，无独立 D。 |
 
-<a id="module-43"></a>
+<a id="module-44"></a>
 
 ## tests/unit_tests/agentserver
 
@@ -513,7 +522,7 @@ generated: true
 | [B_20261031_1048_ttse-core-dependent-ut](bugfix/tests/unit_tests/agentserver/B_20261031_1048_ttse-core-dependent-ut.md) | B | 暂时移除依赖未合入 core 工厂能力的插件 UT | xinyang_bali | tests/unit_tests/agentserver | tests/unit_tests/agentserver/test_ttse_plugin_runtime.py | 无独立 D：用户明确要求暂时删除依赖 core 的相关 UT，不调整依赖或运行实现，无独立 D。 |
 | [B_20261116_1701_my-plugin-installed-only](bugfix/jiuwenswarm/server/runtime/B_20261116_1701_my-plugin-installed-only.md) | B | 未安装插件草稿混入我的扩展并显示安装按钮 | lizhiyuan | jiuwenswarm/server/runtime, jiuwenswarm/channels/web/frontend, tests/unit_tests/agentserver | jiuwenswarm/server/runtime/extension_package_manager.py, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MarketplacePage.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MyMarketCard.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MarketCard.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/PluginDetailPage.tsx, tests/unit_tests/server/extensions/test_extension_package_hub.py, jiuwenswarm/channels/web/frontend/tests/pluginMineActions.test.mjs, jiuwenswarm/channels/web/frontend/tests/pluginDetailInstall.test.mjs, jiuwenswarm/channels/web/frontend/tests/pluginInstallConcurrency.test.mjs, tests/unit_tests/agentserver/test_paid_search_configuration.py, tests/unit_tests/agentserver/test_deep_adapter_empty_run_guard.py | 无独立 D：用户在本次对话明确确认插件列表归属及按钮策略，属于现有市场行为的小范围修复，无独立设计文档。 |
 
-<a id="module-44"></a>
+<a id="module-45"></a>
 
 ## tests/unit_tests/gateway
 
@@ -521,7 +530,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261031_1038_cron-migration-ut](bugfix/tests/unit_tests/B_20261031_1038_cron-migration-ut.md) | B | cron 会话迁移的实时流测试与类清点兼容修复 | kdgmpw | tests/unit_tests/gateway, tests/unit_tests/personal_context | tests/unit_tests/gateway/test_cron_live_bus.py, tests/unit_tests/personal_context/test_closed_class_inventory.py | 无独立 D：对现有测试契约和解释器兼容性的小范围修复，无独立设计。 |
 
-<a id="module-45"></a>
+<a id="module-46"></a>
 
 ## tests/unit_tests/personal_context
 
@@ -529,7 +538,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261031_1038_cron-migration-ut](bugfix/tests/unit_tests/B_20261031_1038_cron-migration-ut.md) | B | cron 会话迁移的实时流测试与类清点兼容修复 | kdgmpw | tests/unit_tests/gateway, tests/unit_tests/personal_context | tests/unit_tests/gateway/test_cron_live_bus.py, tests/unit_tests/personal_context/test_closed_class_inventory.py | 无独立 D：对现有测试契约和解释器兼容性的小范围修复，无独立设计。 |
 
-<a id="module-46"></a>
+<a id="module-47"></a>
 
 ## tests/unit_tests/server
 
@@ -537,7 +546,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261110_1849_group-lock-cancellation](bugfix/jiuwenswarm/server/runtime/B_20261110_1849_group-lock-cancellation.md) | B | 群任务取消期间等待文件锁清理完成 | ShowHsiang | jiuwenswarm/server/runtime, tests/unit_tests/server | jiuwenswarm/server/runtime/group_service.py, tests/unit_tests/server/test_group_lock.py, tests/conftest.py | 无独立 D：修复现有群锁的取消清理契约，不新增管理器或调整任务并发策略。 |
 
-<a id="module-47"></a>
+<a id="module-48"></a>
 
 ## tests/unit_tests/server/extensions
 
@@ -545,7 +554,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261031_1006_ttse-runtime-fixture](bugfix/tests/unit_tests/agentserver/B_20261031_1006_ttse-runtime-fixture.md) | B | TTSE runtime UT 使用版本化夹具修复整批 setup error | xinyang_bali | tests/unit_tests/agentserver, tests/unit_tests/server/extensions, tests/fixtures/ttse_plugin, scripts | tests/unit_tests/agentserver/test_ttse_plugin_runtime.py, tests/unit_tests/server/extensions/test_ttse_plugin_package.py, tests/unit_tests/conftest.py, tests/fixtures/ttse_plugin/manifest.json, tests/fixtures/ttse_plugin/config.yaml, tests/fixtures/ttse_plugin/rails/ttse_plugin_rail.py, scripts/package_ttse_plugin.py | 无独立 D：修复用户报告的 CI 测试数据缺失，保持现有 plugin_runtime v1 与生产默认打包路径，无独立 D。 |
 
-<a id="module-48"></a>
+<a id="module-49"></a>
 
 ## 未分类
 

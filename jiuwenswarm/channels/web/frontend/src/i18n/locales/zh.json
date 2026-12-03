@@ -122,6 +122,7 @@
   },
   "nav": {
     "lingganAccount": "灵感账号",
+    "lingganAccountId": "ID: {{id}}",
     "lingganSignIn": "登录灵感",
     "lingganRelogin": "重新登录",
     "lingganSignOut": "退出登录",

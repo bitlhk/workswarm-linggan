@@ -93,7 +93,7 @@ async function createLingganSso({ BrowserWindow, session, config, icon, sessionC
   let pendingLogin = null;
   let enabled = false;
   let closed = false;
-  let account = { signedIn: false, displayName: null };
+  let account = { signedIn: false, displayName: null, id: null };
   let accountRevision = 0;
   let accountIdentity = null;
   let pendingAccountProfile = null;
@@ -134,8 +134,8 @@ async function createLingganSso({ BrowserWindow, session, config, icon, sessionC
     }
   }
 
-  function updateAccount(signedIn, displayName = null) {
-    account = { signedIn, displayName };
+  function updateAccount(signedIn, displayName = null, id = null) {
+    account = { signedIn, displayName, id };
     onAccountChange(account);
   }
 
@@ -154,9 +154,8 @@ async function createLingganSso({ BrowserWindow, session, config, icon, sessionC
       if (Number.isSafeInteger(id) && id > 0) {
         accountIdentity = { id: String(id), cookie };
       }
-      if (typeof name === 'string' && name.trim()) {
-        updateAccount(true, name.trim().slice(0, 120));
-      }
+      const displayName = typeof name === 'string' ? name.trim().slice(0, 120) || null : null;
+      updateAccount(true, displayName, accountIdentity?.id ?? null);
     } catch {
       // Profile lookup is optional and does not gate a validated login.
     }
@@ -191,6 +190,7 @@ async function createLingganSso({ BrowserWindow, session, config, icon, sessionC
       if ((response.status === 401 || response.status === 403) && revision === accountRevision
         && accountIdentity?.cookie === cookie.value) {
         accountIdentity = null;
+        updateAccount(account.signedIn, account.displayName);
       }
       throw new Error('SSO session is not valid');
     }
