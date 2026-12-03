@@ -29,6 +29,8 @@ files:
 
 # 灵感版独立身份、GitHub 构建与 GitCode 预发布
 
+2026-12-02 补充：实机发现 updater.* 仍由独立网关的主线副本处理，已新增应用组合入口并完成真实注册 handler、WebSocket 及桌面验证，81 项测试通过。根因及重启证据见 B_20261202_0917_gateway-release-updater；此前应用更新器单测不代表消费链路已接通。本轮未提交或重新发布。
+
 用户明确选择先完成独立版本和发布构建，用户下载先跳到 GitCode 浏览器登录，暂不实现代理、OAuth 或应用内自动下载。本轮接续 D-20261201-0957-linggan-desktop-release 的首期范围。
 
 独立版本维护在 pyproject.toml 的 tool.jiuwenswarm.release；主线版本和 TUI 依赖保持不变。build_config.py 生成运行时发行身份及带架构的包名。Windows Electron package.json 记录 portableBaseName，便携脚本从该份已构建包元数据命名，避免用当前源码冒充旧包版本。Windows/Apple 数字原生版本继续使用主线合法版本，灵感版身份展示于后端配置版本和更新面板。
@@ -58,3 +60,30 @@ UpdaterService 的少量入口委托独立 linggan_release 模块；灵感构建
 Windows 修复后 run 46569144890 在 e7e2e7345 上成功：安装包生成、7-Zip 归档、.NET 必需文件检查、收集与摘要计算以及 Artifact 上传均通过。便携包 729.7 MiB；Artifact 15450407607 包含安装包和便携包，合计压缩后 1381512697 字节。链接 https://github.com/bitlhk/workswarm-linggan/actions/runs/46569144890 。修复提交使用 [skip ci] 避免重复触发 Mac，再显式 workflow_dispatch 重跑 Windows，已验证该分支工作流可通过 CLI 手动触发。
 
 两端均已实际构建通过。Mac 包来自 c26d85d53；Windows 包来自仅修复 Windows 归档与记录的 e7e2e7345。它们是本轮分别验证的测试产物，不混合作为同一源码 tag 的正式发行；正式发布仍需统一 tag 工作流重新构建两端并核对相同 SHA。Mac 的 codesign 与 DMG 摘要验证通过，Gatekeeper 因 ad-hoc/未公证而拒绝属于测试签名限制；Windows 未签名。未执行安装后真实账号登录或完整桌面运行验收，没有创建或推广 GitCode Release。
+
+
+## 2026-12-01 GitCode 手动更新面板细化
+
+本轮基于 a8a260418 的工作区差异，实现用户确认的设计第 11 节。当前版本使用结构化的 upstream_version 与 edition_version，按“0.2.9 · 灵感版 0.0.1”展示；后端旧契约缺字段时保留完整 release_version。最新版本只显示成功读取的结果，未知显示“请到 GitCode 查看”。系统浏览器入口提升为主按钮，重新检查为次按钮，网页端保留新标签行为；浏览器打开失败使用独立本地化提示，不把后台错误原文当作用户说明。
+
+此前真实匿名 latest 请求为 HTTP 429，服务端消息含机器人账号；这不能归因于用户缺少仓库权限。因此面板将权限拒绝、无可见 latest、限流及网络故障统一为中性手动查看说明，保留准确的内部原因，并清除过期的最新版本/更新标记。没有引入浏览器 Cookie 读取、GitCode 密码表单或登录成功回传；登录后应在 GitCode 页面查看版本和下载安装包。
+
+后端使用独立非阻塞检查锁防止并发外部请求。retry_at 由后端决定，前端展示倒计时，手动点击或页面重挂载不能绕过；429 解析 Retry-After 秒数与 HTTP 日期，否则失败按 60/300/900 秒退避。成功重置失败计数并冷却 10 秒。没有创建后台自动重试线程，后续请求通过已有检查入口并受冷却约束；进程重启后计数重置。本轮没有使用可见缓存，避免用户把历史查询当成最新状态。旧主线检查/安装逻辑继续使用原有路径。
+
+验证环境为 Windows、Conda jiuwenswarm Python 3.11.16，Node/jsdom。Python 定向回归首轮 99 项通过，增加并发及网络故障用例后发行专用 34 项通过（两项新增，旧主线路径的 67 项结论仍适用），共 101 项。前端实际挂载 UpdatePanel 的 13 项测试通过，覆盖中英文身份/未知最新、原安装状态不阻断手动检查、真实最新响应展示、冷却、系统浏览器桥及打开失败，以及冷却在页面加载期间结束后按钮恢复；GitCode 网络返回以可控替身验证，未重复请求线上限流接口，也未验证真实桌面安装后的浏览器登录全链路。npm run build（TypeScript 与 Vite）通过；末次倒计时边界修复后，13 项前端测试及最终 npx vite build 再次通过（2m40s），Python 限流相关 8 项复验通过。构建有依赖注释、混合导入和大 chunk 提示，没有阻断错误。git diff --check 通过。本轮未重新打包、覆盖既有 0.2.9-linggan-0.0.1 发行附件或提交推送。
+
+
+## 2026-12-01 设置页仍显示旧版本
+
+现场 Conda jiuwenswarm 环境的 installed workswarm 元数据为 0.2.8，源码 VERSION 为 0.2.9，发行配置为 0.2.9-linggan-0.0.1。设置页由 config.get 的 app_version 渲染，AgentServer 控制面及两份旧配置 handler 仍取 get_runtime_version，因此会把旧 dist-info 当作本次应用版本。修复三处为 get_runtime_release_version：灵感版以组合发行号为准，上游无 edition 时仍取原 Python 版本，不改环境已安装元数据，也不人为提升本次发行号。
+
+使用当前环境直接调用 config_service.get_panel，仅输出 app_version 验证为 0.2.9-linggan-0.0.1。当前 Electron 是 15:51:14 启动，AgentServer 是 15:52:40 启动，均早于本轮修改；已启动的后端不会因磁盘代码更新自动重载。此记录不声称当前旧进程已修复，应用需重启后才能重新读取。版本号仍为 0.0.1，不把尚未重新发布的本地变更冒充新发行。
+
+新增 get_panel 回归显式模拟 installed=0.2.8，断言响应仍为组合发行号；与版本/构建日期定向测试共 13 项通过。额外运行 test_version.py 与 test_cua_config.py 共 49 项通过、1 项失败，失败为 test_frozen_backend_uses_external_resource_layout[darwin] 的 CUA 可用性探测（未执行本次修改的 app_version 读取），未扩大范围修复。git diff --check 通过，未重启、提交或打包。
+
+
+## 2026-12-02 移除手动重新检查入口
+
+用户要求去掉重新检查，并询问是否恢复仓库内更新器。当前共享网关已通过组合入口绑定 jiuwenswarm.common.updater.UpdaterService，故保留该实际使用的实现；直接回退会丢失灵感渠道行为。本轮只去掉灵感浏览器更新页的手动检查按钮、倒计时及未使用的双语文案，保留 GitCode 查看入口、后端退避以及主线非灵感页面原检查功能。此前关于次按钮与倒计时的界面决定由本轮需求替代；历史验证记录保留。
+
+本轮验证：更新面板 12 项 Node 行为测试通过，覆盖未知/已知版本均没有手动检查按钮且保留 GitCode 入口；npm run build 通过，Vite 5m33s，TypeScript 无错误。通过 Ctrl+R 刷新真实桌面后进入更新页，无障碍树及截图确认只剩 GitCode 查看入口，版本与灵感更新来源仍正确。没有退出登录或重启后端。git diff --check 通过，未提交。

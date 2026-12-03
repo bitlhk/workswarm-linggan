@@ -24,10 +24,14 @@ The probe makes a read-only request to GitCode. It is anonymous unless an admini
 
 ## User updates and upstream merges
 
-The update panel shows the complete Linggan release version and opens the GitCode release page in the system browser. Users sign in to GitCode, obtain repository access, download, and install manually. No backend download or automatic install is offered. A denied metadata request (401/403/404) directs users to GitCode, without claiming that the app is current or falling back to upstream releases. Linggan SSO does not grant GitCode permissions.
+Application-managed gateways start through `jiuwenswarm.server.gateway_entry` to bind the Linggan updater. Starting the dependency entry `agent_gateway.app_gateway` directly does not include this application composition.
+
+The update panel shows the upstream and independent Linggan versions. “Sign in to GitCode to view downloads” opens the GitCode release page in the system browser. Users sign in to GitCode, obtain repository access, download, and install manually. No backend download or automatic install is offered. A denied metadata request (401/403/404) directs users to GitCode, without claiming that the app is current or falling back to upstream releases. Linggan SSO does not grant GitCode permissions.
 
 When merging upstream, retain the downstream configuration and rerun build synchronization. Package names automatically combine the new upstream version and the retained Linggan version; workflow version constants do not need editing. Intel Mac publishing requires explicit changes to both the build job and expected artifact set.
 
-An explicit `No latest release found` response keeps the browser entry and reports that no stable release is visible; it does not prove that the private repository contains no releases.
+When metadata cannot be read, the latest version says “View on GitCode” and the panel provides neutral sign-in guidance. HTTP 429 means rate limiting, not missing user permissions. The only action is “Sign in to GitCode to view downloads”; the manual check button and countdown are omitted. Backend checks still honor Retry-After and backoff limits. Browser sign-in does not authorize Swarm: view and download the release on GitCode, then install manually.
 
 Windows CI uses the runner-provided 7-Zip for portable ZIP creation with UTF-8 names, avoiding native tar crashes on the complete dependency tree.
+
+The application version in Settings uses the Linggan release identity, such as `0.2.9-linggan-0.0.1`, rather than stale installed Python package metadata. Source edits do not automatically increment the release version; backend version changes require an application restart.

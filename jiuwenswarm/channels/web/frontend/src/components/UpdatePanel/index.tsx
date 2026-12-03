@@ -9,6 +9,7 @@ interface UpdatePanelProps {
 interface UpdateStatusPayload {
   edition?: unknown;
   edition_version?: unknown;
+  upstream_version?: unknown;
   release_version?: unknown;
   release_page_url?: unknown;
   update_mode?: unknown;
@@ -96,6 +97,7 @@ export function UpdatePanel({ isConnected, request }: UpdatePanelProps) {
   const [checking, setChecking] = useState(false);
   const [resettingSource, setResettingSource] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [browserOpenError, setBrowserOpenError] = useState(false);
   const install = useSyncExternalStore(subscribeDesktopInstall, getDesktopInstall);
   const installingDesktop = install === 'installing' && status?.update_mode !== 'browser';
   const desktopInstallError = typeof install === 'object' ? install?.error : null;
@@ -163,7 +165,8 @@ export function UpdatePanel({ isConnected, request }: UpdatePanelProps) {
   }, [installingDesktop, refreshStatus, status?.state]);
 
   const handleCheck = useCallback(async () => {
-    if (desktopInstall === 'installing' || !isConnected || checking || normalizeString(status?.state) === 'downloading') return;
+    if ((desktopInstall === 'installing' && status?.update_mode !== 'browser') || !isConnected || checking ||
+      normalizeString(status?.state) === 'checking' || normalizeString(status?.state) === 'downloading') return;
     setDesktopInstall(null);
     setChecking(true);
     setError(null);
@@ -271,6 +274,11 @@ export function UpdatePanel({ isConnected, request }: UpdatePanelProps) {
 
   if (status?.edition === 'linggan' && status.update_mode === 'browser') {
     const releaseVersion = normalizeString(status.release_version);
+    const upstreamVersion = normalizeString(status.upstream_version);
+    const editionVersion = normalizeString(status.edition_version);
+    const displayVersion = upstreamVersion && editionVersion
+      ? t('updatePanel.lingganVersion', { upstream: upstreamVersion, edition: editionVersion }) : releaseVersion;
+    const releaseKnown = hasLatestRelease && !error && ['up_to_date', 'update_available'].includes(state);
     const releasePage = normalizeString(status.release_page_url);
     const allowedReleasePage = /^https:\/\/gitcode\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/releases$/.test(releasePage);
     return (
@@ -280,29 +288,25 @@ export function UpdatePanel({ isConnected, request }: UpdatePanelProps) {
           <p className="text-sm text-text-muted" data-testid="update-panel-source">{t('updatePanel.lingganSource')}</p>
           <div className="rounded-xl border border-border bg-panel-strong/70 px-4 py-3" data-testid="update-panel-current-build">
             <div className="text-xs text-text-muted" data-testid="update-panel-version-label">{t('updatePanel.currentVersion')}</div>
-            <div className="mt-2 font-semibold" data-testid="update-panel-release-version">{releaseVersion}</div>
+            <div className="mt-2 font-semibold" data-testid="update-panel-release-version">{displayVersion}</div>
           </div>
-          {hasLatestRelease && (
-            <div data-testid="update-panel-latest-release">{t('updatePanel.latestVersion')}: {latestVersion}</div>
-          )}
+          <div data-testid="update-panel-latest-release">{t('updatePanel.latestVersion')}: {releaseKnown ? latestVersion : t('updatePanel.gitcodeLatestUnknown')}</div>
           <p className="text-sm text-text-muted" data-testid="update-panel-browser-hint">
-            {t(state === 'no_release' ? 'updatePanel.gitcodeNoReleaseHint' : state === 'browser_required' ? 'updatePanel.gitcodePermissionHint' : 'updatePanel.gitcodeDownloadHint')}
+            {t(releaseKnown ? 'updatePanel.gitcodeDownloadHint' : 'updatePanel.gitcodeUnavailableHint')}
           </p>
-          {visibleError && <p className="text-sm text-danger" data-testid="update-panel-error">{visibleError}</p>}
+          {browserOpenError && <p className="text-sm text-danger" data-testid="update-panel-error">{t('updatePanel.openGitcodeFailed')}</p>}
           <div className="flex items-center gap-2">
-            <button className="btn secondary" onClick={() => void handleCheck()} disabled={!isConnected || checking} data-testid="update-panel-check-btn">
-              {checking ? t('updatePanel.checking') : t('updatePanel.checkNow')}
-            </button>
             {allowedReleasePage && (
               <a className="btn primary" href={releasePage} target="_blank" rel="noopener noreferrer" data-testid="update-panel-gitcode-link"
                 onClick={async event => {
                   const open = window.pywebview?.api?.open_app_link;
                   if (!open) return;
                   event.preventDefault();
+                  setBrowserOpenError(false);
                   try {
-                    if (!await open(releasePage)) setError(t('updatePanel.openGitcodeFailed'));
+                    if (!await open(releasePage)) setBrowserOpenError(true);
                   } catch {
-                    setError(t('updatePanel.openGitcodeFailed'));
+                    setBrowserOpenError(true);
                   }
                 }}>
                 {t('updatePanel.openGitcode')}

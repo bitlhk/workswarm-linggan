@@ -40,8 +40,7 @@ navigation provides sign-in and sign-out actions. With the official Linggan
 login and validation origins, Electron tries to load the display name after
 sign-in. The control falls back to “Linggan account” and clears the name on sign-out.
 Every credential retrieval requires a 204 response from the fixed issuer
-validation URL; validation redirects are rejected. Restarting requires a new
-login. The account menu supports sign-in and sign-out. Invalid credentials
+validation URL; validation redirects are rejected. The main process saves an OS-encrypted session cache, never a password, under `linggan-sso` in Electron userData. On restart, a valid cached session is verified online before proceeding without a login window. The cache lasts at most seven days, bounded by the original cookie expiry and server revocation. Normal exit retains the cache; sign-out and explicit sign-in clear it. If OS encryption is unavailable (including Linux basic_text), interactive sign-in remains required. The account menu supports sign-in and sign-out. Invalid credentials
 block subsequent UAG requests until the user signs in again.
 
 For traced user turns in the desktop app, Agent and Team trace roots include
@@ -111,3 +110,5 @@ Receipts remain isolated by tenant, workbench and conversation. UAG checks the
 employee's current membership and audit permission and rejects missing workbench
 headers. Verify resource bindings and membership for `linggan/WorkSwarm-Finance`
 before deployment; never alias or copy grants from an older workbench by name.
+
+While startup configuration is loading, the navigation and a workspace skeleton remain visible behind a translucent waiting layer. The background cannot be operated and business pages remain unmounted until initialization succeeds, then the actual page appears automatically.

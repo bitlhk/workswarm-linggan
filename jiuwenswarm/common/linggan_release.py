@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
+from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -13,6 +15,23 @@ from jiuwenswarm.common import _build_config as build
 
 class NoLatestReleaseError(LookupError):
     """The server explicitly reported that no stable release is visible."""
+
+
+class ReleaseRateLimitedError(RuntimeError):
+    """A release request must wait before it can be retried."""
+
+    def __init__(self, retry_after: float | None = None) -> None:
+        super().__init__("GitCode release checks are temporarily rate limited.")
+        self.retry_after = retry_after
+
+
+def _retry_after(value: str) -> float | None:
+    try:
+        if value.strip().isdigit():
+            return float(value)
+        return max(0.0, parsedate_to_datetime(value).timestamp() - time.time())
+    except (ValueError, TypeError, OverflowError):
+        return None
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -30,6 +49,7 @@ def release_identity() -> dict[str, str]:
     return {
         "edition": build.EDITION,
         "edition_version": build.EDITION_VERSION,
+        "upstream_version": build.VERSION,
         "release_version": build.RELEASE_VERSION,
         "release_page_url": build.RELEASE_PAGE_URL,
         "update_mode": "browser",
@@ -58,6 +78,8 @@ def fetch_latest_release(timeout: int = 20) -> dict[str, str]:
         with urlopen(Request(url, headers=headers), timeout=timeout) as response:
             data = json.load(response)
     except HTTPError as exc:
+        if exc.code == 429:
+            raise ReleaseRateLimitedError(_retry_after((exc.headers or {}).get("Retry-After", ""))) from None
         if exc.code == 400:
             try:
                 failure = json.loads(exc.read(4096))

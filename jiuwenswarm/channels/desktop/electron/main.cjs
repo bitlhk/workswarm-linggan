@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, net, session, shell, Tray, WebContentsView } = require('electron');
+const { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, net, safeStorage, session, shell, Tray, WebContentsView } = require('electron');
 const { spawn, execFile } = require('node:child_process');
 const { randomBytes, randomUUID } = require('node:crypto');
 const { inspect } = require('node:util');
@@ -17,7 +17,7 @@ const { SHARED_BROWSER_PARTITION, panelIdentity, hasLiveLease, evictionCandidate
 const { createBrowserDownloadService } = require('./browser_downloads.cjs');
 const { createDownloadBubbleController } = require('./browser_download_bubble.cjs');
 const { createShutdownReceipt, completeShutdownReceipt, recordShutdownOutcome } = require('./update_shutdown.cjs');
-const { readConfig: readSsoConfig, auditEnvironment, createLingganSso } = require('./linggan_sso.cjs');
+const { readConfig: readSsoConfig, auditEnvironment, createSessionCache, createLingganSso } = require('./linggan_sso.cjs');
 let desktopSso = null;
 let desktopAuditEnvironment = {};
 let macUpdateInProgress = false;
@@ -244,7 +244,7 @@ function serviceCommand(name, extraArgs = []) {
   }
   const moduleNames = {
     agent: 'jiuwenswarm.server.app_agentserver',
-    gateway: 'agent_gateway.app_gateway',
+    gateway: 'jiuwenswarm.server.gateway_entry',
     web: 'jiuwenswarm.channels.web.app_web',
     lifecycle: 'jiuwenswarm.server.supervisor.shutdown',
   };
@@ -3110,6 +3110,7 @@ async function createMainWindow() {
     if (isFrontendOnly) throw new Error('Desktop SSO requires the desktop-managed backend');
     desktopSso = await createLingganSso({
       BrowserWindow, session, config: ssoConfig,
+      sessionCache: createSessionCache({ safeStorage, directory: app.getPath('userData'), config: ssoConfig }),
       icon: resolveIconPath(),
       onAccountChange: account => {
         if (mainWindow && !mainWindow.isDestroyed()) {

@@ -4927,12 +4927,13 @@
     "justNow": "刚刚"
   },
   "updatePanel": {
-    "gitcodeNoReleaseHint": "暂未读取到最新正式版。请前往 GitCode 确认访问权限及发行状态。",
     "openGitcodeFailed": "无法打开 GitCode，请在浏览器中访问发行页面。",
     "lingganSource": "更新来源：灵感版发行（GitCode）",
-    "gitcodePermissionHint": "无法直接读取发行信息。请前往 GitCode 登录，并确认账号具有该仓库的访问权限。",
     "gitcodeDownloadHint": "在 GitCode 页面查看发行说明并下载安装包，下载后手动安装。",
-    "openGitcode": "前往 GitCode 查看更新",
+    "lingganVersion": "{{upstream}} · 灵感版 {{edition}}",
+    "gitcodeLatestUnknown": "请到 GitCode 查看",
+    "gitcodeUnavailableHint": "暂时无法自动获取更新信息。请登录 GitCode 查看最新版本并下载安装包。",
+    "openGitcode": "登录 GitCode 查看最新包",
     "title": "应用更新",
     "subtitle": "检查新版本并下载安装包。",
     "configTitle": "更新源配置",

@@ -1,5 +1,7 @@
 const http = require('node:http');
-const { randomBytes, timingSafeEqual } = require('node:crypto');
+const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const DEFAULT_GATEWAY = 'https://gateway.linggan.top';
 const DEFAULT_TENANT = 'linggan';
@@ -42,8 +44,48 @@ function validCookie(cookie) {
     && (!cookie.expirationDate || cookie.expirationDate > Date.now() / 1000);
 }
 
-async function createLingganSso({ BrowserWindow, session, config, icon, fetchImpl = fetch, onAccountChange = () => {} }) {
-  // Memory-only partition: no raw credential is persisted to disk.
+function createSessionCache({ safeStorage, directory, config, platform = process.platform }) {
+  const scope = createHash('sha256').update(JSON.stringify([config.login, config.check])).digest('hex');
+  const filename = path.join(directory, 'linggan-sso', `${scope}.bin`);
+  const available = () => safeStorage.isEncryptionAvailable()
+    && (platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text');
+  const clear = () => fs.rmSync(filename, { force: true });
+  return {
+    clear,
+    load() {
+      if (!available()) { clear(); return null; }
+      if (!fs.existsSync(filename)) return null;
+      try {
+        const data = JSON.parse(safeStorage.decryptString(fs.readFileSync(filename)));
+        if (data.scope !== scope || !Number.isFinite(data.expiresAt) || data.expiresAt <= Date.now() / 1000
+          || !validCookie(data.cookie)) {
+          clear();
+          return null;
+        }
+        return data.cookie;
+      } catch {
+        clear();
+        return null;
+      }
+    },
+    save(cookie) {
+      if (!available() || !validCookie(cookie)) return;
+      const expiresAt = Math.min(cookie.expirationDate || Infinity, Date.now() / 1000 + 7 * 86400);
+      const encrypted = safeStorage.encryptString(JSON.stringify({ scope, expiresAt, cookie }));
+      fs.mkdirSync(path.dirname(filename), { recursive: true });
+      const temporary = `${filename}.${randomBytes(8).toString('hex')}.tmp`;
+      try {
+        fs.writeFileSync(temporary, encrypted, { mode: 0o600, flag: 'wx' });
+        fs.renameSync(temporary, filename);
+      } finally {
+        fs.rmSync(temporary, { force: true });
+      }
+    },
+  };
+}
+
+async function createLingganSso({ BrowserWindow, session, config, icon, sessionCache = null, fetchImpl = fetch, onAccountChange = () => {} }) {
+  // Raw credentials stay in memory; only the OS-encrypted cache survives exit.
   const loginSession = session.fromPartition(`linggan-sso-${randomBytes(16).toString('hex')}`);
   loginSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   loginSession.on('will-download', event => event.preventDefault());
@@ -56,6 +98,41 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
   let accountIdentity = null;
   let pendingAccountProfile = null;
   let pendingRelogin = null;
+
+  function cacheAction(action, value) {
+    try { return sessionCache?.[action](value); }
+    catch { console.warn('[linggan-sso] Encrypted session cache unavailable'); return null; }
+  }
+
+  function completeLogin(cookie) {
+    const revision = ++accountRevision;
+    accountIdentity = null;
+    updateAccount(true);
+    pendingAccountProfile = loadAccountProfile(cookie, revision);
+  }
+
+  async function restoreSession() {
+    const revision = accountRevision;
+    const cookie = cacheAction('load');
+    if (!cookie || closed) return false;
+    try {
+      await loginSession.cookies.set({
+        url: config.check, name: 'app_session_id', value: cookie.value,
+        secure: true, httpOnly: true, path: cookie.path || '/',
+        ...(cookie.domain && !cookie.hostOnly ? { domain: cookie.domain } : {}),
+        ...(cookie.expirationDate ? { expirationDate: cookie.expirationDate } : {}),
+      });
+      if (closed || revision !== accountRevision) throw new Error('SSO session changed');
+      enabled = true;
+      const value = await credential();
+      if (closed || revision !== accountRevision) throw new Error('SSO session changed');
+      completeLogin(value);
+      return true;
+    } catch {
+      if (revision === accountRevision) enabled = false;
+      return false;
+    }
+  }
 
   function updateAccount(signedIn, displayName = null) {
     account = { signedIn, displayName };
@@ -110,6 +187,7 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
       redirect: 'error', signal: AbortSignal.timeout(8000),
     });
     if (response.status !== 204) {
+      if ((response.status === 401 || response.status === 403) && revision === accountRevision) cacheAction('clear');
       if ((response.status === 401 || response.status === 403) && revision === accountRevision
         && accountIdentity?.cookie === cookie.value) {
         accountIdentity = null;
@@ -129,7 +207,9 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
       loginWindow?.focus();
       return pendingLogin;
     }
-    pendingLogin = new Promise((resolve, reject) => {
+    const revision = accountRevision;
+    const showLogin = () => new Promise((resolve, reject) => {
+      if (closed || revision !== accountRevision) { reject(new Error('SSO login cancelled')); return; }
       loginWindow = new BrowserWindow({
         width: 520, height: 720, title: '登录灵感 · WorkSwarm', icon,
         webPreferences: { session: loginSession, nodeIntegration: false, contextIsolation: true, sandbox: true, devTools: false },
@@ -148,13 +228,14 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
         enabled = true;
         try {
           const cookie = await credential();
+          const cookies = await loginSession.cookies.get({ url: config.check, name: 'app_session_id' });
+          if (finished || !loginWindow || closed || revision !== accountRevision
+            || cookies.length !== 1 || cookies[0].value !== cookie) return;
+          cacheAction('save', cookies[0]);
           finished = true;
           cleanup();
           loginWindow.close();
-          const revision = ++accountRevision;
-          accountIdentity = null;
-          updateAccount(true);
-          pendingAccountProfile = loadAccountProfile(cookie, revision);
+          completeLogin(cookie);
           resolve();
         } catch {
           enabled = false;
@@ -168,6 +249,7 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
         loginWindow = null;
         cleanup();
         if (!finished) {
+          finished = true;
           enabled = false;
           reject(new Error('SSO login cancelled'));
         }
@@ -175,7 +257,9 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
       loginWindow.loadURL(config.login).catch(() => {
         if (loginWindow) loginWindow.close();
       });
-    }).finally(() => { pendingLogin = null; });
+    });
+    pendingLogin = (sessionCache ? restoreSession().then(restored => restored ? undefined : showLogin()) : showLogin())
+      .finally(() => { pendingLogin = null; });
     return pendingLogin;
   }
 
@@ -186,7 +270,13 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
     pendingAccountProfile = null;
     updateAccount(false);
     loginWindow?.close();
-    await loginSession.clearStorageData();
+    try {
+      sessionCache?.clear();
+    } catch {
+      throw new Error('无法清除登录缓存 / Could not clear saved sign-in');
+    } finally {
+      await loginSession.clearStorageData();
+    }
   }
 
   function relogin() {
@@ -231,11 +321,17 @@ async function createLingganSso({ BrowserWindow, session, config, icon, fetchImp
     },
     async close() {
       closed = true;
-      await logout();
+      enabled = false;
+      accountRevision += 1;
+      accountIdentity = null;
+      pendingAccountProfile = null;
+      updateAccount(false);
+      loginWindow?.close();
+      await loginSession.clearStorageData();
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
     },
   };
 }
 
-module.exports = { readConfig, auditEnvironment, validCookie, createLingganSso };
+module.exports = { readConfig, auditEnvironment, validCookie, createSessionCache, createLingganSso };
