@@ -4,6 +4,7 @@ from __future__ import annotations
 
 # pylint: disable=protected-access
 
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
@@ -101,3 +102,26 @@ def test_create_client_stamps_configured_timeout(monkeypatch) -> None:
     )
 
     assert client._jws_call_timeout == 3600.0
+
+
+@pytest.mark.asyncio
+async def test_private_crm_handshake_timeout_preserves_shared_session(monkeypatch):
+    _install_fakes(monkeypatch)
+    call_timeout_patch.apply_mcp_call_timeout_patch()
+    original = streamable_module.StreamableHttpClient()
+    session = original._session = object()
+    original._jws_crm_config = object()
+    original._lazy_reconnect = False
+
+    @asynccontextmanager
+    async def timeout_before_tool(client, tool):
+        assert client is original and tool == "customer_list"
+        raise TimeoutError("private CRM handshake")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(call_timeout_patch, "usable_read_client", timeout_before_tool)
+    with pytest.raises(TimeoutError, match="private CRM handshake"):
+        await original.call_tool("customer_list", {})
+    assert original._session is session
+    assert not original._lazy_reconnect
+    assert original.calls == []

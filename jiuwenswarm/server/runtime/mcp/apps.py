@@ -139,7 +139,9 @@ def _tool_visibility(tool: dict[str, Any]) -> list[str]:
 async def list_app_tools(name: str) -> list[dict[str, Any]]:
     """Return the server's raw tool list (name, schema, annotations, ``_meta``)."""
     client = await _client_for(name)
-    result = await _with_session(client, lambda session: session.list_tools())
+    from .crm_read_session import usable_read_client
+    async with usable_read_client(client) as ready:
+        result = await _with_session(ready, lambda session: session.list_tools())
     return [_dump(tool) for tool in result.tools]
 
 
@@ -206,7 +208,9 @@ async def call_app_tool(name: str, tool: str, arguments: dict[str, Any] | None) 
         raise PermissionError(f"tool '{t}' is not visible to apps")
     client = await _client_for(name)
     logger.info("[mcp.apps] app-initiated tools/call server=%s tool=%s", name, t)
-    return _dump(await _with_session(client, lambda session: session.call_tool(t, arguments=arguments or {})))
+    from .crm_read_session import usable_read_client
+    async with usable_read_client(client, t) as ready:
+        return _dump(await _with_session(ready, lambda session: session.call_tool(t, arguments=arguments or {})))
 
 
 # --- Agent tool-call path: surface the UI link + raw result to the chat -----
@@ -240,7 +244,9 @@ async def _ui_resource_uris(client: Any) -> dict[str, str]:
         return cached[1]
     if _session_of(client) is None:
         return {}
-    result = await _with_session(client, lambda session: session.list_tools())
+    from .crm_read_session import usable_read_client
+    async with usable_read_client(client) as ready:
+        result = await _with_session(ready, lambda session: session.list_tools())
     uris = {}
     for tool in result.tools:
         uri = _resource_uri_of(_dump(tool))
