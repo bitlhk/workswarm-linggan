@@ -85,3 +85,9 @@ UAG 必须自行验证凭据及授权；本仓没有修改 UAG，不能仅凭身
 上线时应在 `linggan` 下核对 `WorkSwarm-Finance` 的成员、资源及调用/审计权限，不根据字符串相似度自动合并旧工作台或复制授权。
 
 启动连接配置期间，工作台框架会先显示，覆盖半透明等待提示。服务就绪前暂不能操作，也不会提前加载广场等业务页面；配置读取成功后自动进入实际页面。
+
+## MCP 会话过期
+
+桌面端对 `JIUWENSWARM_UAG_ORIGINS` 中的 Streamable HTTP 服务默认启用会话恢复。新增服务不需要登记工具名或设置会话寿命。在单个 `mcp.servers` 条目设置布尔值 `recover_expired_session: false` 可关闭恢复。`timeout_s` 覆盖每次调用的等待、重新连接和重试。
+
+网关须在转发前返回 HTTP 404、`MCP_SESSION_EXPIRED` 和 `forwarded: false`，并在响应头和正文提供一致的调用号。桌面端核对原会话、请求和本人凭据后最多重试一次。登录失效、权限不足、普通 404、响应丢失和旧版 `MCP_SESSION_INVALID` 不触发自动重试。提交结果不明时请先查询记录，避免重复提交。

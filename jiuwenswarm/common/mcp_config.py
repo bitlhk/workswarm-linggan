@@ -220,6 +220,8 @@ def build_mcp_server_config(
         timeout_s = entry.get("timeout_s")
         if isinstance(timeout_s, (int, float)) and int(timeout_s) > 0:
             params["timeout_s"] = int(timeout_s)
+        if transport != "sse" and "recover_expired_session" in entry:
+            params["recover_expired_session"] = entry["recover_expired_session"] is True
         if params:
             payload["params"] = params
 
