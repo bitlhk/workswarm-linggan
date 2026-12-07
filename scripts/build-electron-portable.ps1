@@ -2,7 +2,7 @@
 # Rebuild: .\scripts\build-electron-portable.ps1 -NoSign
 # Archive an existing clean build: .\scripts\build-electron-portable.ps1 -AppDirectory .\dist\WorkSwarm-Electron
 # Use -Format zip for systems without native 7z extraction.
-# Pass -SevenZipPath with a local 7z.exe or 7za.exe for parallel 7z compression.
+# Pass -SevenZipPath with a local 7z.exe or 7za.exe for ZIP or 7z compression.
 
 [CmdletBinding(DefaultParameterSetName = 'Build')]
 param(
@@ -26,9 +26,6 @@ if (-not (Test-Path -LiteralPath $Tar -PathType Leaf)) {
     throw 'Windows tar.exe is required to create the portable archive.'
 }
 if ($SevenZipPath) {
-    if ($Format -ne '7z') {
-        throw '-SevenZipPath requires -Format 7z.'
-    }
     if (-not (Test-Path -LiteralPath $SevenZipPath -PathType Leaf)) {
         throw "7-Zip executable not found at '$SevenZipPath'."
     }
@@ -59,7 +56,8 @@ foreach ($Entry in $RequiredEntries) {
 }
 
 $ManifestPath = Join-Path $AppDirectory 'resources\app\package.json'
-$Version = (Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json).version
+$AppManifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
+$Version = $AppManifest.version
 if ($Version -isnot [string] -or $Version -notmatch '^[0-9][A-Za-z0-9.+-]*$') {
     throw "Invalid version in '$ManifestPath'."
 }
@@ -76,7 +74,9 @@ if ($OutputPrefix.StartsWith($AppPrefix, [StringComparison]::OrdinalIgnoreCase))
 $null = [IO.Directory]::CreateDirectory($OutputDirectory)
 
 $Format = $Format.ToLowerInvariant()
-$ArchivePath = Join-Path $OutputDirectory "WorkSwarm-$Version-windows-portable.$Format"
+$ArchiveBase = if ($AppManifest.portableBaseName) { $AppManifest.portableBaseName } else { "WorkSwarm-$Version-windows-portable" }
+if ($ArchiveBase -notmatch '^[A-Za-z0-9.+-]+$') { throw 'Invalid portable archive name.' }
+$ArchivePath = Join-Path $OutputDirectory "$ArchiveBase.$Format"
 if (Test-Path -LiteralPath $ArchivePath) {
     if ((Test-Path -LiteralPath $ArchivePath -PathType Container) -or -not $Force) {
         throw "Output already exists at '$ArchivePath'. Choose a different directory or pass -Force to replace a file."
@@ -97,7 +97,9 @@ try {
     if ($SevenZipPath) {
         Push-Location -LiteralPath $AppDirectory
         try {
-            & $SevenZipPath a -t7z -mx=5 -mmt=4 -bsp0 $TemporaryPath .
+            $FormatArguments = @("-t$Format")
+            if ($Format -eq 'zip') { $FormatArguments += '-mcu=on' }
+            & $SevenZipPath a @FormatArguments -mx=5 -mmt=4 -bsp0 $TemporaryPath .
         } finally {
             Pop-Location
         }
@@ -107,9 +109,19 @@ try {
     if ($LastExitCode -ne 0) {
         throw "Could not create the $Format archive (exit code $LastExitCode)."
     }
-    $Entries = & $Tar -tf $TemporaryPath
-    if ($LastExitCode -ne 0) {
-        throw "Windows tar could not read the generated archive (exit code $LastExitCode)."
+    if ($Format -eq 'zip') {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $Archive = [System.IO.Compression.ZipFile]::OpenRead($TemporaryPath)
+        try {
+            $Entries = @($Archive.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
+        } finally {
+            $Archive.Dispose()
+        }
+    } else {
+        $Entries = & $Tar -tf $TemporaryPath
+        if ($LastExitCode -ne 0) {
+            throw "Windows tar could not read the generated archive (exit code $LastExitCode)."
+        }
     }
     foreach ($Entry in $RequiredEntries) {
         if ("./$Entry" -notin $Entries -and $Entry -notin $Entries) {

@@ -1,0 +1,37 @@
+# Linggan desktop releases
+
+Keep the upstream Python version in `[project].version`. Maintain the downstream version (initially `0.0.1`) in `[tool.jiuwenswarm.release]` in the root pyproject.toml. Build configuration derives `0.2.9-linggan-0.0.1` without changing Python/TUI dependency versions, executable names, or user data paths.
+
+GitHub builds Windows x64 installer/portable packages and macOS arm64 DMGs. Releases live at https://gitcode.com/hw_finance_cicd/WorkSwarm-linggan . Windows packages are currently unsigned; macOS packages use ad-hoc signing without notarization. Uploads therefore remain GitCode prereleases until acceptance and a signing decision.
+
+## Setup and delivery
+
+1. Synchronize the source/workflows to the GitHub build repository and GitCode release repository. The same version tag must resolve to the same commit in both repositories.
+2. Create the protected GitHub Environment `gitcode-release` and its `GITCODE_RELEASE_TOKEN` secret. Use a dedicated GitCode publisher with access limited to the release repository. Configure permitted refs and required reviewers. GITHUB_TOKEN does not grant GitCode permissions.
+3. Commit the downstream version change, create the full version tag such as `0.2.9-linggan-0.0.1`, and push it to both repositories.
+4. GitHub tag pushes build and verify both platforms but do not publish. To upload, dispatch `Linggan GitCode release` on that exact tag with `publish` enabled.
+5. The collector verifies package provenance, size, and SHA-256; generates release-manifest.json and SHA256SUMS.txt; creates a GitCode prerelease and uploads all attachments. An existing release is never overwritten. Promote it manually on GitCode only after acceptance. Partial or failed uploads must not be promoted.
+
+Local commands in the repository Python environment:
+
+```text
+python scripts/build_config.py --sync --emit-json
+python scripts/linggan_release.py validate-tag --tag 0.2.9-linggan-0.0.1 --ref-type tag
+python scripts/linggan_release.py probe
+```
+
+The probe makes a read-only request to GitCode. It is anonymous unless an administrator injects the dedicated `GITCODE_RELEASE_READ_TOKEN` into the backend environment. Never embed it in the application or source. It does not reuse the legacy global token or browser cookies. A 403 proves only that this request was denied; authenticated verification is still required.
+
+## User updates and upstream merges
+
+Application-managed gateways start through `jiuwenswarm.server.gateway_entry` to bind the Linggan updater. Starting the dependency entry `agent_gateway.app_gateway` directly does not include this application composition.
+
+The update panel shows the upstream and independent Linggan versions. “Sign in to GitCode to view downloads” opens the GitCode release page in the system browser. Users sign in to GitCode, obtain repository access, download, and install manually. No backend download or automatic install is offered. A denied metadata request (401/403/404) directs users to GitCode, without claiming that the app is current or falling back to upstream releases. Linggan SSO does not grant GitCode permissions.
+
+When merging upstream, retain the downstream configuration and rerun build synchronization. Package names automatically combine the new upstream version and the retained Linggan version; workflow version constants do not need editing. Intel Mac publishing requires explicit changes to both the build job and expected artifact set.
+
+When metadata cannot be read, the latest version says “View on GitCode” and the panel provides neutral sign-in guidance. HTTP 429 means rate limiting, not missing user permissions. The only action is “Sign in to GitCode to view downloads”; the manual check button and countdown are omitted. Backend checks still honor Retry-After and backoff limits. Browser sign-in does not authorize Swarm: view and download the release on GitCode, then install manually.
+
+Windows CI uses the runner-provided 7-Zip for portable ZIP creation with UTF-8 names, avoiding native tar crashes on the complete dependency tree.
+
+The application version in Settings uses the Linggan release identity, such as `0.2.9-linggan-0.0.1`, rather than stale installed Python package metadata. Source edits do not automatically increment the release version; backend version changes require an application restart.

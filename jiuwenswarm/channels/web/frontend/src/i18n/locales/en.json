@@ -122,6 +122,7 @@
   },
   "nav": {
     "lingganAccount": "Linggan account",
+    "lingganAccountId": "ID: {{id}}",
     "lingganSignIn": "Sign in to Linggan",
     "lingganRelogin": "Sign in again",
     "lingganSignOut": "Sign out",
@@ -4930,6 +4931,13 @@
     "justNow": "Just now"
   },
   "updatePanel": {
+    "openGitcodeFailed": "Could not open GitCode. Visit the release page in your browser.",
+    "lingganSource": "Update source: Linggan releases (GitCode)",
+    "gitcodeDownloadHint": "View release notes and download the installer on GitCode, then install it manually.",
+    "lingganVersion": "{{upstream}} · Linggan {{edition}}",
+    "gitcodeLatestUnknown": "View on GitCode",
+    "gitcodeUnavailableHint": "Update information cannot be retrieved automatically right now. Sign in to GitCode to view the latest release and download the installer.",
+    "openGitcode": "Sign in to GitCode to view downloads",
     "title": "App Updates",
     "subtitle": "Check for new versions and download the installer.",
     "configTitle": "Update Source Config",

@@ -6,12 +6,17 @@ author: EagleZhou
 author_email: zhousai5@huawei.com
 modules:
   - jiuwenswarm/channels/desktop
+  - jiuwenswarm/channels/web/frontend/src/components/SessionSidebar
   - jiuwenswarm/common
   - jiuwenswarm/observability
   - jiuwenswarm/server/runtime/agent_adapter
 files:
   - jiuwenswarm/channels/desktop/electron/linggan_sso.cjs
   - jiuwenswarm/channels/desktop/electron/main.cjs
+  - jiuwenswarm/channels/web/frontend/src/components/SessionSidebar/LingganAccount.tsx
+  - jiuwenswarm/channels/web/frontend/src/types/electron.ts
+  - tests/electron/linggan_sso.test.cjs
+  - jiuwenswarm/channels/web/frontend/tests/lingganAccount.test.mjs
   - jiuwenswarm/common/uag_identity.py
   - jiuwenswarm/common/mcp_config.py
   - jiuwenswarm/common/utils.py
@@ -125,3 +130,25 @@ Streamable HTTP、自定义请求和审计读取的 Header，以及跨域重定�
 
 以 0.2.9 锁定依赖验证，7 项 Electron 测试及 115 项 Python 定向测试通过。覆盖回环接口鉴权、
 退出和延迟资料返回、隔离背景请求、两类根 Span、模型和复制子 Span。测试使用合成账号和本地导出。
+
+
+## 2026-12-01 加密登录会话缓存
+
+用户明确要求避免每次启动重新输入密码。本次替代第一版“关闭即丢弃、重启重新登录”的持久化决定，内存隔离、每次取凭据向固定 HTTPS 校验以及 UAG 透传契约保持有效。缓存会话而非密码；主进程通过 Electron 43.7.6 safeStorage 系统加密，文件位于 Electron userData/linggan-sso，以完整 login/check 地址的 SHA-256 分隔。缓存最多 7 天且不超过原 Cookie 的 expirationDate；不改变服务端有效期。
+
+启动先读取、解密并还原内存 Cookie，要求服务端返回 204 后才恢复账号、加载姓名并启动后端；没有缓存、过期、损坏或失效时才显示登录窗口。正常 close 保留密文并清理内存；logout/relogin 清除密文。401/403 清除失效缓存，网络错误不视为鉴权成功；恢复过程沿用账号修订号防止 logout 被迟到响应覆盖。加密不可用或 Linux basic_text 时不落明文、删除旧缓存并退回交互登录，缓存读写异常不阻断正常交互登录。
+
+没有新增文件依赖到打包入口：缓存实现随既有 linggan_sso.cjs 复制到两端构建。使用当前锁定 Electron 的同步 safeStorage API；未来升级 Electron 46 前需要迁移异步 API。官方说明：https://www.electronjs.org/docs/latest/api/safe-storage 。macOS 的 Keychain 授权与签名一致性仍需实机验证。
+
+验证基线为 a8a260418 加本地更新面板改版，修改范围为 linggan_sso.cjs、main.cjs、Node 测试及中英文说明。Node 控制器/真实回环桥接 13 项及桌面跨端契约 44 项测试通过，覆盖关闭后第二个控制器无需创建窗口、主动退出、撤销、恢复与退出竞态、缓存失败回退、缓存删除失败时明确报错且禁用当前会话，以及密文文件的作用域、到期、损坏、无加密/弱加密路径。新增 tests/electron/linggan_sso_cache.integration.cjs 用独立 Electron userData 和合成凭证执行本机 safeStorage 加密、重新创建缓存读取与删除，Windows 实测通过，未使用真实用户凭据。当前用户桌面继续运行，未重启或干扰会话；当前已登录的旧实例没有该缓存写入逻辑，下次重启更新代码后仍需登录一次。尚未覆盖真实账号两次启动及 macOS/Linux 实机；不声称服务端会话一定维持 7 天。本轮未提交推送、重新打包或覆盖发行包。
+
+
+## 2026-12-03 侧栏账号 ID 展示
+
+PR #9 的会话缓存与目标分支 3173ec9d8 重复。用户授权评论并关闭 PR，账号 ID 展示由当前分支补齐。已在 PR 评论说明缓存重复及格式不兼容、ID 增量单独实现，API 回读确认 closed，评论 ID 为 8aa45ba7c81f21ec445e0fc09872aa070f660211。没有合并该 PR 的第二套缓存。
+
+本轮复用已有 auth.me 请求和正整数账号身份，将字符串 id 加入宿主账号快照；侧栏姓名下展示 ID，完整值加入 title 与 aria-label。旧宿主缺字段、未登录及 ID 缺失不显示占位。退出或换号时清理旧值，签发端拒绝当前身份时移除展示 ID；没有增加资料接口请求，不改变缓存文件、TTL 或加密方式。该请求是现有 SSO 交互的小范围扩展，无新增独立设计。
+
+14 项 Electron 控制器/回环桥接测试和 5 项前端组件测试通过，覆盖姓名为空仍有 ID、资料读取仅一次、签发端拒绝、退出、换号、旧快照晚到及中英文完整悬停/无障碍名称。新增 npm run test:linggan-account 可复验 UI 消费契约。
+
+npm run build（TypeScript 与 Vite）通过，Vite 1m55s；隔离浏览器预览使用真实组件、主题和合成账号，截图确认姓名下的长 ID 省略且不溢出侧栏，无障碍树包含完整 ID。临时预览页面与服务已清理。未重启用户桌面；当前已运行的旧宿主须重启才能向渲染层提供新增字段。本轮基线 3173ec9d8，现有会话缓存测试仍通过，未改变原缓存格式。git diff --check 通过。

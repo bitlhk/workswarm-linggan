@@ -141,6 +141,12 @@
   margin-bottom: 12px;
 }
 
+.linggan-account__id {
+  color: var(--color-text-secondary);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
 .linggan-account__avatar {
   display: grid;
   place-items: center;

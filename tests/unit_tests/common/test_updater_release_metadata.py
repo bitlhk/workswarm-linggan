@@ -37,6 +37,7 @@ class JsonResponse:
 
 @pytest.fixture(autouse=True)
 def pip_install_mode(monkeypatch):
+    monkeypatch.setattr(updater, "release_identity", lambda: {})
     monkeypatch.delattr(sys, "frozen", raising=False)
     monkeypatch.delenv("JIUWENSWARM_DESKTOP", raising=False)
 

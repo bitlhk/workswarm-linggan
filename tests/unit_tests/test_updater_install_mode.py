@@ -9,6 +9,8 @@ from jiuwenswarm.common.upgrade_executor import DesktopExecutor, PipExecutor
 
 @pytest.fixture(autouse=True)
 def isolate_updater_workspace(monkeypatch, tmp_path):
+    # This suite exercises the upstream updater; Linggan browser mode has its own suite.
+    monkeypatch.setattr(updater, "release_identity", lambda: {})
     monkeypatch.setattr(updater, "get_user_workspace_dir", lambda: tmp_path)
 
 

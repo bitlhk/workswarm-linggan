@@ -31,6 +31,8 @@ export function LingganAccount() {
   if (!account) return null;
 
   const label = account.displayName || t('nav.lingganAccount');
+  const accountId = account.signedIn && account.id ? t('nav.lingganAccountId', { id: account.id }) : null;
+  const accessibleLabel = accountId ? `${label} · ${accountId}` : label;
 
   async function run(action?: () => Promise<void>) {
     if (!action || busy) return;
@@ -64,14 +66,19 @@ export function LingganAccount() {
         ref={trigger}
         type="button"
         className="icon-rail-nav-item linggan-account__trigger"
-        title={label}
+        title={accessibleLabel}
         aria-expanded={open}
-        aria-label={label}
+        aria-label={accessibleLabel}
         onClick={() => setOpen(!open)}
         data-testid="session-sidebar-linggan-account"
       >
         <span className="linggan-account__avatar"><UserRound size={15} aria-hidden /></span>
         <span className="icon-rail-nav-item__label">{label}</span>
+        {accountId && (
+          <span className="icon-rail-nav-item__label linggan-account__id" data-testid="session-sidebar-linggan-account-id">
+            {accountId}
+          </span>
+        )}
       </button>
       {open && (
         <div className="linggan-account__panel" data-testid="session-sidebar-linggan-account-panel">

@@ -4812,16 +4812,35 @@ const showWorkspaceDivider = effectiveTeamAreaExpanded && !showConversationNotFo
 
   if (isElectron && !initialDataLoaded) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-background text-text" data-testid="app-startup">
-        <div className="card p-6" role={configError ? 'alert' : 'status'} data-testid="app-startup-status" data-variant={configError ? 'error' : 'loading'}>
-          <p>{configError || t('app.desktopConfigLoading')}</p>
-          {configError && (
-            <button type="button" className="mt-4 rounded border border-border px-3 py-1" onClick={() => window.location.reload()} data-testid="app-startup-retry">
-              {t('common.retry')}
-            </button>
-          )}
+      <div className="relative min-h-screen text-text" data-testid="app-startup">
+        <div className="shell shell--icon-rail" aria-hidden="true" ref={(element) => element?.setAttribute('inert', '')} data-testid="app-startup-workspace">
+          <SessionSidebar activeNav={activeNav} onNavigate={() => {}} showNewSession={false} hiddenNavItems={hiddenNavItems} />
+          <main className="content content--chat">
+            <div className="flex flex-1 min-h-0" data-testid="app-startup-content-preview">
+              <aside className="w-60 border-r border-border bg-panel px-5 py-6 max-sm:hidden" data-testid="app-startup-session-preview">
+                <div className="text-sm font-medium">{t('nav.chat')}</div>
+                <div className="mt-7 h-3 w-4/5 rounded bg-border" />
+                <div className="mt-5 h-3 w-3/5 rounded bg-border" />
+                <div className="mt-5 h-3 w-4/5 rounded bg-border" />
+              </aside>
+              <div className="flex flex-1 flex-col items-center justify-center gap-8 px-8" data-testid="app-startup-chat-preview">
+                <div className="text-3xl font-semibold text-text-muted">WorkSwarm</div>
+                <div className="h-24 w-full max-w-2xl rounded-2xl border border-border bg-panel" />
+              </div>
+            </div>
+          </main>
         </div>
-      </main>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-bg/40 px-6" data-testid="app-startup-overlay">
+          <div className="card p-6 shadow-lg" role={configError ? 'alert' : 'status'} data-testid="app-startup-status" data-variant={configError ? 'error' : 'loading'}>
+            <p>{configError || t('app.desktopConfigLoading')}</p>
+            {configError && (
+              <button type="button" className="mt-4 rounded border border-border px-3 py-1" onClick={() => window.location.reload()} data-testid="app-startup-retry">
+                {t('common.retry')}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
     );
   }
 

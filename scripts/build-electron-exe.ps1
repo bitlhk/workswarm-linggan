@@ -832,6 +832,8 @@ if (-not $FrontendOnly) {
 $AppPackageJsonObject = @{
     name = "jiuwenswarm-electron"
     version = $BuildVersion
+    releaseVersion = [string]$BuildConfig.release_version
+    portableBaseName = [string]$BuildConfig.portable_base_name
     main = "main.cjs"
 }
 # 内置 MCP 运行时：@playwright/mcp 及其依赖装进 resources/app/node_modules，

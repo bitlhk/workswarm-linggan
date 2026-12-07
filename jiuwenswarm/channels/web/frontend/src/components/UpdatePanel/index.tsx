@@ -7,6 +7,12 @@ interface UpdatePanelProps {
 }
 
 interface UpdateStatusPayload {
+  edition?: unknown;
+  edition_version?: unknown;
+  upstream_version?: unknown;
+  release_version?: unknown;
+  release_page_url?: unknown;
+  update_mode?: unknown;
   current_version?: unknown;
   current_build_date?: unknown;
   latest_version?: unknown;
@@ -91,9 +97,11 @@ export function UpdatePanel({ isConnected, request }: UpdatePanelProps) {
   const [checking, setChecking] = useState(false);
   const [resettingSource, setResettingSource] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [browserOpenError, setBrowserOpenError] = useState(false);
   const install = useSyncExternalStore(subscribeDesktopInstall, getDesktopInstall);
-  const installingDesktop = install === 'installing';
-  const visibleError = installingDesktop ? null : install?.error ?? error;
+  const installingDesktop = install === 'installing' && status?.update_mode !== 'browser';
+  const desktopInstallError = typeof install === 'object' ? install?.error : null;
+  const visibleError = status?.update_mode === 'browser' ? error : installingDesktop ? null : desktopInstallError ?? error;
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -157,7 +165,8 @@ export function UpdatePanel({ isConnected, request }: UpdatePanelProps) {
   }, [installingDesktop, refreshStatus, status?.state]);
 
   const handleCheck = useCallback(async () => {
-    if (desktopInstall === 'installing' || !isConnected || checking || normalizeString(status?.state) === 'downloading') return;
+    if ((desktopInstall === 'installing' && status?.update_mode !== 'browser') || !isConnected || checking ||
+      normalizeString(status?.state) === 'checking' || normalizeString(status?.state) === 'downloading') return;
     setDesktopInstall(null);
     setChecking(true);
     setError(null);
@@ -262,6 +271,52 @@ export function UpdatePanel({ isConnected, request }: UpdatePanelProps) {
   const canUpgradePip = isPipMode && hasUpdate && state !== 'upgrading' && state !== 'restart_pending' && state !== 'restarting';
   const canRestartPip = isPipMode && state === 'restart_pending';
   const platformSupported = status == null ? true : normalizeBoolean(status.platform_supported);
+
+  if (status?.edition === 'linggan' && status.update_mode === 'browser') {
+    const releaseVersion = normalizeString(status.release_version);
+    const upstreamVersion = normalizeString(status.upstream_version);
+    const editionVersion = normalizeString(status.edition_version);
+    const displayVersion = upstreamVersion && editionVersion
+      ? t('updatePanel.lingganVersion', { upstream: upstreamVersion, edition: editionVersion }) : releaseVersion;
+    const releaseKnown = hasLatestRelease && !error && ['up_to_date', 'update_available'].includes(state);
+    const releasePage = normalizeString(status.release_page_url);
+    const allowedReleasePage = /^https:\/\/gitcode\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/releases$/.test(releasePage);
+    return (
+      <div className="flex-1 min-h-0" data-testid="update-panel">
+        <div className="card main-panel-card w-full h-full flex flex-col gap-5">
+          <h2 className="text-lg font-semibold" data-testid="update-panel-title">{t('updatePanel.title')}</h2>
+          <p className="text-sm text-text-muted" data-testid="update-panel-source">{t('updatePanel.lingganSource')}</p>
+          <div className="rounded-xl border border-border bg-panel-strong/70 px-4 py-3" data-testid="update-panel-current-build">
+            <div className="text-xs text-text-muted" data-testid="update-panel-version-label">{t('updatePanel.currentVersion')}</div>
+            <div className="mt-2 font-semibold" data-testid="update-panel-release-version">{displayVersion}</div>
+          </div>
+          <div data-testid="update-panel-latest-release">{t('updatePanel.latestVersion')}: {releaseKnown ? latestVersion : t('updatePanel.gitcodeLatestUnknown')}</div>
+          <p className="text-sm text-text-muted" data-testid="update-panel-browser-hint">
+            {t(releaseKnown ? 'updatePanel.gitcodeDownloadHint' : 'updatePanel.gitcodeUnavailableHint')}
+          </p>
+          {browserOpenError && <p className="text-sm text-danger" data-testid="update-panel-error">{t('updatePanel.openGitcodeFailed')}</p>}
+          <div className="flex items-center gap-2">
+            {allowedReleasePage && (
+              <a className="btn primary" href={releasePage} target="_blank" rel="noopener noreferrer" data-testid="update-panel-gitcode-link"
+                onClick={async event => {
+                  const open = window.pywebview?.api?.open_app_link;
+                  if (!open) return;
+                  event.preventDefault();
+                  setBrowserOpenError(false);
+                  try {
+                    if (!await open(releasePage)) setBrowserOpenError(true);
+                  } catch {
+                    setBrowserOpenError(true);
+                  }
+                }}>
+                {t('updatePanel.openGitcode')}
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 min-h-0" data-testid="update-panel">

@@ -1,0 +1,85 @@
+name: Linggan GitCode release
+
+on:
+  push:
+    tags: ['*-linggan-*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Upload a prerelease to GitCode after both builds succeed
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linggan-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate release tag before building
+        env:
+          RELEASE_REF_TYPE: ${{ github.ref_type }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: python scripts/linggan_release.py validate-tag --tag "$RELEASE_TAG" --ref-type "$RELEASE_REF_TYPE"
+  windows:
+    needs: validate
+    uses: ./.github/workflows/windows-build.yml
+  macos:
+    needs: validate
+    uses: ./.github/workflows/macos-build.yml
+  prepare:
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: linggan-*-${{ github.sha }}
+          path: dist/release-input
+      - name: Verify packages and create release manifest
+        run: python scripts/linggan_release.py prepare --input dist/release-input --output dist/release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linggan-release-${{ github.sha }}
+          path: dist/release/
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: prepare
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    environment: gitcode-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: linggan-release-${{ github.sha }}
+          path: dist/release
+      - name: Upload verified prerelease to GitCode
+        env:
+          GITCODE_RELEASE_TOKEN: ${{ secrets.GITCODE_RELEASE_TOKEN }}
+        run: python scripts/linggan_release.py publish --input dist/release

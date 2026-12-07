@@ -37,11 +37,10 @@ An isolated, memory-only Electron session holds the `app_session_id` cookie.
 The sign-in window uses the WorkSwarm icon and the title “登录灵感 · WorkSwarm”.
 With desktop SSO enabled, the Linggan account control at the bottom of the left
 navigation provides sign-in and sign-out actions. With the official Linggan
-login and validation origins, Electron tries to load the display name after
-sign-in. The control falls back to “Linggan account” and clears the name on sign-out.
+login and validation origins, Electron loads the display name and account ID from the same profile query after
+sign-in. Available IDs appear below the name, with the full value in the hover title and accessible label. The control falls back to “Linggan account”, omits missing IDs, and clears the name and ID on sign-out.
 Every credential retrieval requires a 204 response from the fixed issuer
-validation URL; validation redirects are rejected. Restarting requires a new
-login. The account menu supports sign-in and sign-out. Invalid credentials
+validation URL; validation redirects are rejected. The main process saves an OS-encrypted session cache, never a password, under `linggan-sso` in Electron userData. On restart, a valid cached session is verified online before proceeding without a login window. The cache lasts at most seven days, bounded by the original cookie expiry and server revocation. Normal exit retains the cache; sign-out and explicit sign-in clear it. If OS encryption is unavailable (including Linux basic_text), interactive sign-in remains required. The account menu supports sign-in and sign-out. Invalid credentials
 block subsequent UAG requests until the user signs in again.
 
 For traced user turns in the desktop app, Agent and Team trace roots include
@@ -102,8 +101,34 @@ separate conversations inside each partition. This does not provide complete
 local isolation when switching employees; that must be addressed together with
 chat history, attachments and runtime state. During development, changed
 partition settings create a new database without migrating old caches.
+The local database stores only conversation-to-call-ID associations and no longer
+removes them after 30 minutes. UAG still decides whether historical receipts are
+visible under current audit permissions and server-side evidence retention.
+Associations already deleted by older versions cannot be recovered automatically.
 
 Receipts remain isolated by tenant, workbench and conversation. UAG checks the
 employee's current membership and audit permission and rejects missing workbench
 headers. Verify resource bindings and membership for `linggan/WorkSwarm-Finance`
 before deployment; never alias or copy grants from an older workbench by name.
+
+While startup configuration is loading, the navigation and a workspace skeleton remain visible behind a translucent waiting layer. The background cannot be operated and business pages remain unmounted until initialization succeeds, then the actual page appears automatically.
+
+## MCP session expiry
+
+Session recovery defaults to enabled for Streamable HTTP servers in
+`JIUWENSWARM_UAG_ORIGINS`. Set the boolean `recover_expired_session: false` on an
+individual `mcp.servers` entry to disable it. No tool names or lease duration are
+required. The call's `timeout_s` covers waiting, reconnecting and retrying.
+
+The gateway must reject the request before dispatch with HTTP 404,
+`MCP_SESSION_EXPIRED`, `forwarded: false` and matching call IDs in the response
+header and body. The desktop checks the session, request and user credential
+before retrying once. Authentication failures, permission denials, ordinary 404s,
+lost responses and legacy `MCP_SESSION_INVALID` do not trigger a replay.
+Check the saved record before resubmitting an operation with an unknown outcome.
+
+On exit, the backend closes registered MCP clients concurrently. HTTP/SSE
+disconnect passes a default 2.5-second teardown budget to the SDK, and Streamable
+HTTP session-termination DELETE waits at most 1.5 seconds. Cancelling disconnect
+also stops the SDK connection owner. These cleanup limits are separate from the
+existing per-call deadlines and verified-expiry recovery rules.

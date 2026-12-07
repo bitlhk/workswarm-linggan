@@ -3,6 +3,8 @@
 The root ``[project].name`` and ``[project].version`` are authoritative.
 Product-facing names stay explicit because distribution names cannot be
 reliably transformed into display names or platform identifiers.
+Optional ``[tool.jiuwenswarm.release]`` metadata adds downstream release
+identity without changing Python or TUI distribution versions.
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ import argparse
 import json
 import logging
 import os
+import platform
 import re
 import shlex
 import sys
@@ -82,10 +85,30 @@ class BuildConfig:
     bundle_identifier: str
     error_log_name: str
     tui_package_name: str
+    edition: str = ""
+    edition_version: str = ""
+    release_provider: str = ""
+    release_repo_owner: str = ""
+    release_repo_name: str = ""
+
+    @property
+    def release_version(self) -> str:
+        return f"{self.version}-{self.edition}-{self.edition_version}" if self.edition else self.version
+
+    @property
+    def release_page_url(self) -> str:
+        if not self.edition:
+            return ""
+        return f"https://gitcode.com/{self.release_repo_owner}/{self.release_repo_name}/releases"
+
+    @property
+    def portable_base_name(self) -> str:
+        suffix = "-x64" if self.edition else ""
+        return f"{self.display_name}-{self.release_version}-windows{suffix}-portable"
 
     @property
     def app_full_name(self) -> str:
-        return f"{self.display_name} {self.version}"
+        return f"{self.display_name} {self.release_version}"
 
     @property
     def app_bundle_name(self) -> str:
@@ -101,11 +124,14 @@ class BuildConfig:
 
     @property
     def dmg_filename(self) -> str:
-        return f"{self.display_name}-{self.version}-macos.dmg"
+        architecture = "arm64" if platform.machine().lower() in {"arm64", "aarch64"} else "x64"
+        suffix = f"-{architecture}" if self.edition else ""
+        return f"{self.display_name}-{self.release_version}-macos{suffix}.dmg"
 
     @property
     def setup_base_name(self) -> str:
-        return f"{self.display_name}-{self.version}-windows"
+        suffix = "-x64" if self.edition else ""
+        return f"{self.display_name}-{self.release_version}-windows{suffix}"
 
     @property
     def setup_filename(self) -> str:
@@ -121,6 +147,9 @@ class BuildConfig:
             dmg_filename=self.dmg_filename,
             setup_base_name=self.setup_base_name,
             setup_filename=self.setup_filename,
+            release_version=self.release_version,
+            release_page_url=self.release_page_url,
+            portable_base_name=self.portable_base_name,
         )
         return values
 
@@ -150,6 +179,18 @@ def load_build_config(project_root: Path = PROJECT_ROOT) -> BuildConfig:
             f"no explicit product-name mapping for {package_name!r}; supported names: {supported}"
         ) from exc
 
+    release = pyproject.get("tool", {}).get("jiuwenswarm", {}).get("release", {})
+    edition = release.get("edition", "")
+    edition_version = release.get("version", "")
+    if edition and (edition != "linggan" or not re.fullmatch(r"\d+\.\d+\.\d+", edition_version)):
+        raise BuildConfigError("release edition must be linggan with a numeric major.minor.patch version")
+    if edition:
+        if release.get("provider") != "gitcode":
+            raise BuildConfigError("Linggan releases require the gitcode provider")
+        for key in ("repo_owner", "repo_name"):
+            if not re.fullmatch(r"[A-Za-z0-9_.-]+", str(release.get(key, ""))):
+                raise BuildConfigError(f"invalid release {key}")
+
     return BuildConfig(
         package_name=package_name,
         version=version,
@@ -158,6 +199,11 @@ def load_build_config(project_root: Path = PROJECT_ROOT) -> BuildConfig:
         bundle_identifier=product.bundle_identifier,
         error_log_name=product.error_log_name,
         tui_package_name=product.tui_package_name,
+        edition=edition,
+        edition_version=edition_version,
+        release_provider=release.get("provider", ""),
+        release_repo_owner=release.get("repo_owner", ""),
+        release_repo_name=release.get("repo_name", ""),
     )
 
 

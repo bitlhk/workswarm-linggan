@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, ArrowLeft, Check, ChevronRight, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Check, ChevronRight, ShieldAlert } from 'lucide-react';
 import './UagAuditPanel.css';
 
 type Outcome = 'released' | 'denied' | 'failed';
@@ -55,7 +55,7 @@ export function UagAuditCard({ row }: { row: Receipt }) {
     ['toolName', row.toolName], ['phase', row.phase], ['reason', row.reasonCode]];
   const label = applicationLabel(row);
   const app = <span className="uag-audit-app" data-app-color={appColor(groupId(row))} title={label}>
-    <i className="uag-audit-app-dot" aria-hidden="true" />{label}
+    <i className="uag-audit-app-dot" aria-hidden="true" /><span className="uag-audit-app-name">{label}</span>
   </span>;
   const operation = <span className="uag-audit-operation" title={`${row.resourceName} · ${row.toolName}`}>
     <span>{row.resourceName}</span><strong>{row.toolName}</strong>
@@ -124,7 +124,7 @@ export function isReceipt(value: unknown): value is Receipt {
     (row.outcome === 'released' || row.outcome === 'denied' || row.outcome === 'failed'));
 }
 
-export function UagAuditPanel({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
+export function UagAuditPanel({ sessionId }: { sessionId: string }) {
   const { t } = useTranslation();
   const [data, setData] = useState<PanelData>({ sessionId, rows: [], status: 'loading' });
   const [selection, setSelection] = useState({ sessionId, appId: '' });
@@ -176,13 +176,7 @@ export function UagAuditPanel({ sessionId, onClose }: { sessionId: string; onClo
 
   return (
     <section className="uag-audit-panel" data-testid="tool-panel-uag-audit" aria-label={t('uagAudit.title')}>
-      <header className="uag-audit-header">
-        <div className="uag-audit-title">
-          <h2><ShieldCheck size={19} aria-hidden="true" />{t('uagAudit.title')}</h2>
-          <button type="button" className="uag-audit-back" data-testid="tool-panel-uag-audit-back" onClick={onClose}>
-            <ArrowLeft size={14} aria-hidden="true" />{t('uagAudit.back')}
-          </button>
-        </div>
+      {(applications.size > 0 || visible.length > 0) && <header className="uag-audit-header">
         {applications.size > 0 && (
           <div className="uag-audit-apps" role="group" aria-label={t('uagAudit.filter')}>
             <button type="button" data-testid="tool-panel-uag-audit-filter-all" aria-pressed={!filter} onClick={() => setSelectedApp('')}>
@@ -190,7 +184,7 @@ export function UagAuditPanel({ sessionId, onClose }: { sessionId: string; onClo
             </button>
             {[...applications].map(([id, app]) => (
               <button key={id} type="button" data-testid="tool-panel-uag-audit-filter-app" data-variant={id} title={app.name} data-app-color={appColor(id)} aria-pressed={filter === id} onClick={() => setSelectedApp(id)}>
-                <i className="uag-audit-app-dot" aria-hidden="true" />{app.name} {app.count}
+                <i className="uag-audit-app-dot" aria-hidden="true" /><span className="uag-audit-filter-name">{app.name}</span><span className="uag-audit-filter-count">{app.count}</span>
               </button>
             ))}
           </div>
@@ -202,7 +196,7 @@ export function UagAuditPanel({ sessionId, onClose }: { sessionId: string; onClo
             ))}
           </div>
         )}
-      </header>
+      </header>}
       <div className="uag-audit-list">
         {visible.length === 0 && <p className="uag-audit-empty" data-testid="tool-panel-uag-audit-status" data-variant={status} role="status">{t(`uagAudit.${status}`)}</p>}
         {visible.map(row => <UagAuditCard key={row.callId} row={row} />)}

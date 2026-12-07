@@ -58,6 +58,7 @@ export interface ElectronBubbleAnchorRect {
 export interface ElectronLingganAccount {
   signedIn: boolean;
   displayName: string | null;
+  id?: string | null;
 }
 
 export interface JiuwenElectronDesktopApi {

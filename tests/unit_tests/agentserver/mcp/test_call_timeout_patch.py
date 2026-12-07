@@ -23,6 +23,10 @@ class _FakeClient:
         self.calls.append(("connect", kwargs.get("timeout")))
         return True
 
+    async def disconnect(self, *args, **kwargs):
+        self.calls.append(("disconnect", kwargs.get("timeout")))
+        return True
+
     async def call_tool(self, *args, **kwargs):
         self.calls.append(("call_tool", kwargs.get("timeout")))
         return "ok"

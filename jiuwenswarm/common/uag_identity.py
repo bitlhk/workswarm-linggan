@@ -11,6 +11,7 @@ import os
 import re
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from hashlib import sha256
 from urllib.parse import urlsplit
 
 import httpx
@@ -185,6 +186,7 @@ def apply_uag_mcp_patch() -> None:
     """Install transport-local hooks for SSE and both Streamable HTTP APIs."""
     global _PATCHED
     from jiuwenswarm.common.uag_audit import audit_binding
+    from jiuwenswarm.common.uag_session_recovery import ExpiryReceipts, replay_identity
 
     if _PATCHED or not (trusted_origins() or audit_binding()):
         return
@@ -205,13 +207,17 @@ def apply_uag_mcp_patch() -> None:
     original_http = streamable_http.streamable_http_client
 
     class GatewaySendStream(ObjectSendStream[SessionMessage]):
-        def __init__(self, stream: ObjectSendStream[SessionMessage], audit_sessions: dict | None, use_registered: bool):
+        def __init__(self, stream: ObjectSendStream[SessionMessage], audit_sessions: dict | None, use_registered: bool, replay_guards):
             self._stream = stream
             self._audit_sessions = audit_sessions
             self._use_registered = use_registered
+            self._replay_guards = replay_guards
 
         async def send(self, item: SessionMessage) -> None:
             message = item.message.root
+            guard = replay_identity.get()
+            if guard is not None and isinstance(message, types.JSONRPCRequest):
+                self._replay_guards[message.id] = guard
             if self._audit_sessions is not None and isinstance(message, types.JSONRPCRequest) and message.method == "tools/call":
                 session = current_conversation()
                 if session:
@@ -238,15 +244,22 @@ def apply_uag_mcp_patch() -> None:
     class RegisteredDirectoryStream(ObjectReceiveStream[SessionMessage | Exception]):
         """OpenJiuwen's tool card expects a string for the optional MCP description."""
 
-        def __init__(self, stream: ObjectReceiveStream[SessionMessage | Exception]):
+        def __init__(self, stream: ObjectReceiveStream[SessionMessage | Exception], normalize, receipts):
             self._stream = stream
+            self._normalize = normalize
+            self._receipts = receipts
 
         async def receive(self) -> SessionMessage | Exception:
             item = await self._stream.receive()
             if isinstance(item, Exception):
                 return item
             message = item.message.root
-            if not isinstance(message, types.JSONRPCResponse):
+            if self._receipts and isinstance(message, types.JSONRPCError) and message.id in self._receipts.request_ids:
+                marker = self._receipts.request_ids.pop(message.id)
+                error = message.error.model_copy(update={"data": marker})
+                tagged = message.model_copy(update={"error": error})
+                return replace(item, message=types.JSONRPCMessage(root=tagged))
+            if not self._normalize or not isinstance(message, types.JSONRPCResponse):
                 return item
             result = message.result
             tools = result.get("tools")
@@ -302,6 +315,7 @@ def apply_uag_mcp_patch() -> None:
             binding = audit_binding()
             capture = binding is not None and binding.owns(exact_url)
             sessions = {}
+            replay_guards = {}
 
             async def bind_call(request):
                 if request.url != exact_url:
@@ -313,28 +327,43 @@ def apply_uag_mcp_patch() -> None:
                     payload = json.loads(request.content)
                 except (ValueError, httpx.RequestNotRead):
                     return
-                if not isinstance(payload, dict) or payload.get("method") != "tools/call":
+                if not isinstance(payload, dict):
                     return
                 message_id = payload.get("id")
                 if not isinstance(message_id, (int, str)):
+                    return
+                if receipts and request.headers.get("mcp-session-id") != receipts.get_session_id():
+                    return
+                guard = replay_guards.pop(message_id, None)
+                if guard is not None:
+                    identity = request.headers.get(IDENTITY_HEADER, "")
+                    if sha256(identity.encode()).digest() != guard:
+                        raise PermissionError("Desktop identity changed while reconnecting")
+                if payload.get("method") != "tools/call":
                     return
                 session = sessions.pop(message_id, "")
                 if session:
                     request.extensions[MCP_SESSION_EXTENSION] = session
 
             hooks = client.event_hooks["request"]
-            if capture:
+            receipts = ExpiryReceipts(exact_url) if is_uag_url(exact_url) else None
+            if receipts:
+                client.event_hooks["response"].append(receipts.observe)
+            if capture or receipts:
                 hooks.append(bind_call)
             try:
                 async with original_http(url, http_client=client, terminate_on_close=terminate_on_close) as streams:
-                    if capture or use_registered:
+                    if capture or use_registered or receipts:
                         receive, send, get_id = streams
-                        if use_registered:
-                            receive = RegisteredDirectoryStream(receive)
-                        yield receive, GatewaySendStream(send, sessions if capture else None, use_registered), get_id
+                        if receipts:
+                            receipts.get_session_id = get_id
+                        receive = RegisteredDirectoryStream(receive, use_registered, receipts)
+                        yield receive, GatewaySendStream(send, sessions if capture else None, use_registered, replay_guards), get_id
                     else:
                         yield streams
             finally:
+                if receipts:
+                    client.event_hooks["response"].remove(receipts.observe)
                 if bind_call in hooks:
                     hooks.remove(bind_call)
 
