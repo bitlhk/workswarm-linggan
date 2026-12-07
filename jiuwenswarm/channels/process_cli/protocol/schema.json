@@ -183,7 +183,10 @@
       "type": "object",
       "properties": {
         "schema_version": {
-          "const": "0.1"
+          "enum": [
+            "0.1",
+            "0.2"
+          ]
         },
         "type": {
           "const": "run"
@@ -262,6 +265,28 @@
             }
           ]
         },
+        "plugin_names": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$"
+              },
+              "uniqueItems": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "agent_template_name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(?:[A-Za-z0-9][A-Za-z0-9_.:-]{0,159})?$"
+        },
         "permissions": {
           "anyOf": [
             {
@@ -330,7 +355,87 @@
         "type",
         "input"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "schema_version": {
+                "const": "0.1"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "plugin_names"
+                  ]
+                },
+                {
+                  "required": [
+                    "agent_template_name"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "schema_version": {
+                "const": "0.2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "mcp": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$"
+                    },
+                    "uniqueItems": true
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "not": {
+              "allOf": [
+                {
+                  "required": [
+                    "agent"
+                  ],
+                  "properties": {
+                    "agent": {
+                      "type": "object"
+                    }
+                  }
+                },
+                {
+                  "required": [
+                    "agent_template_name"
+                  ],
+                  "properties": {
+                    "agent_template_name": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
     },
     "query": {
       "type": "object",
@@ -707,7 +812,10 @@
       "type": "object",
       "properties": {
         "schema_version": {
-          "const": "0.1"
+          "enum": [
+            "0.1",
+            "0.2"
+          ]
         },
         "request_id": {
           "type": "string",
@@ -746,7 +854,10 @@
       "type": "object",
       "properties": {
         "schema_version": {
-          "const": "0.1"
+          "enum": [
+            "0.1",
+            "0.2"
+          ]
         },
         "request_id": {
           "type": "string",
@@ -774,7 +885,10 @@
       "type": "object",
       "properties": {
         "schema_version": {
-          "const": "0.1"
+          "enum": [
+            "0.1",
+            "0.2"
+          ]
         },
         "request_id": {
           "type": "string",
@@ -937,7 +1051,10 @@
       "type": "object",
       "properties": {
         "schema_version": {
-          "const": "0.1"
+          "enum": [
+            "0.1",
+            "0.2"
+          ]
         },
         "request_id": {
           "type": "string",
@@ -985,6 +1102,12 @@
           "const": "result"
         },
         "output": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "final_answer": {
           "type": [
             "string",
             "null"
@@ -1621,7 +1744,10 @@
       "type": "object",
       "properties": {
         "schema_version": {
-          "const": "0.1"
+          "enum": [
+            "0.1",
+            "0.2"
+          ]
         },
         "request_id": {
           "type": "string",
@@ -1755,13 +1881,89 @@
       "type": "object",
       "properties": {
         "schema_version": {
-          "const": "0.1"
+          "enum": [
+            "0.1",
+            "0.2"
+          ]
         },
         "supported_schema_versions": {
           "type": "array",
           "items": {
             "type": "string",
             "pattern": "\\S"
+          }
+        },
+        "schema_versions_by_operation": {
+          "type": "object",
+          "properties": {
+            "run": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "uniqueItems": true
+            },
+            "control": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "uniqueItems": true
+            },
+            "event": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "uniqueItems": true
+            },
+            "run_result": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "uniqueItems": true
+            },
+            "query": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "uniqueItems": true
+            },
+            "query_result": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "run",
+            "control",
+            "event",
+            "run_result",
+            "query",
+            "query_result"
+          ],
+          "additionalProperties": false
+        },
+        "run_fields_by_schema": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "uniqueItems": true
           }
         },
         "protocol_revision": {

@@ -24,6 +24,10 @@ htmlcov/
 # Node.js / Frontend
 **/node_modules/
 dist/
+!jiuwenswarm/resources/application_plugins/flash-rsi-lab/frontend/dist/
+!jiuwenswarm/resources/application_plugins/flash-rsi-lab/frontend/dist/**
+jiuwenswarm/resources/application_plugins/flash-rsi-lab/runtime/runtime-manifest.json
+jiuwenswarm/resources/application_plugins/flash-rsi-lab/.deploy-receipt.json
 build/
 # 构建时下载的 Node 运行时缓存（build-macos.sh / build-exe.ps1 用），不入库
 vendor/node/

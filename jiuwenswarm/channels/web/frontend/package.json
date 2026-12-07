@@ -62,6 +62,7 @@
     "test:context-compression-elapsed": "esbuild src/utils/contextCompression.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/context-compression-elapsed/contextCompression.mjs && node --test tests/contextCompressionElapsed.test.mjs",
     "test:rsi-harness-preview": "node --test tests/rsiHarnessPreview.test.mjs",
     "test:rsi-stage-tree": "esbuild src/features/rsi/rsiStore.ts --bundle --platform=node --format=esm --packages=external --outfile=node_modules/.cache/rsi-stage/rsiStore.mjs --define:import.meta.env.DEV=false && node --test tests/rsiStageTree.test.mjs",
+    "test:rsi-handoff": "esbuild src/applicationPlugins/rsiHandoff.ts src/components/ChatPanel/RsiConversationButton.tsx --bundle --packages=external --platform=node --format=esm --jsx=automatic --entry-names=[name] --out-extension:.js=.mjs --outdir=node_modules/.cache/rsi-handoff && node --test tests/rsiHandoff.test.mjs tests/rsiConversationButton.test.mjs",
     "predev": "cd ../../../.. && node ./jiuwenswarm/scripts/generate-agent-folders.js",
     "prebuild": "cd ../../../.. && node ./jiuwenswarm/scripts/generate-agent-folders.js",
     "dev": "vite",

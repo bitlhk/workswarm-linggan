@@ -89,3 +89,22 @@ test('does not add backend-only plugins to navigation', () => {
   assert.equal(plugins.length, 1);
   assert.deepEqual(enabledApplicationPlugins(plugins), []);
 });
+
+test('normalizes flash-rsi-lab FlashRSI title to FinRSI', () => {
+  const plugins = normalizeApplicationPluginManifest({
+    api_version: 1,
+    plugins: [
+      {
+        plugin_id: 'flash-rsi-lab',
+        plugin_version: '0.2.0',
+        enabled: true,
+        id: 'flash-rsi-lab-workbench',
+        nav_key: 'app:flash-rsi-lab',
+        title: 'FlashRSI',
+        render_mode: 'iframe',
+        position: 120,
+      },
+    ],
+  });
+  assert.equal(plugins[0].title, 'FinRSI');
+});

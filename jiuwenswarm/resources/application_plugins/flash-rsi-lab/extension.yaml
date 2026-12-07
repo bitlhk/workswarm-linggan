@@ -1,0 +1,15 @@
+id: flash-rsi-lab
+name: FinRSI
+version: 0.2.0
+description: FinRSI 金融Harness自进化工作台 — 动态评测标准解析、共享预算多算子 Beam Search、决策树对比与安全就地升级。
+author: openJiuwen
+min_jiuwenswarm_version: "0.2.9"
+package_type: application
+dependencies: {}
+frontend:
+  - id: flash-rsi-lab-workbench
+    nav_key: app:flash-rsi-lab
+    title: FinRSI
+    render_mode: iframe
+    entrypoint: index.html
+    position: 120

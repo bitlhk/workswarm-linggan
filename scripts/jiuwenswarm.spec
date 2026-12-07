@@ -10,6 +10,7 @@ r"""JiuwenSwarm PyInstaller 打包配置。
 
 import glob
 import hashlib
+import importlib.util
 import json
 import os
 import runpy
@@ -67,7 +68,7 @@ def collect_resources_data_files(source_dir, target_dir):
         root_abs = os.path.normcase(os.path.abspath(root))
         dirs[:] = [
             dirname for dirname in dirs
-            if dirname != "__pycache__"
+            if dirname not in ("__pycache__", "node_modules", ".pytest_cache")
             if os.path.normcase(os.path.abspath(os.path.join(root, dirname))) not in excluded_dirs
         ]
         if any(root_abs == excluded or root_abs.startswith(excluded + os.sep) for excluded in excluded_dirs):
@@ -179,10 +180,66 @@ for _required_playwright_resource in (_playwright_mcp_zip, _playwright_mcp_manif
             f"{_required_playwright_resource}. Run scripts/update_playwright_mcp_runtime.py."
         )
 
+_APP_PLUGIN_EXCLUDED_DIRS = frozenset({
+    "__pycache__",
+    "node_modules",
+    ".pytest_cache",
+    ".git",
+    "logs",
+    "calls",
+    "runs",
+})
+_APP_PLUGIN_EXCLUDED_FILES = frozenset({
+    "runtime-manifest.json",
+    ".deploy-receipt.json",
+    ".DS_Store",
+})
+_APP_PLUGIN_EXCLUDED_SUFFIXES = (".pyc", ".pyo", ".log")
+
+
+def collect_application_plugin_data_files(source_dir, target_dir):
+    data_files = []
+    for root, dirs, files in os.walk(source_dir):
+        dirs[:] = [dirname for dirname in dirs if dirname not in _APP_PLUGIN_EXCLUDED_DIRS]
+        rel_dir = os.path.relpath(root, source_dir)
+        if rel_dir == ".":
+            rel_dir = ""
+        dest_dir = os.path.normpath(os.path.join(target_dir, rel_dir))
+        for filename in files:
+            if filename in _APP_PLUGIN_EXCLUDED_FILES or filename.endswith(_APP_PLUGIN_EXCLUDED_SUFFIXES):
+                continue
+            data_files.append((os.path.join(root, filename), dest_dir))
+    return data_files
+
+
 _resource_datas = collect_resources_data_files(
     os.path.join(project_root, "jiuwenswarm", "resources"),
     "jiuwenswarm/resources",
 )
+# Explicitly bundle FlashRSI application plugin (including frontend/dist
+# .html/.css/.js/.woff2/.txt/LICENSE and self-contained Python packages)
+# excluding dev/runtime artifacts (node_modules, .pytest_cache, .git, logs,
+# calls, runs, runtime-manifest.json, .deploy-receipt.json, .DS_Store, *.log).
+_flash_rsi_plugin_dir = os.path.join(
+    project_root,
+    "jiuwenswarm",
+    "resources",
+    "application_plugins",
+    "flash-rsi-lab",
+)
+_flash_rsi_plugin_abs = os.path.normcase(os.path.abspath(_flash_rsi_plugin_dir))
+_flash_rsi_datas = []
+if os.path.isdir(_flash_rsi_plugin_dir):
+    _flash_rsi_dist_index = os.path.join(_flash_rsi_plugin_dir, "frontend", "dist", "index.html")
+    if not os.path.isfile(_flash_rsi_dist_index):
+        raise SystemExit(
+            "ERROR: FlashRSI frontend dist is missing: "
+            f"{_flash_rsi_dist_index}. Run npm run build:assets in flash-rsi-lab/frontend."
+        )
+    _flash_rsi_datas = collect_application_plugin_data_files(
+        _flash_rsi_plugin_dir,
+        "jiuwenswarm/resources/application_plugins/flash-rsi-lab",
+    )
 # Keep the ZIP explicit: generic PyInstaller resource patterns historically
 # covered only text data, while the browser runtime must remain a real file.
 datas += [
@@ -191,11 +248,16 @@ datas += [
         "jiuwenswarm/resources/runtime/playwright-mcp",
     )
 ]
+datas += _flash_rsi_datas
 datas += [
     item
     for item in _resource_datas
     if os.path.normcase(os.path.abspath(item[0]))
     != os.path.normcase(os.path.abspath(_playwright_mcp_zip))
+    and not (
+        os.path.normcase(os.path.abspath(item[0])) == _flash_rsi_plugin_abs
+        or os.path.normcase(os.path.abspath(item[0])).startswith(_flash_rsi_plugin_abs + os.sep)
+    )
 ]
 datas += [
     (
@@ -208,6 +270,9 @@ datas += collect_data_files(
     include_py_files=False,
     includes=["cacert.pem"],
 )
+if sys.platform == "darwin":
+    # Native Security.framework backend is selected dynamically.
+    webview_hiddenimports += collect_submodules("truststore")
 # Runtime consumers read these sidecars directly from their module directories.
 for _relative in (
     "channels/process_cli/protocol/schema.json",
@@ -228,6 +293,22 @@ datas += copy_metadata("mcp", recursive=True)
 datas += copy_metadata("openjiuwen", recursive=True)
 datas += copy_metadata("openjiuwen-computeruse")
 datas += collect_data_files("openjiuwen", include_py_files=False, excludes=OPENJIUWEN_DATA_EXCLUDES)
+if os.name != "nt":
+    # openjiuwen launches this helper by physical file path so the command can
+    # join its owned process group without importing the SDK in the child.  A
+    # normal PyInstaller module lives only in PYZ, which is not enough here.
+    _sys_operation_spec = importlib.util.find_spec("openjiuwen.core.sys_operation")
+    _sys_operation_locations = (
+        list(_sys_operation_spec.submodule_search_locations or [])
+        if _sys_operation_spec is not None
+        else []
+    )
+    if len(_sys_operation_locations) != 1:
+        raise SystemExit("ERROR: cannot locate openjiuwen.core.sys_operation for POSIX shell helper")
+    _posix_command_helper = Path(_sys_operation_locations[0], "_posix_command.py")
+    if not _posix_command_helper.is_file():
+        raise SystemExit(f"ERROR: POSIX shell helper is missing: {_posix_command_helper}")
+    datas.append((str(_posix_command_helper), "openjiuwen/core/sys_operation"))
 datas += collect_data_files(
     "a2ui",
     include_py_files=False,
@@ -273,6 +354,8 @@ runtime_worker_submodules = collect_submodules(
 # so bundle the package and all of its modules as well.
 cli_channel_submodules = collect_submodules(
     "jiuwenswarm.channels.cli"
+) + collect_submodules(
+    "jiuwenswarm.channels.process_cli"
 )
 http2_submodules = [
     *collect_submodules("h2"),

@@ -1398,20 +1398,29 @@ def prepare_workspace(
         package_root / ".env.template",
     ]
     env_template_src = next((p for p in env_template_src_candidates if p.exists()), None)
-    if not env_template_src:
-        raise RuntimeError(
-            "env template source not found; tried: "
-            + ", ".join(str(p) for p in env_template_src_candidates)
-        )
     env_dest = workspace_dir / "config" / ".env"
-    if overwrite or not env_dest.exists():
-        with TrackCopyDiff(
-            dest=env_dest,
-            is_file=True,
-            cumulative=cumulative_diff,
-            overwrite=overwrite,
-        ):
-            shutil.copy2(env_template_src, env_dest)
+    if env_template_src:
+        if overwrite or not env_dest.exists():
+            with TrackCopyDiff(
+                dest=env_dest,
+                is_file=True,
+                cumulative=cumulative_diff,
+                overwrite=overwrite,
+            ):
+                shutil.copy2(env_template_src, env_dest)
+    else:
+        logger.warning(
+            "[jiuwenswarm-init] env template source not found (tried: %s); creating empty .env fallback",
+            ", ".join(str(p) for p in env_template_src_candidates),
+        )
+        if overwrite or not env_dest.exists():
+            with TrackCopyDiff(
+                dest=env_dest,
+                is_file=True,
+                cumulative=cumulative_diff,
+                overwrite=overwrite,
+            ):
+                env_dest.write_text("", encoding="utf-8", newline="\n")
 
     # ----- copy runtime dirs (new layout) -----
     agent_root = workspace_dir / "agent"
@@ -1561,6 +1570,14 @@ def prepare_workspace(
     _ensure_mcp_builtins(
         template_agent_workspace=template_agent_workspace,
         mcp_builtins_dir=deepagent_workspace / "mcp" / "mcp_builtins",
+        overwrite=overwrite,
+        cumulative_diff=cumulative_diff,
+    )
+
+    # ----- 预置应用插件目录（如 flash-rsi-lab）: 首次拷贝 / 按版本原子升级 -----
+    _ensure_bundled_application_plugins(
+        template_app_plugins_dir=resources_dir / "application_plugins",
+        user_app_plugins_dir=workspace_dir / "application_plugins",
         overwrite=overwrite,
         cumulative_diff=cumulative_diff,
     )
@@ -1789,6 +1806,243 @@ def _ensure_mcp_builtins(
         pass  # 仅登记到 diff 摘要，文件已解压就位
 
 
+_BUNDLED_APP_PLUGIN_VERSION_MARKER = ".bundled_seed_version"
+_APP_PLUGIN_NTFS_RETRY_DELAYS = (0.05, 0.1, 0.2, 0.3, 0.4)
+_BUNDLED_APP_PLUGIN_IGNORE_PATTERNS = (
+    "__pycache__",
+    "node_modules",
+    ".pytest_cache",
+    ".git",
+    "logs",
+    "calls",
+    "runs",
+    "runtime-manifest.json",
+    ".deploy-receipt.json",
+    ".DS_Store",
+    "*.pyc",
+    "*.pyo",
+    "*.log",
+)
+
+
+def _parse_bundled_semver(raw: str | None) -> tuple[int, ...] | None:
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip().removeprefix("v")
+    if not text or not re.fullmatch(r"\d+(?:\.\d+)*", text):
+        return None
+    return tuple(int(part) for part in text.split("."))
+
+
+def _read_app_plugin_seed_identity(plugin_dir: Path) -> tuple[str, str, str] | None:
+    """Return ``(plugin_id, version, seed_signature)`` for a valid bundled application plugin."""
+    manifest_path = plugin_dir / "manifest.json"
+    extension_yaml = plugin_dir / "extension.yaml"
+    if not manifest_path.is_file() or not extension_yaml.is_file():
+        return None
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, UnicodeError):
+        return None
+    if not isinstance(manifest, dict):
+        return None
+    plugin_id = str(manifest.get("id") or plugin_dir.name).strip()
+    version = str(manifest.get("version") or "").strip()
+    if not plugin_id or not version or "/" in plugin_id or "\\" in plugin_id or plugin_id in (".", ".."):
+        return None
+    pkg_manifest = plugin_dir / "plugin-package.json"
+    if pkg_manifest.is_file():
+        try:
+            digest = hashlib.sha256(pkg_manifest.read_bytes()).hexdigest()[:12]
+        except OSError:
+            digest = ""
+        signature = f"{version}:{digest}" if digest else version
+    else:
+        signature = version
+    return plugin_id, version, signature
+
+
+def _bundled_plugin_should_sync(
+    *,
+    seed_version: str,
+    seed_signature: str,
+    target_dir: Path,
+    overwrite: bool,
+) -> bool:
+    if overwrite or not target_dir.is_dir():
+        return True
+    installed_manifest = target_dir / "manifest.json"
+    installed_version: str | None = None
+    if installed_manifest.is_file():
+        try:
+            doc = json.loads(installed_manifest.read_text(encoding="utf-8-sig"))
+            if isinstance(doc, dict) and isinstance(doc.get("version"), str):
+                installed_version = doc["version"].strip() or None
+        except (OSError, ValueError, UnicodeError):
+            installed_version = None
+    seed_sem = _parse_bundled_semver(seed_version)
+    inst_sem = _parse_bundled_semver(installed_version)
+    if seed_sem is not None and inst_sem is not None and inst_sem > seed_sem:
+        # Never downgrade a newer manually upgraded plugin on startup.
+        return False
+    marker = target_dir / _BUNDLED_APP_PLUGIN_VERSION_MARKER
+    try:
+        installed_sig = marker.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        installed_sig = installed_version
+    return installed_sig != seed_signature
+
+
+def _rmtree_with_retry(path: Path, *, ignore_errors: bool = False) -> None:
+    if not path.exists() and not path.is_symlink():
+        return
+
+    def _onexc(func: Any, target: str, exc: BaseException) -> None:
+        if isinstance(exc, OSError):
+            try:
+                os.chmod(target, stat.S_IWRITE | stat.S_IREAD)
+            except OSError:
+                pass
+            func(target)
+            return
+        raise exc
+
+    last_exc: OSError | None = None
+    for attempt, delay in enumerate(_APP_PLUGIN_NTFS_RETRY_DELAYS):
+        try:
+            shutil.rmtree(path, onexc=_onexc)
+            return
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            last_exc = exc
+            if attempt == len(_APP_PLUGIN_NTFS_RETRY_DELAYS) - 1:
+                break
+            time.sleep(delay)
+    if ignore_errors:
+        shutil.rmtree(path, ignore_errors=True)
+        return
+    if last_exc is not None:
+        raise last_exc
+
+
+def _replace_dir_with_retry(src: Path, dst: Path) -> None:
+    for attempt, delay in enumerate(_APP_PLUGIN_NTFS_RETRY_DELAYS):
+        try:
+            os.replace(src, dst)
+            return
+        except OSError:
+            if attempt == len(_APP_PLUGIN_NTFS_RETRY_DELAYS) - 1:
+                raise
+            time.sleep(delay)
+
+
+def bundled_application_plugins_update_needed(workspace_dir: Path | None = None) -> bool:
+    """Return whether any bundled application plugin must be seeded or upgraded."""
+    package_root = _find_package_root()
+    if package_root is None:
+        return False
+    template_root = package_root / "resources" / "application_plugins"
+    if not template_root.is_dir():
+        return False
+    runtime_root = Path(workspace_dir) if workspace_dir else get_user_workspace_dir()
+    target_root = runtime_root / "application_plugins"
+    for candidate in sorted(template_root.iterdir()):
+        if not candidate.is_dir() or candidate.name.startswith(".") or candidate.is_symlink():
+            continue
+        identity = _read_app_plugin_seed_identity(candidate)
+        if identity is None:
+            continue
+        plugin_id, version, signature = identity
+        if _bundled_plugin_should_sync(
+            seed_version=version,
+            seed_signature=signature,
+            target_dir=target_root / plugin_id,
+            overwrite=False,
+        ):
+            return True
+    return False
+
+
+def _ensure_bundled_application_plugins(
+    template_app_plugins_dir: Path,
+    user_app_plugins_dir: Path,
+    overwrite: bool = False,
+    cumulative_diff: CopyDiffResult | None = None,
+) -> None:
+    """Atomically seed or version-upgrade bundled application plugins into data dir."""
+    if not template_app_plugins_dir.is_dir():
+        return
+    user_app_plugins_dir.mkdir(parents=True, exist_ok=True)
+    for src_dir in sorted(template_app_plugins_dir.iterdir()):
+        if not src_dir.is_dir() or src_dir.name.startswith(".") or src_dir.is_symlink():
+            continue
+        identity = _read_app_plugin_seed_identity(src_dir)
+        if identity is None:
+            logger.debug("[app_plugins] skip non-plugin seed dir: %s", src_dir)
+            continue
+        plugin_id, version, signature = identity
+        target_dir = user_app_plugins_dir / plugin_id
+        if not _bundled_plugin_should_sync(
+            seed_version=version,
+            seed_signature=signature,
+            target_dir=target_dir,
+            overwrite=overwrite,
+        ):
+            continue
+        tmp_dir = user_app_plugins_dir / f".{plugin_id}.tmp.{os.getpid()}.{uuid.uuid4().hex[:6]}"
+        backup_dir = user_app_plugins_dir / f".{plugin_id}.prev.{os.getpid()}.{uuid.uuid4().hex[:6]}"
+        _rmtree_with_retry(tmp_dir, ignore_errors=True)
+        _rmtree_with_retry(backup_dir, ignore_errors=True)
+        try:
+            shutil.copytree(
+                src_dir,
+                tmp_dir,
+                symlinks=False,
+                ignore=shutil.ignore_patterns(*_BUNDLED_APP_PLUGIN_IGNORE_PATTERNS),
+            )
+            (tmp_dir / _BUNDLED_APP_PLUGIN_VERSION_MARKER).write_text(
+                signature + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            had_existing = target_dir.exists()
+            if had_existing:
+                _replace_dir_with_retry(target_dir, backup_dir)
+            try:
+                _replace_dir_with_retry(tmp_dir, target_dir)
+            except BaseException:
+                if target_dir.exists():
+                    _rmtree_with_retry(target_dir, ignore_errors=True)
+                if had_existing and backup_dir.exists():
+                    try:
+                        _replace_dir_with_retry(backup_dir, target_dir)
+                    except OSError:
+                        pass
+                raise
+            if backup_dir.exists():
+                _rmtree_with_retry(backup_dir, ignore_errors=True)
+            logger.info(
+                "[app_plugins] synced bundled application plugin %s (version=%s)",
+                plugin_id,
+                version,
+            )
+            if cumulative_diff is not None:
+                with TrackCopyDiff(
+                    dest=target_dir,
+                    cumulative=cumulative_diff,
+                    overwrite=overwrite,
+                ):
+                    pass
+        except OSError as exc:
+            logger.warning(
+                "[app_plugins] sync bundled application plugin %s failed: %s",
+                plugin_id,
+                exc,
+            )
+            _rmtree_with_retry(tmp_dir, ignore_errors=True)
+
+
 def prepare_runtime_workspace(
     *,
     cleanup_stale_descs: bool = True,
@@ -1818,6 +2072,7 @@ def prepare_runtime_workspace(
     config_missing = not config_file.exists()
     mcp_builtins_missing = not mcp_builtins_dir.is_dir()
     mcp_builtins_update_needed = mcp_builtins_seed_update_needed(workspace_dir)
+    app_plugins_update_needed = bundled_application_plugins_update_needed(workspace_dir)
     workspace_preparation_needed = any(
         (
             config_missing,
@@ -1827,6 +2082,14 @@ def prepare_runtime_workspace(
     )
     if workspace_preparation_needed:
         prepare_workspace(overwrite=False, workspace_dir=workspace_dir, migrate_config=False)
+    elif app_plugins_update_needed:
+        package_root = _find_package_root()
+        if package_root is not None:
+            _ensure_bundled_application_plugins(
+                template_app_plugins_dir=package_root / "resources" / "application_plugins",
+                user_app_plugins_dir=workspace_dir / "application_plugins",
+                overwrite=False,
+            )
 
     if migrate_config:
         ensure_config_migrated_from_template(workspace_dir)

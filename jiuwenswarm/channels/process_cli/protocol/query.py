@@ -110,6 +110,8 @@ class OneShotQueryInput:
             required=frozenset({"schema_version", "type", "operation"}),
         )
         require_supported_schema_version(data["schema_version"])
+        if data["schema_version"] != "0.1":
+            raise ValueError("query supports schema_version 0.1 only")
         if data["type"] != "query":
             raise ValueError("query type must be query")
         workspace = data.get("workspace")

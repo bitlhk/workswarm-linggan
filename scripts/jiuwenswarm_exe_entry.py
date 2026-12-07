@@ -8,11 +8,81 @@ import sys
 import ctypes
 import subprocess
 import traceback
+from contextlib import contextmanager
 from pathlib import Path
 
 from jiuwenswarm.common._build_config import DISPLAY_NAME, ERROR_LOG_NAME
 
 _ENTRY_ARGV = tuple(sys.argv)
+_ORIGINAL_CWD: str | None = os.getcwd()
+
+
+def _restore_frozen_child_cwd() -> None:
+    """Restore the cwd supplied by the parent before running Python children."""
+    original_cwd = globals().get("_ORIGINAL_CWD")
+    if original_cwd:
+        os.chdir(original_cwd)
+
+
+_PYTHON_FLAGS_WITHOUT_VALUE = frozenset({
+    "-b", "-B", "-d", "-E", "-i", "-I", "-O", "-OO", "-P", "-q",
+    "-s", "-S", "-u", "-v", "-V", "-x", "--help", "--version",
+})
+_PYTHON_FLAGS_WITH_VALUE = frozenset({"-W", "-X", "--check-hash-based-pycs"})
+
+
+def _parse_frozen_python_arguments(arguments: list[str]) -> tuple[str, str | None, list[str], bool]:
+    """Parse one Python entry point without inspecting its later arguments."""
+    isolated = False
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == "--":
+            index += 1
+            if index >= len(arguments):
+                break
+            return "script", arguments[index], arguments[index + 1 :], isolated
+        if argument == "-c":
+            if index + 1 >= len(arguments):
+                raise ValueError("frozen Python -c requires a command")
+            return "command", arguments[index + 1], arguments[index + 2 :], isolated
+        if argument == "-m":
+            if index + 1 >= len(arguments):
+                raise ValueError("frozen Python -m requires a module")
+            return "module", arguments[index + 1], arguments[index + 2 :], isolated
+        if argument == "-":
+            return "stdin", None, arguments[index + 1 :], isolated
+        if argument in _PYTHON_FLAGS_WITHOUT_VALUE:
+            isolated = isolated or argument in {"-I", "-P"}
+            index += 1
+            continue
+        if argument in _PYTHON_FLAGS_WITH_VALUE:
+            if index + 1 >= len(arguments):
+                raise ValueError(f"frozen Python {argument} requires a value")
+            index += 2
+            continue
+        if argument.startswith("-W") or argument.startswith("-X"):
+            index += 1
+            continue
+        if argument.startswith("-"):
+            raise ValueError(f"unsupported frozen child arguments: {arguments!r}")
+        return "script", argument, arguments[index + 1 :], isolated
+    raise ValueError(f"unsupported frozen child arguments: {arguments!r}")
+
+
+@contextmanager
+def _frozen_python_path(path: Path | None, *, isolated: bool):
+    """Prepend the entry's import path while retaining bundled runtime paths."""
+    original = list(sys.path)
+    try:
+        if not isolated:
+            path0 = str(path) if path is not None else ""
+            # Frozen sys.path starts with base_library.zip, not an entry directory.
+            sys.path.insert(0, path0)
+        yield
+    finally:
+        sys.path[:] = original
+
 
 # frozen（PyInstaller 打包）模式下，macOS 双击 .app 启动时 cwd 为 "/"，
 # 导致 openjiuwen 的默认日志路径 "./logs/" 解析为 "/logs/"（只读）。
@@ -142,6 +212,14 @@ _DESKTOP_RESET_EXTERNAL_CLI_CONFIG = "--desktop-reset-external-cli-config"
 # 子进程 flag 集合，这些模式下需要将错误写入日志文件，
 # 因为 console=False 的 PyInstaller exe 在 Windows 上无法通过 stderr 捕获错误。
 _DESKTOP_INSTALL_UPDATE = "--desktop-install-update"
+_FLASHRSI_RUNNER = "--_flashrsi-runner"
+_FLASHRSI_NATIVE = "--_flashrsi-native"
+_FLASHRSI_ENTRY = "--_flashrsi-entry"
+_FLASHRSI_DISPATCH_MODES = {
+    _FLASHRSI_RUNNER: "runner",
+    _FLASHRSI_NATIVE: "native_adapter",
+    _FLASHRSI_ENTRY: "entry",
+}
 
 
 def _activate_external_cli_runtime_paths() -> None:
@@ -171,6 +249,7 @@ _CHILD_FLAGS = {
     _DESKTOP_INSTALL_EXTERNAL_CLI,
     _DESKTOP_RESET_EXTERNAL_CLI_CONFIG,
     _DESKTOP_INSTALL_UPDATE,
+    *_FLASHRSI_DISPATCH_MODES,
 }
 
 # Inno Setup checks these named mutexes before install/uninstall. The legacy
@@ -198,6 +277,7 @@ def _should_hold_windows_app_mutex() -> bool:
         and _DESKTOP_INSTALL_UPDATE not in sys.argv
         and _DESKTOP_INSTALL_EXTERNAL_CLI not in sys.argv
         and _DESKTOP_RESET_EXTERNAL_CLI_CONFIG not in sys.argv
+        and not any(flag in sys.argv for flag in _FLASHRSI_DISPATCH_MODES)
     )
 
 
@@ -408,6 +488,16 @@ def _pop_flag(flag: str) -> bool:
 def main() -> None:
     _acquire_windows_app_mutexes()
     try:
+        # Restore windowed stdio before TLS diagnostics; still before SDK imports.
+        if getattr(sys, "frozen", False) and sys.platform == "darwin":
+            _ensure_stdio()
+            from jiuwenswarm.common.desktop_tls import configure_macos_tls
+
+            try:
+                configure_macos_tls()
+            except Exception:
+                traceback.print_exc()
+                raise
         code = _dispatch()
     except SystemExit as exc:
         # 被调用的业务模块自行 raise SystemExit（如 desktop_main）。
@@ -540,6 +630,79 @@ def _ensure_stdio() -> None:
             pass
 
 
+def _resolve_flashrsi_bootstrap_entry() -> Path:
+    """Locate flash-rsi-lab/runtime/bootstrap_entry.py for frozen/source self-dispatch."""
+    override = os.environ.get("FLASH_RSI_BOOTSTRAP_ENTRY")
+    if override:
+        candidate = Path(override).expanduser().resolve()
+        if candidate.is_file():
+            return candidate
+    data_dir_env = os.environ.get("JIUWENSWARM_DATA_DIR")
+    data_root = (
+        Path(data_dir_env).expanduser()
+        if data_dir_env
+        else Path(os.path.expanduser("~")) / ".jiuwenswarm"
+    )
+    candidates = [
+        data_root / "application_plugins" / "flash-rsi-lab" / "runtime" / "bootstrap_entry.py",
+    ]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(
+            Path(meipass)
+            / "jiuwenswarm"
+            / "resources"
+            / "application_plugins"
+            / "flash-rsi-lab"
+            / "runtime"
+            / "bootstrap_entry.py"
+        )
+    repo_root = Path(__file__).resolve().parent.parent
+    candidates.append(
+        repo_root
+        / "jiuwenswarm"
+        / "resources"
+        / "application_plugins"
+        / "flash-rsi-lab"
+        / "runtime"
+        / "bootstrap_entry.py"
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate.resolve()
+    raise FileNotFoundError(
+        "FlashRSI bootstrap_entry.py not found; checked: "
+        + ", ".join(str(p) for p in candidates)
+    )
+
+
+def _dispatch_flashrsi_subcommand(mode: str, rest_args: list[str]) -> int:
+    """Invoke FlashRSI bootstrap_entry.py while preserving caller cwd and argv."""
+    import runpy
+
+    bootstrap_path = _resolve_flashrsi_bootstrap_entry()
+    if _ORIGINAL_CWD and Path(_ORIGINAL_CWD).is_dir():
+        os.chdir(_ORIGINAL_CWD)
+    original_argv = sys.argv
+    forwarded = [str(bootstrap_path), "--mode", mode]
+    if _ORIGINAL_CWD and Path(_ORIGINAL_CWD).is_dir():
+        forwarded.extend(["--cwd", _ORIGINAL_CWD])
+    forwarded.append("--")
+    forwarded.extend(rest_args)
+    sys.argv = forwarded
+    try:
+        try:
+            runpy.run_path(str(bootstrap_path), run_name="__main__")
+        except SystemExit as exc:
+            code = exc.code
+            if code is None:
+                return 0
+            return code if isinstance(code, int) else 1
+        return 0
+    finally:
+        sys.argv = original_argv
+
+
 def _dispatch() -> int | None:
     """Resolve the requested entrypoint and return its process exit code.
 
@@ -630,46 +793,96 @@ def _dispatch() -> int | None:
         from jiuwenswarm.channels.desktop.desktop_app import main as desktop_main
         desktop_main()
         return None
+    if len(sys.argv) >= 2 and sys.argv[1] in _FLASHRSI_DISPATCH_MODES:
+        flag = sys.argv.pop(1)
+        mode = _FLASHRSI_DISPATCH_MODES[flag]
+        return _dispatch_flashrsi_subcommand(mode, list(sys.argv[1:]))
     # 子进程模式：argv 有任何参数（.py 脚本或 -m 等），不检查单实例锁
     if getattr(sys, "frozen", False) and len(sys.argv) >= 2:
-        script_path = next((arg for arg in sys.argv[1:] if arg.endswith(".py") or arg.endswith(".pyw")), None)
-        if script_path:
-            import runpy
+        import runpy
+
+        mode, target, child_arguments, isolated = _parse_frozen_python_arguments(sys.argv[1:])
+        _restore_frozen_child_cwd()
+        original_argv = sys.argv
+
+        if mode == "script":
+            assert target is not None
+            script_path = target
             script_abs = Path(script_path)
             if not script_abs.is_absolute() and _ORIGINAL_CWD:
                 script_abs = (Path(_ORIGINAL_CWD) / script_path).resolve()
             else:
                 script_abs = script_abs.resolve()
-            if script_abs.exists():
-                sys.argv.remove(script_path)
-                sys.argv[0] = str(script_abs)
-                runpy.run_path(str(script_abs), run_name="__main__")
-                return 0
+            if not script_abs.is_file():
+                raise FileNotFoundError(f"frozen Python script not found: {script_abs}")
 
-        if sys.argv[1] == "-m" and len(sys.argv) >= 3:
-            # ruff is a native binary; its Python wrapper module is not
-            # bundled in the frozen exe. Forward `-m ruff ...` to the
-            # bundled ruff binary, capturing its stdout/stderr and emitting
-            # via the rebound stdio so callers receive it.
-            if sys.argv[2] == "ruff":
-                return _forward_to_ruff_binary(sys.argv[3:])
-            import runpy
-            module_name = sys.argv[2]
-            original_argv = sys.argv
-            # Match ``python -m module args``: the module must receive only its
-            # own arguments. runpy temporarily replaces argv[0] with the module
-            # path, but it does not remove the -m/module tokens for us.
-            sys.argv = [module_name, *original_argv[3:]]
+            # Match ``python [interpreter options] script.py [script args]``.
+            # openjiuwen's POSIX shell owner launches this executable as
+            # ``-I -S _posix_command.py /bin/sh ...``.  Passing -I/-S on to
+            # the helper makes it try to exec "-I"; silently ignoring a
+            # missing helper previously returned exit code 0 without running
+            # the command at all.
+            sys.argv = [str(script_abs), *child_arguments]
             try:
-                runpy.run_module(module_name, run_name="__main__", alter_sys=True)
+                with _frozen_python_path(script_abs.parent, isolated=isolated):
+                    runpy.run_path(str(script_abs), run_name="__main__")
             finally:
                 sys.argv = original_argv
             return 0
 
-        # 其他有参数的情况：直接执行，不检查单实例锁
-        # 例如 code 工具、browser tools 等
-        # 让子进程自己处理参数或报错
-        return 0
+        if mode == "module":
+            assert target is not None
+            # ruff is a native binary; its Python wrapper module is not
+            # bundled in the frozen exe. Forward `-m ruff ...` to the
+            # bundled ruff binary, capturing its stdout/stderr and emitting
+            # via the rebound stdio so callers receive it.
+            if target == "ruff":
+                return _forward_to_ruff_binary(child_arguments)
+            # Match ``python -m module args``: the module must receive only its
+            # own arguments. runpy temporarily replaces argv[0] with the module
+            # path, but it does not remove the -m/module tokens for us.
+            sys.argv = [target, *child_arguments]
+            try:
+                with _frozen_python_path(Path.cwd(), isolated=isolated):
+                    runpy.run_module(target, run_name="__main__", alter_sys=True)
+            finally:
+                sys.argv = original_argv
+            return 0
+
+        if mode == "command":
+            assert target is not None
+            # The packaged backend is also exposed as ``python``/``python3``
+            # inside the app-local PATH.  Keep the small command mode needed
+            # by Skills and diagnostics without pretending to be a complete
+            # standalone Python distribution.
+            sys.argv = ["-c", *child_arguments]
+            namespace = {
+                "__name__": "__main__",
+                "__package__": None,
+                "__builtins__": __builtins__,
+            }
+            try:
+                with _frozen_python_path(None, isolated=isolated):
+                    exec(compile(target, "<string>", "exec"), namespace, namespace)
+            finally:
+                sys.argv = original_argv
+            return 0
+
+        if mode == "stdin":
+            # Match ``python [interpreter options] - [args]`` for pipes and heredocs.
+            code = sys.stdin.read()
+            sys.argv = ["-", *child_arguments]
+            namespace = {
+                "__name__": "__main__",
+                "__package__": None,
+                "__builtins__": __builtins__,
+            }
+            try:
+                with _frozen_python_path(None, isolated=isolated):
+                    exec(compile(code, "<stdin>", "exec"), namespace, namespace)
+            finally:
+                sys.argv = original_argv
+            return 0
 
     # 只有无参数时才检查单实例锁（双击启动桌面应用）
     if not _acquire_single_instance_lock():
