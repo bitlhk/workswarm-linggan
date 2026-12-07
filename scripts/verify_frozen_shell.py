@@ -76,6 +76,24 @@ async def _verify() -> dict[str, object]:
         ):
             raise RuntimeError(f"frozen Python inline probe failed: {python_inline_result}")
 
+        stdlib_code = (
+            "import sys; from pathlib import Path; "
+            "assert getattr(sys, 'frozen', False), 'expected frozen Python'; "
+            "assert any(Path(path).name == 'base_library.zip' for path in sys.path), "
+            "'bundled stdlib path missing'; "
+            "import heapq; print('WS_PYTHON_STDLIB_OK', heapq.nsmallest(2, [3, 1, 2]))"
+        )
+        stdlib_result = await _execute(
+            shell,
+            f"{python_command} -c {shlex.quote(stdlib_code)}",
+            root,
+        )
+        if (
+            stdlib_result.data.exit_code != 0
+            or stdlib_result.data.stdout != "WS_PYTHON_STDLIB_OK [1, 2]\n"
+        ):
+            raise RuntimeError(f"frozen Python stdlib probe failed: {stdlib_result}")
+
         stdin_marker = root / "python-stdin-marker.txt"
         stdin_code = (
             "from pathlib import Path\n"
@@ -161,6 +179,7 @@ async def _verify() -> dict[str, object]:
             "stderr_exit": "PASS",
             "shell_file": "PASS",
             "frozen_python_inline": "PASS",
+            "frozen_python_stdlib": "PASS",
             "frozen_python_stdin": "PASS",
             "frozen_python_script": "PASS",
             "frozen_python_entry_arguments": "PASS",

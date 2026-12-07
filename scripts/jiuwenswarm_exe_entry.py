@@ -71,15 +71,13 @@ def _parse_frozen_python_arguments(arguments: list[str]) -> tuple[str, str | Non
 
 @contextmanager
 def _frozen_python_path(path: Path | None, *, isolated: bool):
-    """Temporarily match Python's entry-specific ``sys.path[0]`` behavior."""
+    """Prepend the entry's import path while retaining bundled runtime paths."""
     original = list(sys.path)
     try:
         if not isolated:
             path0 = str(path) if path is not None else ""
-            if sys.path:
-                sys.path[0] = path0
-            else:
-                sys.path.append(path0)
+            # Frozen sys.path starts with base_library.zip, not an entry directory.
+            sys.path.insert(0, path0)
         yield
     finally:
         sys.path[:] = original

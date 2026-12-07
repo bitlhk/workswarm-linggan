@@ -9,6 +9,7 @@ import importlib.util
 from pathlib import Path
 import runpy
 import sys
+import zipfile
 
 import pytest
 
@@ -51,6 +52,98 @@ def _entry_module():
     entry = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(entry)
     return entry
+
+
+@pytest.mark.parametrize("mode", ["script", "command", "stdin", "module"])
+@pytest.mark.parametrize("fail_after_import", [False, True])
+def test_frozen_dispatch_imports_from_bundled_archive_and_restores_path(
+    monkeypatch, tmp_path: Path, mode: str, fail_after_import: bool
+) -> None:
+    entry = _entry_module()
+    archive = tmp_path / "base_library.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("frozen_archive_probe.py", "VALUE = 'bundled-ok'\n")
+    work = tmp_path / "work"
+    work.mkdir()
+    marker = tmp_path / "archive-result.txt"
+    code = (
+        "import frozen_archive_probe\n"
+        "from pathlib import Path\n"
+        f"Path({str(marker)!r}).write_text(frozen_archive_probe.VALUE)\n"
+    )
+    if fail_after_import:
+        code += "raise RuntimeError('failure after archive import')\n"
+    if mode == "script":
+        skill = tmp_path / "skill"
+        skill.mkdir()
+        script = skill / "probe.py"
+        script.write_text(code, encoding="utf-8")
+        original_argv = ["python3", str(script)]
+    elif mode == "command":
+        original_argv = ["python3", "-c", code]
+    elif mode == "stdin":
+        original_argv = ["python3", "-"]
+        monkeypatch.setattr(sys, "stdin", io.StringIO(code))
+    else:
+        (work / "frozen_archive_module.py").write_text(code, encoding="utf-8")
+        original_argv = ["python3", "-m", "frozen_archive_module"]
+
+    runtime_path = [str(archive), *sys.path]
+    monkeypatch.setattr(sys, "path", list(runtime_path))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "argv", original_argv)
+    monkeypatch.setattr(entry, "_ORIGINAL_CWD", str(work), raising=False)
+    monkeypatch.setattr(entry, "_ensure_stdio", lambda: None)
+    monkeypatch.chdir(work)
+    try:
+        if fail_after_import:
+            with pytest.raises(RuntimeError, match="failure after archive import"):
+                entry._dispatch()
+        else:
+            assert entry._dispatch() == 0
+    finally:
+        sys.modules.pop("frozen_archive_probe", None)
+
+    assert marker.read_text(encoding="utf-8") == "bundled-ok"
+    assert sys.path == runtime_path
+    assert sys.argv is original_argv
+
+
+@pytest.mark.parametrize("flag", ["-I", "-P"])
+def test_frozen_isolated_dispatch_keeps_archive_without_importing_from_cwd(
+    monkeypatch, tmp_path: Path, flag: str
+) -> None:
+    entry = _entry_module()
+    archive = tmp_path / "base_library.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("frozen_isolated_probe.py", "VALUE = 'bundled-ok'\n")
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "frozen_isolated_probe.py").write_text(
+        "raise AssertionError('isolated call imported the working directory')\n", encoding="utf-8"
+    )
+    marker = tmp_path / "isolated-result.txt"
+    code = (
+        "import frozen_isolated_probe\n"
+        "from pathlib import Path\n"
+        f"Path({str(marker)!r}).write_text(frozen_isolated_probe.VALUE)\n"
+    )
+    runtime_path = [str(archive), *(item for item in sys.path if item)]
+    original_argv = ["python3", flag, "-c", code]
+    monkeypatch.setattr(sys, "path", list(runtime_path))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "argv", original_argv)
+    monkeypatch.setattr(entry, "_ORIGINAL_CWD", str(work), raising=False)
+    monkeypatch.setattr(entry, "_ensure_stdio", lambda: None)
+    monkeypatch.chdir(work)
+    try:
+        assert entry._dispatch() == 0
+    finally:
+        sys.modules.pop("frozen_isolated_probe", None)
+
+    assert marker.read_text(encoding="utf-8") == "bundled-ok"
+    assert sys.path == runtime_path
+    assert sys.argv is original_argv
 
 
 def test_frozen_script_strips_interpreter_options(monkeypatch, tmp_path: Path) -> None:

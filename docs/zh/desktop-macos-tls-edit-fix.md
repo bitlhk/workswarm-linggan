@@ -22,6 +22,13 @@ Both startup and Linggan SSO menus retain Electron's standard editMenu roles.
 This restores native copy, paste, cut, select-all, undo and redo accelerators.
 Actual macOS GUI keyboard behavior still requires user acceptance.
 
+Frozen Python script, module, inline and stdin calls prepend their entry import
+path without replacing the bundled runtime paths, including base_library.zip.
+Isolated calls (-I / -P) retain the existing runtime paths without adding the
+entry directory. The frozen Shell verifier starts a fresh Python child to check
+the bundled archive remains searchable and heapq works; source tests also cover
+archive imports and path restoration after both normal and exceptional exits.
+
 Build checks run the frozen executable against an explicitly trusted local TLS
 fixture, an untrusted certificate and a hostname mismatch. An optional
 WORKSWARM_TLS_PROBE_URL performs a credential-free public HTTPS check; no key is
