@@ -10,6 +10,7 @@ r"""JiuwenSwarm PyInstaller 打包配置。
 
 import glob
 import hashlib
+import importlib.util
 import json
 import os
 import runpy
@@ -208,6 +209,9 @@ datas += collect_data_files(
     include_py_files=False,
     includes=["cacert.pem"],
 )
+if sys.platform == "darwin":
+    # Native Security.framework backend is selected dynamically.
+    webview_hiddenimports += collect_submodules("truststore")
 # Runtime consumers read these sidecars directly from their module directories.
 for _relative in (
     "channels/process_cli/protocol/schema.json",
@@ -228,6 +232,22 @@ datas += copy_metadata("mcp", recursive=True)
 datas += copy_metadata("openjiuwen", recursive=True)
 datas += copy_metadata("openjiuwen-computeruse")
 datas += collect_data_files("openjiuwen", include_py_files=False, excludes=OPENJIUWEN_DATA_EXCLUDES)
+if os.name != "nt":
+    # openjiuwen launches this helper by physical file path so the command can
+    # join its owned process group without importing the SDK in the child.  A
+    # normal PyInstaller module lives only in PYZ, which is not enough here.
+    _sys_operation_spec = importlib.util.find_spec("openjiuwen.core.sys_operation")
+    _sys_operation_locations = (
+        list(_sys_operation_spec.submodule_search_locations or [])
+        if _sys_operation_spec is not None
+        else []
+    )
+    if len(_sys_operation_locations) != 1:
+        raise SystemExit("ERROR: cannot locate openjiuwen.core.sys_operation for POSIX shell helper")
+    _posix_command_helper = Path(_sys_operation_locations[0], "_posix_command.py")
+    if not _posix_command_helper.is_file():
+        raise SystemExit(f"ERROR: POSIX shell helper is missing: {_posix_command_helper}")
+    datas.append((str(_posix_command_helper), "openjiuwen/core/sys_operation"))
 datas += collect_data_files(
     "a2ui",
     include_py_files=False,

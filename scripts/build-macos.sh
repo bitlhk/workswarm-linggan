@@ -163,6 +163,15 @@ if [[ ! -x "$APP_PATH/Contents/MacOS/$BUILD_EXECUTABLE_NAME" ]]; then
   exit 1
 fi
 
+# Skills execute local Python scripts through the Shell tool.  Provide an
+# app-local interpreter entry instead of depending on a system Python.
+ln -sf "$BUILD_EXECUTABLE_NAME" "$APP_PATH/Contents/MacOS/python3"
+ln -sf "$BUILD_EXECUTABLE_NAME" "$APP_PATH/Contents/MacOS/python"
+
+printf 'Verifying frozen POSIX shell execution...\n'
+"$APP_PATH/Contents/MacOS/$BUILD_EXECUTABLE_NAME" \
+  "$PROJECT_ROOT/scripts/verify_frozen_shell.py"
+
 printf 'Verifying frozen JiuwenMemory SDK and video tools...\n'
 uv run --no-sync python "$PROJECT_ROOT/scripts/verify_memory_bundle.py" \
     --executable "$APP_PATH/Contents/MacOS/$BUILD_EXECUTABLE_NAME"

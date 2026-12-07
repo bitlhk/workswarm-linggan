@@ -3124,6 +3124,7 @@ async function createMainWindow() {
     });
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+      { role: 'editMenu' },
       { label: '灵感账号 / Linggan account', submenu: [
         { label: '重新登录 / Sign in', click: signIn },
         { label: '退出登录 / Sign out', click: () => desktopSso.logout().catch(() => {}) },
@@ -3285,7 +3286,9 @@ if (!app.requestSingleInstanceLock()) {
     await cleanupStaleUpdateDownloads();
     // 共享浏览器 partition 的 permission handler 在 ensureBrowserView 内按需注册。
     // 先读回上次运行保存的会话页面 URL（重启还原），再进入启动流程。
-    Menu.setApplicationMenu(null);
+    Menu.setApplicationMenu(process.platform === 'darwin'
+      ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }])
+      : null);
     loadSessionLastUrls();
     if (VITE_DEV_MODE) {
       await session.defaultSession.clearCache();
