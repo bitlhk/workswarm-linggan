@@ -7,7 +7,6 @@ This update improves desktop sign-in, release discovery, MCP session recovery, a
 - Securely retain the local Linggan sign-in state and validate restored credentials at startup.
 - Show the Linggan account ID in the sidebar.
 - Use the Linggan release channel consistently, distinguish upstream and edition versions, and direct users to GitCode sign-in for restricted downloads.
-- Improve the UAG audit sidebar entry and conversation correlation.
 
 ## Fixes
 
@@ -28,3 +27,10 @@ Verify files using `SHA256SUMS.txt`; see `release-manifest.json` for source comm
 
 These remain test packages: Windows is unsigned; macOS is ad-hoc signed and not notarized.
 Only ARM64 macOS packages are provided. Updates use manual download and installation.
+
+## Build validation
+
+- Source commit: `400a64d61461d7acf7139297497fd95e05eabce9`.
+- [Windows workflow](https://github.com/bitlhk/workswarm-linggan/actions/runs/47824873165): installer, portable ZIP, and package receipts succeeded.
+- [macOS workflow](https://github.com/bitlhk/workswarm-linggan/actions/runs/47824879654): ARM64 DMG, SSO tests, TLS, and frozen Python/shell checks passed.
+- Version, source commit, and SHA-256 checks match across both builds. The release contains three desktop packages and two verification files.

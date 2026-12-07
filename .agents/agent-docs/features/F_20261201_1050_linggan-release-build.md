@@ -45,6 +45,18 @@ GitHub 未配置 gitcode-release environment；本轮通过现有 Windows/macOS
 workflow_dispatch 构建同一提交，下载产物后按既有 prepare/publish 契约校验及发布。
 不得覆盖 0.0.1 或把单端成功视为双端完成。CI 结果及来源链接随最终发行说明保留。
 
+本轮最终交付：构建提交 400a64d61461d7acf7139297497fd95e05eabce9，三仓同步
+release-linggan 与 0.2.9-linggan-0.0.2 标签。Windows run 47824873165 和 macOS
+run 47824879654 均成功；Artifact 分别为 16064225989、16064605556。
+macOS 包内可信 CA、未知 CA 拒绝、主机名拒绝及冻结 Python / Shell 验证通过。
+通过 prepare 验证两端版本、源码、大小、SHA-256 后上传 GitCode pre，未推广 latest。
+三个包大小为 Windows EXE 621508628、便携 ZIP 765205201、ARM64 DMG 872459874
+字节。远端附件大小全部核对通过；通过授权附件下载 API 回读 SHA256SUMS.txt
+与 release-manifest.json，逐字节匹配本地校验结果。浏览器附件地址在无 Web 登录
+上下文下返回 403，保留仓库权限控制；未把 API 授权读回冒充匿名可下载。
+最终说明删除原已在 0.0.1 存在的审计入口，避免将旧功能误报为本版新增。
+收尾提交仅记录验证及修订发行说明；构建标签继续固定在 400a64d61，不改写产物。
+
 2026-12-02 补充：实机发现 updater.* 仍由独立网关的主线副本处理，已新增应用组合入口并完成真实注册 handler、WebSocket 及桌面验证，81 项测试通过。根因及重启证据见 B_20261202_0917_gateway-release-updater；此前应用更新器单测不代表消费链路已接通。本轮未提交或重新发布。
 
 用户明确选择先完成独立版本和发布构建，用户下载先跳到 GitCode 浏览器登录，暂不实现代理、OAuth 或应用内自动下载。本轮接续 D-20261201-0957-linggan-desktop-release 的首期范围。

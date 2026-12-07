@@ -7,7 +7,6 @@
 - 灵感登录支持本机安全保存登录状态，重新启动时优先恢复并校验已有凭据，减少重复输入密码。
 - 侧边栏账号信息增加灵感用户 ID，便于核对当前登录身份。
 - 应用更新统一使用灵感版发行渠道，区分主线版本与灵感版版本号；受限仓库引导用户登录 GitCode 查看和下载更新。
-- 完善 UAG 审计回执的侧边栏入口和当前会话关联。
 
 ## 问题修复
 
@@ -30,3 +29,10 @@
 
 本次仍沿用测试包签名方式：Windows 未签名，macOS 临时签名且未公证。
 macOS 本次仅提供 ARM64 包。应用更新采用发行页手动下载安装。
+
+## 构建与验证
+
+- 源码提交：`400a64d61461d7acf7139297497fd95e05eabce9`。
+- [Windows 流水线](https://github.com/bitlhk/workswarm-linggan/actions/runs/47824873165)：安装包、便携 ZIP 及包收据生成成功。
+- [macOS 流水线](https://github.com/bitlhk/workswarm-linggan/actions/runs/47824879654)：ARM64 DMG、SSO 测试、TLS 与冻结 Python / Shell 验证通过。
+- 两端产物版本、源码提交与 SHA-256 校验一致；发行页已包含三个安装包和两份校验文件。
