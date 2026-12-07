@@ -14,6 +14,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, BinaryIO, TextIO
 
 from jiuwenswarm.channels.process_cli.protocol.jsonl import encode_jsonl_record
+from jiuwenswarm.channels.process_cli.protocol.version import CURRENT_SCHEMA_VERSION
 from jiuwenswarm.channels.process_cli.protocol.model import (
     OneShotEvent,
     OneShotRunInput,
@@ -60,8 +61,10 @@ class MachineInputError(ValueError):
         *,
         request_id: str | None = None,
         details: dict[str, Any] | None = None,
+        schema_version: str | None = None,
     ) -> None:
         super().__init__(message)
+        self.schema_version = schema_version
         self.request_id = request_id
         self.details = details or {}
 
@@ -165,9 +168,15 @@ def read_run_input(
         return OneShotRunInput.from_dict(value)
     except (TypeError, ValueError, OverflowError, RecursionError) as error:
         from jiuwenswarm.channels.process_cli.protocol.schema import input_error_details
+        from jiuwenswarm.channels.process_cli.protocol.version import is_schema_version_supported
 
         raise MachineInputError(
             _safe_schema_reason(error),
+            schema_version=(
+                value.get("schema_version")
+                if is_schema_version_supported(value.get("schema_version"))
+                else None
+            ),
             request_id=_request_id(value),
             details=input_error_details(value, "run"),
         ) from None
@@ -210,6 +219,7 @@ class OneShotWriter:
             raise ValueError("request_id must not be empty")
         self._stdout = stdout
         self.request_id = request_id.strip()
+        self.schema_version = CURRENT_SCHEMA_VERSION
         self.sequence = 0
         self.session_id: str | None = None
         self.broken = False
@@ -242,6 +252,7 @@ class OneShotWriter:
         )
 
         record = OneShotEvent(
+            schema_version=self.schema_version,
             sequence=self.sequence,
             request_id=self.request_id,
             session_id=self.session_id,
@@ -258,6 +269,7 @@ class OneShotWriter:
         self._check_writable()
         record = replace(
             result,
+            schema_version=self.schema_version,
             sequence=self.sequence,
             request_id=self.request_id,
             session_id=self.session_id,

@@ -178,7 +178,7 @@ class RunSummary:
             text = _text(payload)
             self._deltas.write(text)
             self._answer_deltas.write(text)
-        elif event_type == "chat.tool_call":
+        elif event_type in ("chat.tool_call", "host_tool.requested"):
             self._answer_deltas.seek(0)
             self._answer_deltas.truncate()
             self._answer_final = ""

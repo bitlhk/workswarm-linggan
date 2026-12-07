@@ -14,6 +14,7 @@ from pathlib import Path
 from jiuwenswarm.common._build_config import DISPLAY_NAME, ERROR_LOG_NAME
 
 _ENTRY_ARGV = tuple(sys.argv)
+_ORIGINAL_CWD: str | None = os.getcwd()
 
 
 def _restore_frozen_child_cwd() -> None:
@@ -211,6 +212,14 @@ _DESKTOP_RESET_EXTERNAL_CLI_CONFIG = "--desktop-reset-external-cli-config"
 # 子进程 flag 集合，这些模式下需要将错误写入日志文件，
 # 因为 console=False 的 PyInstaller exe 在 Windows 上无法通过 stderr 捕获错误。
 _DESKTOP_INSTALL_UPDATE = "--desktop-install-update"
+_FLASHRSI_RUNNER = "--_flashrsi-runner"
+_FLASHRSI_NATIVE = "--_flashrsi-native"
+_FLASHRSI_ENTRY = "--_flashrsi-entry"
+_FLASHRSI_DISPATCH_MODES = {
+    _FLASHRSI_RUNNER: "runner",
+    _FLASHRSI_NATIVE: "native_adapter",
+    _FLASHRSI_ENTRY: "entry",
+}
 
 
 def _activate_external_cli_runtime_paths() -> None:
@@ -240,6 +249,7 @@ _CHILD_FLAGS = {
     _DESKTOP_INSTALL_EXTERNAL_CLI,
     _DESKTOP_RESET_EXTERNAL_CLI_CONFIG,
     _DESKTOP_INSTALL_UPDATE,
+    *_FLASHRSI_DISPATCH_MODES,
 }
 
 # Inno Setup checks these named mutexes before install/uninstall. The legacy
@@ -267,6 +277,7 @@ def _should_hold_windows_app_mutex() -> bool:
         and _DESKTOP_INSTALL_UPDATE not in sys.argv
         and _DESKTOP_INSTALL_EXTERNAL_CLI not in sys.argv
         and _DESKTOP_RESET_EXTERNAL_CLI_CONFIG not in sys.argv
+        and not any(flag in sys.argv for flag in _FLASHRSI_DISPATCH_MODES)
     )
 
 
@@ -619,6 +630,79 @@ def _ensure_stdio() -> None:
             pass
 
 
+def _resolve_flashrsi_bootstrap_entry() -> Path:
+    """Locate flash-rsi-lab/runtime/bootstrap_entry.py for frozen/source self-dispatch."""
+    override = os.environ.get("FLASH_RSI_BOOTSTRAP_ENTRY")
+    if override:
+        candidate = Path(override).expanduser().resolve()
+        if candidate.is_file():
+            return candidate
+    data_dir_env = os.environ.get("JIUWENSWARM_DATA_DIR")
+    data_root = (
+        Path(data_dir_env).expanduser()
+        if data_dir_env
+        else Path(os.path.expanduser("~")) / ".jiuwenswarm"
+    )
+    candidates = [
+        data_root / "application_plugins" / "flash-rsi-lab" / "runtime" / "bootstrap_entry.py",
+    ]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(
+            Path(meipass)
+            / "jiuwenswarm"
+            / "resources"
+            / "application_plugins"
+            / "flash-rsi-lab"
+            / "runtime"
+            / "bootstrap_entry.py"
+        )
+    repo_root = Path(__file__).resolve().parent.parent
+    candidates.append(
+        repo_root
+        / "jiuwenswarm"
+        / "resources"
+        / "application_plugins"
+        / "flash-rsi-lab"
+        / "runtime"
+        / "bootstrap_entry.py"
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate.resolve()
+    raise FileNotFoundError(
+        "FlashRSI bootstrap_entry.py not found; checked: "
+        + ", ".join(str(p) for p in candidates)
+    )
+
+
+def _dispatch_flashrsi_subcommand(mode: str, rest_args: list[str]) -> int:
+    """Invoke FlashRSI bootstrap_entry.py while preserving caller cwd and argv."""
+    import runpy
+
+    bootstrap_path = _resolve_flashrsi_bootstrap_entry()
+    if _ORIGINAL_CWD and Path(_ORIGINAL_CWD).is_dir():
+        os.chdir(_ORIGINAL_CWD)
+    original_argv = sys.argv
+    forwarded = [str(bootstrap_path), "--mode", mode]
+    if _ORIGINAL_CWD and Path(_ORIGINAL_CWD).is_dir():
+        forwarded.extend(["--cwd", _ORIGINAL_CWD])
+    forwarded.append("--")
+    forwarded.extend(rest_args)
+    sys.argv = forwarded
+    try:
+        try:
+            runpy.run_path(str(bootstrap_path), run_name="__main__")
+        except SystemExit as exc:
+            code = exc.code
+            if code is None:
+                return 0
+            return code if isinstance(code, int) else 1
+        return 0
+    finally:
+        sys.argv = original_argv
+
+
 def _dispatch() -> int | None:
     """Resolve the requested entrypoint and return its process exit code.
 
@@ -709,6 +793,10 @@ def _dispatch() -> int | None:
         from jiuwenswarm.channels.desktop.desktop_app import main as desktop_main
         desktop_main()
         return None
+    if len(sys.argv) >= 2 and sys.argv[1] in _FLASHRSI_DISPATCH_MODES:
+        flag = sys.argv.pop(1)
+        mode = _FLASHRSI_DISPATCH_MODES[flag]
+        return _dispatch_flashrsi_subcommand(mode, list(sys.argv[1:]))
     # 子进程模式：argv 有任何参数（.py 脚本或 -m 等），不检查单实例锁
     if getattr(sys, "frozen", False) and len(sys.argv) >= 2:
         import runpy

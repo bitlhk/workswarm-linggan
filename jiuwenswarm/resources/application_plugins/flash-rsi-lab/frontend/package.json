@@ -1,0 +1,13 @@
+{
+  "name": "flash-rsi-lab-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:flash-lab": "node --test tests/*.test.mjs",
+    "build:assets": "node scripts/build-assets.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^29.1.1"
+  }
+}

@@ -201,6 +201,15 @@ import { prepareNewConversationEquipment, restoreSessionEquipment } from './util
 import { generateUuidV4 } from './utils/uuid';
 import { ApplicationPluginOutlet } from './applicationPlugins/ApplicationPluginOutlet';
 import { enabledApplicationPlugins } from './applicationPlugins/manifest';
+import {
+  FLASH_RSI_PLUGIN_ID,
+  applyApplicationPluginQueryOverride,
+  buildRsiPluginEntryUrl,
+  filterSidebarApplicationPlugins,
+  parseFlashRsiOpenNewChatMessage,
+  resolveExpectedPluginOrigin,
+  resolvePreferredRsiPlugin,
+} from './applicationPlugins/rsiHandoff';
 import { useApplicationPlugins } from './applicationPlugins/useApplicationPlugins';
 import type { ApplicationPluginNavKey } from './applicationPlugins/types';
 import {
@@ -1458,6 +1467,16 @@ function AppContent({
   }, [isConnected]);
   const applicationPlugins = applicationPluginState.plugins;
   const visibleApplicationPlugins = enabledApplicationPlugins(applicationPlugins);
+  const sidebarApplicationPlugins = useMemo(
+    () => filterSidebarApplicationPlugins(visibleApplicationPlugins, isEnterprise()),
+    [visibleApplicationPlugins],
+  );
+  const preferredRsiPlugin = useMemo(
+    () => resolvePreferredRsiPlugin(sidebarApplicationPlugins),
+    [sidebarApplicationPlugins],
+  );
+  const [applicationPluginQueryOverrides, setApplicationPluginQueryOverrides] = useState<Record<string, string>>({});
+  const applicationPluginIframeRef = useRef<HTMLIFrameElement>(null);
   const settingsRequest = useMemo(() => resolveSettingsRequest(request), [request, resolveSettingsRequest]);
 
   useEffect(() => {
@@ -4495,6 +4514,19 @@ function AppContent({
     [handleNavigate],
   );
 
+  const handlePushToFlashRsi = useCallback(() => {
+    if (!preferredRsiPlugin) return;
+    const nextUrl = buildRsiPluginEntryUrl(preferredRsiPlugin, sessionId);
+    if (nextUrl) {
+      setApplicationPluginQueryOverrides((current) => ({
+        ...current,
+        [preferredRsiPlugin.plugin_id]: nextUrl,
+      }));
+    }
+    setIsJiuwenMate(false);
+    handleNavigate(preferredRsiPlugin.nav_key as MainNavKey);
+  }, [handleNavigate, preferredRsiPlugin, sessionId]);
+
   const skipModelSetupGuide = useCallback(() => {
     setModelSetupGuideStep(null);
 
@@ -4790,7 +4822,41 @@ const showWorkspaceDivider = effectiveTeamAreaExpanded && !showConversationNotFo
   const activeApplicationPlugin = visibleApplicationPlugins.find(
     (plugin) => plugin.nav_key === activeNav,
   );
+  const activeApplicationPluginContribution = useMemo(
+    () => (
+      activeApplicationPlugin
+        ? applyApplicationPluginQueryOverride(activeApplicationPlugin, applicationPluginQueryOverrides)
+        : null
+    ),
+    [activeApplicationPlugin, applicationPluginQueryOverrides],
+  );
   const isExportingShare = exportingShareSessionIds.has(sessionId);
+
+  useEffect(() => {
+    if (activeApplicationPluginContribution?.plugin_id !== FLASH_RSI_PLUGIN_ID) return;
+    const handleFlashRsiMessage = (event: MessageEvent) => {
+      const expectedPluginOrigin = resolveExpectedPluginOrigin(
+        activeApplicationPluginContribution.entry_url,
+        window.location.origin,
+      );
+      const iframeWindow = applicationPluginIframeRef.current?.contentWindow ?? null;
+      const message = parseFlashRsiOpenNewChatMessage(
+        { origin: event.origin, data: event.data, source: event.source },
+        {
+          hostOrigin: window.location.origin,
+          hostProtocol: window.location.protocol,
+          expectedPluginOrigin,
+          expectedSource: iframeWindow,
+        },
+      );
+      if (!message) return;
+      setIsJiuwenMate(false);
+      setActiveNav('chat');
+      void handleNewSession();
+    };
+    window.addEventListener('message', handleFlashRsiMessage);
+    return () => window.removeEventListener('message', handleFlashRsiMessage);
+  }, [activeApplicationPluginContribution, handleNewSession]);
 
   useEffect(() => {
     if (!showWorkspaceDivider) clearChatPanelResize();
@@ -4984,7 +5050,7 @@ const showWorkspaceDivider = effectiveTeamAreaExpanded && !showConversationNotFo
         onNewSession={handleNewSession}
         showNewSession={false}
         hiddenNavItems={hiddenNavItems}
-        applicationPlugins={isEnterprise() ? [] : visibleApplicationPlugins}
+        applicationPlugins={sidebarApplicationPlugins}
         onNavItemHover={(key) => {
           const target = (
             key === 'chat' ||
@@ -5199,6 +5265,9 @@ const showWorkspaceDivider = effectiveTeamAreaExpanded && !showConversationNotFo
                         diagnosisEntryAvailable={diagnosisEntryAvailable}
                         diagnosisActive={chatSurfaceView === 'diagnosis'}
                         onToggleDiagnosis={toggleDiagnosisView}
+                        rsiPluginId={preferredRsiPlugin?.plugin_id ?? null}
+                        rsiPluginTitle={preferredRsiPlugin?.title}
+                        onOpenRsi={preferredRsiPlugin ? handlePushToFlashRsi : undefined}
                       />
                     )}
                     chatLabel={t('nav.chat')}
@@ -5393,9 +5462,12 @@ const showWorkspaceDivider = effectiveTeamAreaExpanded && !showConversationNotFo
             />
           </div>
         )}
-        {activeApplicationPlugin && (
+        {activeApplicationPluginContribution && (
           <div className="app-section">
-            <ApplicationPluginOutlet contribution={activeApplicationPlugin} />
+            <ApplicationPluginOutlet
+              contribution={activeApplicationPluginContribution}
+              iframeRef={applicationPluginIframeRef}
+            />
           </div>
         )}
         {FEATURE_APP_UPDATER_UI && activeNav === 'updatepanel' && (

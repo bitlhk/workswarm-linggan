@@ -1,0 +1,151 @@
+{
+  "schema_version": 1,
+  "entrypoint": "index.html",
+  "files": [
+    {
+      "path": "NOTICE.md",
+      "sha256": "6b26bfabd78b6f93af6024bc4716628f7a78f006ee8a07f7a4a8957b08a05dc1",
+      "source": "NOTICE.md"
+    },
+    {
+      "path": "fonts.css",
+      "sha256": "a8e3410f23e4b3fa618acca1af530a784d450336cf08756e0e38599581248bdb",
+      "source": "vendor/co-rsi-lab/fonts.css"
+    },
+    {
+      "path": "fonts/JetBrainsMono-latin-ext.woff2",
+      "sha256": "db5ff4db83e580426280e9337a58dc57d3a83784a1b03ad80914651594441d52",
+      "source": "vendor/co-rsi-lab/fonts/JetBrainsMono-latin-ext.woff2"
+    },
+    {
+      "path": "fonts/JetBrainsMono-latin.woff2",
+      "sha256": "83c005d49d8a6a50474c73a5a36ac0468076e9c4a29da7bdb14995d80560a5be",
+      "source": "vendor/co-rsi-lab/fonts/JetBrainsMono-latin.woff2"
+    },
+    {
+      "path": "fonts/SpaceGrotesk-latin-ext.woff2",
+      "sha256": "952dddb45d2f96f71cbf3b7f510b24379afc3c89ea02fcf89d377b45d62c0166",
+      "source": "vendor/co-rsi-lab/fonts/SpaceGrotesk-latin-ext.woff2"
+    },
+    {
+      "path": "fonts/SpaceGrotesk-latin.woff2",
+      "sha256": "0640890476fc1198ab4de571fb658de443c4d85b66466ec09534a8737ab1ce9d",
+      "source": "vendor/co-rsi-lab/fonts/SpaceGrotesk-latin.woff2"
+    },
+    {
+      "path": "fonts/jetbrainsmono-OFL.txt",
+      "sha256": "b2fe5e8987594e9ffd1d2ca52a2f5d73eb8335243893c5d6254b5ad69269591d",
+      "source": "vendor/co-rsi-lab/fonts/jetbrainsmono-OFL.txt"
+    },
+    {
+      "path": "fonts/spacegrotesk-OFL.txt",
+      "sha256": "c6dec685825f73b18c20926fddc65e8315642e12986f15db0699170940a09efc",
+      "source": "vendor/co-rsi-lab/fonts/spacegrotesk-OFL.txt"
+    },
+    {
+      "path": "index.html",
+      "sha256": "b141ad605754fd0bd5895be59c154c35fd9fa4bcd9910a5effa8b1cdc0db6137",
+      "source": "src/index.html"
+    },
+    {
+      "path": "lab.css",
+      "sha256": "2feebcde870cdde5fd981fcb24b632e65d858a56e00867156a6d4be4d2bf9960",
+      "source": "src/lab.css"
+    },
+    {
+      "path": "legal/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source": "../upstream/co-rsi-lab/LICENSE"
+    },
+    {
+      "path": "legal/Third_Party_Open_Source_Software_Notice.txt",
+      "sha256": "4e35e373679384a6fd33a3738a3bbedab22348f7f8d8c4e980f840c60f4cf829",
+      "source": "../upstream/co-rsi-lab/Third_Party_Open_Source_Software_Notice.txt"
+    },
+    {
+      "path": "legal/source-manifest.json",
+      "sha256": "943b5d4dda868d802b74d7028c3b16f2d3c6f75374e24278348255ec2ad51b10",
+      "source": "../upstream/co-rsi-lab/source-manifest.json"
+    },
+    {
+      "path": "src/flashLabApi.js",
+      "sha256": "3016ec1a9ea15c38aa397995c9e6046a616e9fb01b4493d9dd1238ce29508e34",
+      "source": "src/flashLabApi.js"
+    },
+    {
+      "path": "src/flashLabApp.js",
+      "sha256": "ab441919fbcc24b75798ea1a871af2315e63d76db87576f0cb329c86931b0c89",
+      "source": "src/flashLabApp.js"
+    },
+    {
+      "path": "src/flashLabBizRender.js",
+      "sha256": "6220969eb9952e85ef980c148d473d4745c2a29993183c4a5f5ab50f7169bef1",
+      "source": "src/flashLabBizRender.js"
+    },
+    {
+      "path": "src/flashLabBridge.js",
+      "sha256": "7c4bcd5c98061688b31503c8a6152a6b7a88d3685bd8dda8d565f5e3d3bda02b",
+      "source": "src/flashLabBridge.js"
+    },
+    {
+      "path": "src/flashLabDiffSummary.js",
+      "sha256": "09d8ee676e6736d4cc6516f3d153099f36f4ac2e6c38d6e7e4c28823b43700bc",
+      "source": "src/flashLabDiffSummary.js"
+    },
+    {
+      "path": "src/flashLabExport.js",
+      "sha256": "72df91e837f7e9c95751d2504092d452d2ee4031ac20c57f670393eabe712cbf",
+      "source": "src/flashLabExport.js"
+    },
+    {
+      "path": "src/flashLabFlowchart.js",
+      "sha256": "bf2f019d675c26a0871faf0d15c25a4426970edd74f5bd748ba45a451b4ab57e",
+      "source": "src/flashLabFlowchart.js"
+    },
+    {
+      "path": "src/flashLabForm.js",
+      "sha256": "9221d239c9976b3e815232ae3a705c307974d4da9378758bae65c6e621a30541",
+      "source": "src/flashLabForm.js"
+    },
+    {
+      "path": "src/flashLabLiveProgress.js",
+      "sha256": "5820fc9a6d95e3550ec042afd03a5a533a785ccfdb20e7d379d111ee56595079",
+      "source": "src/flashLabLiveProgress.js"
+    },
+    {
+      "path": "src/flashLabPolling.js",
+      "sha256": "b69290898999b116df09a4f7b2eecd255449415ed0fa9c3ca0504c6205099901",
+      "source": "src/flashLabPolling.js"
+    },
+    {
+      "path": "src/flashLabPresentation.js",
+      "sha256": "68d3fcdca0778bd806c66b90fe024087015f394f076a3f0f49292a5fa6f98504",
+      "source": "src/flashLabPresentation.js"
+    },
+    {
+      "path": "src/flashLabState.js",
+      "sha256": "979242228e44228c081e5e9b444559c332e91e93ed85bbaefe3e27f9f2ec82a1",
+      "source": "src/flashLabState.js"
+    },
+    {
+      "path": "src/flashLabUpgrade.js",
+      "sha256": "5fdf0c2bbe214354b77ba95ddf1b7558ffc8dd63ef6aad4c4c2b7c81007ef289",
+      "source": "src/flashLabUpgrade.js"
+    },
+    {
+      "path": "src/index.js",
+      "sha256": "0f6756945398f850ed93b3eaf412f9bb6538dcfcf0798e27ec8d09da66df6eef",
+      "source": "src/index.js"
+    },
+    {
+      "path": "styles.css",
+      "sha256": "ae177388f5d185d30a8e759fbc614f86e91fd35c6192d632d9843f9946227faa",
+      "source": "vendor/co-rsi-lab/styles.css"
+    },
+    {
+      "path": "theme.js",
+      "sha256": "adae644c8091fee4184cac1a0ab5bafead899026ac985a5635998769393580e9",
+      "source": "vendor/co-rsi-lab/theme.js"
+    }
+  ]
+}

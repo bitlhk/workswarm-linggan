@@ -3271,6 +3271,14 @@ class JiuWenSwarm:
                     from jiuwenswarm.server.runtime.plugin_package_replacement import update_linggan_plugin
 
                     install = update_linggan_plugin(params, before_replace=self._prepare_live_plugin_replacement)
+                elif "local_replace_action" in params:
+                    from jiuwenswarm.server.runtime.plugin_package_replacement import handle_local_plugin_upgrade
+
+                    install = handle_local_plugin_upgrade(
+                        params,
+                        before_replace=self._prepare_live_plugin_replacement,
+                        assert_idle=self._assert_live_plugin_idle,
+                    )
                 else:
                     install = package_manager.install_equipment_from_hub_gated(
                         "plugin_packages", params,
@@ -6275,6 +6283,13 @@ class JiuWenSwarm:
         if unload is None:
             return
         await unload(kind, package_id)
+
+    def _assert_live_plugin_idle(self, package_id: str) -> None:
+        """Verify no live session is currently transitioning or recovering this plugin."""
+        adapter = getattr(self, "_adapter", None)
+        check = getattr(adapter, "assert_plugin_replacement_idle", None)
+        if check is not None:
+            check(package_id)
 
     async def _prepare_live_plugin_replacement(self, package_id: str) -> Any:
         """Detach idle plugins and retain a rollback for all live selections."""

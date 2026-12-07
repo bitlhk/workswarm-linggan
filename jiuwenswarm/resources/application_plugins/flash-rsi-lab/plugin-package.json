@@ -1,0 +1,964 @@
+{
+  "schema_version": 1,
+  "plugin_id": "flash-rsi-lab",
+  "display_name": "FinRSI",
+  "version": "0.2.0",
+  "file_count": 191,
+  "files": [
+    {
+      "path": "extension.py",
+      "sha256": "3d2f2ce0b66970819862d43c387ef97836595ce874ab973d62a9cdcee74ae110",
+      "bytes": 64174
+    },
+    {
+      "path": "extension.yaml",
+      "sha256": "5d7bcfa7e9fdc3ef2786b85f21aed2bbc22436fd877c248247d12480521e3506",
+      "bytes": 460
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/__init__.py",
+      "sha256": "4c553264443a77affbe4bc71c966bdf1c2b6712dd73c7a55157885f7d99c7cc6",
+      "bytes": 163
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/_records.py",
+      "sha256": "d5d6cafcc4f382b37a01aabd3802252da4eea43feb12787f06760272f88e6aa5",
+      "bytes": 3749
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/_worker_prompt.py",
+      "sha256": "ef96fccb384acff44ee814849523c55b1d892bf930bd2e770b68228e3678bc0f",
+      "bytes": 2113
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/__init__.py",
+      "sha256": "e00e21e99cf9530c79efe3dbbb697e158ef1417205c20c40edc5ef3b85d00fa6",
+      "bytes": 49
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/LICENSE",
+      "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+      "bytes": 11357
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/OPEN_SOURCE_SOFTWARE_NOTICE.md",
+      "sha256": "186ee66031743b471879d8930d320fa46760145ec532a72bb6ef92ffe49262cc",
+      "bytes": 20722
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/__init__.py",
+      "sha256": "f0c85e30a7d8a17e82ec21ce9c1c723907f40aeebe73c682e81cb49065245a5f",
+      "bytes": 28252
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/_entry.py",
+      "sha256": "137b751c87d04cfaade2adcf13fc2c785124423a7ae9eda2ae90cdbae37be795",
+      "bytes": 14900
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/_platform_compat.py",
+      "sha256": "9480f83868ed8be36f5fd5211a59f1fef59e3f8f17d51c6397450d4de95db8cf",
+      "bytes": 491
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/_runtime.py",
+      "sha256": "34f757ba88a3becf5b779060f3014852d44773a266192cd51c9117aefe7c8880",
+      "bytes": 1077
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/_sdk/__init__.py",
+      "sha256": "6e3da74fc9e34a18616cdcddc6a4934e72b3caec597ed45015bac93603a733cf",
+      "bytes": 876
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/_sdk/client.py",
+      "sha256": "229dc6f6e8ec71e21b70750c80e5a94c4f5391e98950709bff8b44145cf847a9",
+      "bytes": 17110
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/_sdk/protocol.py",
+      "sha256": "ec9cb83fbd360537fdd8ce57a69561e7284a5fe1218bcd24d0f0686cf5d129c9",
+      "bytes": 5971
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/_sdk/py.typed",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/_sdk/types.py",
+      "sha256": "c5156dcce9c9b2a20ab7acbf4d382d29afc91d56d009f4bbf068502dc48efc3a",
+      "bytes": 3018
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/_tools.py",
+      "sha256": "7c297fdb0a945455f860d1e173e5cb663d627cfb649746edb3ef8cc1561b9d44",
+      "bytes": 2398
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/agent-core-notices/LICENSE",
+      "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+      "bytes": 11357
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/agent-core-notices/Open_Source_Software_Notice.txt",
+      "sha256": "02f691c131984f5c331072ee6a0ee5ea860e3c9a91ddc4ef28a2010dd48b7c13",
+      "bytes": 54332
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/components.yaml",
+      "sha256": "cc56a05329aa8b5d5d19a9a7b54801df3f6641c7261b32dc1f40e88d43b50020",
+      "bytes": 267
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/config.yaml",
+      "sha256": "0bef29f4d2d5ae8fb12fc4411013d09f8637621719d4f26390785eddfe559d5b",
+      "bytes": 26869
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/equipment_materialize.py",
+      "sha256": "ab673fcf010558cfca357ca8edfdb470c1c193900dff994c54b5a0ace9c019a9",
+      "bytes": 3118
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/evidence_reader.py",
+      "sha256": "17eb43f47d477598d5b0ce4ff265a909d41bdd45ae1971c87fab95345070f650",
+      "bytes": 4952
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/experimental_frozen_plugin.py",
+      "sha256": "4e96c557d90cd4ff3422509787af0d290ade9b38a50a50e7b60b0afdaa31405d",
+      "bytes": 3242
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/experimental_sandbox.py",
+      "sha256": "b4b1d4bc48594ff897f3c09ee2f7bd9f2a3419764ef61df076b969662cd58220",
+      "bytes": 1622
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/frozen_plugin.py",
+      "sha256": "43500d57e0316d24e650069ce277ad735f4648a28aa747bc861969e7c268b6f0",
+      "bytes": 5591
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/native_adapter.py",
+      "sha256": "5d249a9b99f306147ff475e6d1c92c448269a6f034ba1e5858bdb158c0578db3",
+      "bytes": 26797
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/prompts/system.md",
+      "sha256": "6b08f40066ea82b49cacfc52e8ea892f7984b40ff15b73979c9d1dec0fe3aadf",
+      "bytes": 65
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/runtime/jiuwenswarm/agents/harness/common/prompt/prompt_builder.py",
+      "sha256": "bf4ff190401a6edb45447ffb6fd5e8787d64b998bf199e88b3ce4de9ea8053c1",
+      "bytes": 16042
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/runtime/openjiuwen/core/single_agent/agents/react_agent.py",
+      "sha256": "d86eb41a82d7ceac80535350d5d52368e662bc50b1d944b218abc00eab8a1660",
+      "bytes": 171836
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/runtime_fingerprint.py",
+      "sha256": "181dbb513210dd56b899230f0734a80bffe4525d945a3badea8f2ea0ceb3af6a",
+      "bytes": 1435
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/skill_load_receipt.py",
+      "sha256": "64c3909a86e8122fb757909e377f4f4c5a287c0fdbdd89121632a58820de49d9",
+      "bytes": 2410
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/tools/README.md",
+      "sha256": "0f531e45a52f50396f0d09c928989b3fa1cab7ae7c91c60cb6be5210a18a529f",
+      "bytes": 1263
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/trusted_host_tool.py",
+      "sha256": "4b3ca745bfda076cc68c1c57e7c8089d34f8a6df47a3ae59b28dab54dcfe2a0f",
+      "bytes": 2561
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/upstream.json",
+      "sha256": "ebf7aaf22002c3fa688b734b883a1d57f9e22b32f736d345159fdec0eb2b25c8",
+      "bytes": 582
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/agents/jiuwenswarm/wheels.Dockerfile",
+      "sha256": "1d254ebdbfc16e554ff2ac0d997b6282e537132edad978eb74f4f0cedb0d9df3",
+      "bytes": 1139
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/config.py",
+      "sha256": "075419799339ef186ba3df2982d489d8a4d62293e1c7e8cf48fdca8b2890ce9a",
+      "bytes": 11329
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/core/__init__.py",
+      "sha256": "65a72b2b46e89d14f321d58c452f121cbbe0e194b22b4db7c87e5c741580c7d9",
+      "bytes": 444
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/core/agent.py",
+      "sha256": "ff8581bb5012ada8fe8dfa7c2dafdd94846111b9eef10e3c4624eb02c5d6d455",
+      "bytes": 16369
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/core/algorithm.py",
+      "sha256": "4a923859ecdbc8f68963b2d199f953a687228234f847dd638f479ca99035f18d",
+      "bytes": 14568
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/core/benchmark.py",
+      "sha256": "9d4648b6677db1bc941fe7be7785ea7203cd45fda2a1f45e559806c8e08357c6",
+      "bytes": 2561
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/core/snapshot.py",
+      "sha256": "6a671a12c5417924b0f3716f4017d27af85886487710c65cf95f665f7955cab9",
+      "bytes": 26600
+    },
+    {
+      "path": "flashrsi_vendor/flashrsi/core/trajectory.py",
+      "sha256": "74eb390f025a60dc6d28ab3a6a82702ced0db28976678e78e7fc8555d2c71a23",
+      "bytes": 5049
+    },
+    {
+      "path": "frontend/.gitignore",
+      "sha256": "6ae1029920d036a010c8e47bdea98392a5545f4822bb690fa2347d172c0e2ee6",
+      "bytes": 31
+    },
+    {
+      "path": "frontend/NOTICE.md",
+      "sha256": "6b26bfabd78b6f93af6024bc4716628f7a78f006ee8a07f7a4a8957b08a05dc1",
+      "bytes": 950
+    },
+    {
+      "path": "frontend/VERIFICATION.md",
+      "sha256": "713ad63c908fc4714da932a2a4d965f5d15a3d3302738e923af607753c019de1",
+      "bytes": 3075
+    },
+    {
+      "path": "frontend/dist/NOTICE.md",
+      "sha256": "6b26bfabd78b6f93af6024bc4716628f7a78f006ee8a07f7a4a8957b08a05dc1",
+      "bytes": 950
+    },
+    {
+      "path": "frontend/dist/build.json",
+      "sha256": "1f93fc3b8c073db43e32b1599e09c4a5092e2f79c66967e320c85d1a918dbe97",
+      "bytes": 5430
+    },
+    {
+      "path": "frontend/dist/fonts/JetBrainsMono-latin-ext.woff2",
+      "sha256": "db5ff4db83e580426280e9337a58dc57d3a83784a1b03ad80914651594441d52",
+      "bytes": 11624
+    },
+    {
+      "path": "frontend/dist/fonts/JetBrainsMono-latin.woff2",
+      "sha256": "83c005d49d8a6a50474c73a5a36ac0468076e9c4a29da7bdb14995d80560a5be",
+      "bytes": 31432
+    },
+    {
+      "path": "frontend/dist/fonts/SpaceGrotesk-latin-ext.woff2",
+      "sha256": "952dddb45d2f96f71cbf3b7f510b24379afc3c89ea02fcf89d377b45d62c0166",
+      "bytes": 18940
+    },
+    {
+      "path": "frontend/dist/fonts/SpaceGrotesk-latin.woff2",
+      "sha256": "0640890476fc1198ab4de571fb658de443c4d85b66466ec09534a8737ab1ce9d",
+      "bytes": 22288
+    },
+    {
+      "path": "frontend/dist/fonts/jetbrainsmono-OFL.txt",
+      "sha256": "b2fe5e8987594e9ffd1d2ca52a2f5d73eb8335243893c5d6254b5ad69269591d",
+      "bytes": 4399
+    },
+    {
+      "path": "frontend/dist/fonts/spacegrotesk-OFL.txt",
+      "sha256": "c6dec685825f73b18c20926fddc65e8315642e12986f15db0699170940a09efc",
+      "bytes": 4402
+    },
+    {
+      "path": "frontend/dist/fonts.css",
+      "sha256": "a8e3410f23e4b3fa618acca1af530a784d450336cf08756e0e38599581248bdb",
+      "bytes": 1728
+    },
+    {
+      "path": "frontend/dist/index.html",
+      "sha256": "874be5a62c02202238a27e52ab303450a16228a3b7b3e3a3538a7c6737d0c90d",
+      "bytes": 3023
+    },
+    {
+      "path": "frontend/dist/lab.css",
+      "sha256": "efecaa95a1ca7ef5ad5e5911d5acb3327bb7286e405aef710ef49532aec2898c",
+      "bytes": 53940
+    },
+    {
+      "path": "frontend/dist/legal/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "bytes": 11358
+    },
+    {
+      "path": "frontend/dist/legal/Third_Party_Open_Source_Software_Notice.txt",
+      "sha256": "4e35e373679384a6fd33a3738a3bbedab22348f7f8d8c4e980f840c60f4cf829",
+      "bytes": 25912
+    },
+    {
+      "path": "frontend/dist/legal/source-manifest.json",
+      "sha256": "943b5d4dda868d802b74d7028c3b16f2d3c6f75374e24278348255ec2ad51b10",
+      "bytes": 5135
+    },
+    {
+      "path": "frontend/dist/src/flashLabApi.js",
+      "sha256": "3016ec1a9ea15c38aa397995c9e6046a616e9fb01b4493d9dd1238ce29508e34",
+      "bytes": 3356
+    },
+    {
+      "path": "frontend/dist/src/flashLabApp.js",
+      "sha256": "a8f5db468febc16a9f83f6f39d28753f416916543f36bfb21be79f197047e07a",
+      "bytes": 176518
+    },
+    {
+      "path": "frontend/dist/src/flashLabBizRender.js",
+      "sha256": "6220969eb9952e85ef980c148d473d4745c2a29993183c4a5f5ab50f7169bef1",
+      "bytes": 17109
+    },
+    {
+      "path": "frontend/dist/src/flashLabBridge.js",
+      "sha256": "7c4bcd5c98061688b31503c8a6152a6b7a88d3685bd8dda8d565f5e3d3bda02b",
+      "bytes": 3581
+    },
+    {
+      "path": "frontend/dist/src/flashLabDiffSummary.js",
+      "sha256": "09d8ee676e6736d4cc6516f3d153099f36f4ac2e6c38d6e7e4c28823b43700bc",
+      "bytes": 15592
+    },
+    {
+      "path": "frontend/dist/src/flashLabExport.js",
+      "sha256": "72df91e837f7e9c95751d2504092d452d2ee4031ac20c57f670393eabe712cbf",
+      "bytes": 5518
+    },
+    {
+      "path": "frontend/dist/src/flashLabFlowchart.js",
+      "sha256": "3b22591db06830902c8fb0b1dd4c79b5b640f9b975bdf446da00fb7b7654c9ed",
+      "bytes": 15392
+    },
+    {
+      "path": "frontend/dist/src/flashLabForm.js",
+      "sha256": "9221d239c9976b3e815232ae3a705c307974d4da9378758bae65c6e621a30541",
+      "bytes": 5085
+    },
+    {
+      "path": "frontend/dist/src/flashLabLiveProgress.js",
+      "sha256": "5820fc9a6d95e3550ec042afd03a5a533a785ccfdb20e7d379d111ee56595079",
+      "bytes": 29830
+    },
+    {
+      "path": "frontend/dist/src/flashLabPolling.js",
+      "sha256": "b69290898999b116df09a4f7b2eecd255449415ed0fa9c3ca0504c6205099901",
+      "bytes": 1875
+    },
+    {
+      "path": "frontend/dist/src/flashLabPresentation.js",
+      "sha256": "68d3fcdca0778bd806c66b90fe024087015f394f076a3f0f49292a5fa6f98504",
+      "bytes": 25808
+    },
+    {
+      "path": "frontend/dist/src/flashLabState.js",
+      "sha256": "979242228e44228c081e5e9b444559c332e91e93ed85bbaefe3e27f9f2ec82a1",
+      "bytes": 8531
+    },
+    {
+      "path": "frontend/dist/src/flashLabUpgrade.js",
+      "sha256": "c825dc3afccff8b360822201bcc6931929f3c79895663bd6bcc6bc3cc705a2a3",
+      "bytes": 15854
+    },
+    {
+      "path": "frontend/dist/src/index.js",
+      "sha256": "13e5dd7df4fe3ee33176bd9d2784d566be43c5d99548a8b5d695839939f8e962",
+      "bytes": 1361
+    },
+    {
+      "path": "frontend/dist/styles.css",
+      "sha256": "ae177388f5d185d30a8e759fbc614f86e91fd35c6192d632d9843f9946227faa",
+      "bytes": 46449
+    },
+    {
+      "path": "frontend/dist/theme.js",
+      "sha256": "adae644c8091fee4184cac1a0ab5bafead899026ac985a5635998769393580e9",
+      "bytes": 875
+    },
+    {
+      "path": "frontend/package-lock.json",
+      "sha256": "dfccc9f22e59cb1fd7e6ee47d401adeefa8427c7e591c3d7454389129775bf48",
+      "bytes": 19503
+    },
+    {
+      "path": "frontend/package.json",
+      "sha256": "049551b5b99cc908715cf272883a2e6ea00a8b8de15453b060177410e0ca61b8",
+      "bytes": 277
+    },
+    {
+      "path": "frontend/scripts/build-assets.mjs",
+      "sha256": "7a44c9e63f8e55bf6b7a8c3fc08c1d5c36bfb41a2b4e962ac72b579fe6a9f1a2",
+      "bytes": 2757
+    },
+    {
+      "path": "frontend/src/flashLabApi.js",
+      "sha256": "3016ec1a9ea15c38aa397995c9e6046a616e9fb01b4493d9dd1238ce29508e34",
+      "bytes": 3356
+    },
+    {
+      "path": "frontend/src/flashLabApp.js",
+      "sha256": "a8f5db468febc16a9f83f6f39d28753f416916543f36bfb21be79f197047e07a",
+      "bytes": 176518
+    },
+    {
+      "path": "frontend/src/flashLabBizRender.js",
+      "sha256": "6220969eb9952e85ef980c148d473d4745c2a29993183c4a5f5ab50f7169bef1",
+      "bytes": 17109
+    },
+    {
+      "path": "frontend/src/flashLabBridge.js",
+      "sha256": "7c4bcd5c98061688b31503c8a6152a6b7a88d3685bd8dda8d565f5e3d3bda02b",
+      "bytes": 3581
+    },
+    {
+      "path": "frontend/src/flashLabDiffSummary.js",
+      "sha256": "09d8ee676e6736d4cc6516f3d153099f36f4ac2e6c38d6e7e4c28823b43700bc",
+      "bytes": 15592
+    },
+    {
+      "path": "frontend/src/flashLabExport.js",
+      "sha256": "72df91e837f7e9c95751d2504092d452d2ee4031ac20c57f670393eabe712cbf",
+      "bytes": 5518
+    },
+    {
+      "path": "frontend/src/flashLabFlowchart.js",
+      "sha256": "3b22591db06830902c8fb0b1dd4c79b5b640f9b975bdf446da00fb7b7654c9ed",
+      "bytes": 15392
+    },
+    {
+      "path": "frontend/src/flashLabForm.js",
+      "sha256": "9221d239c9976b3e815232ae3a705c307974d4da9378758bae65c6e621a30541",
+      "bytes": 5085
+    },
+    {
+      "path": "frontend/src/flashLabLiveProgress.js",
+      "sha256": "5820fc9a6d95e3550ec042afd03a5a533a785ccfdb20e7d379d111ee56595079",
+      "bytes": 29830
+    },
+    {
+      "path": "frontend/src/flashLabPolling.js",
+      "sha256": "b69290898999b116df09a4f7b2eecd255449415ed0fa9c3ca0504c6205099901",
+      "bytes": 1875
+    },
+    {
+      "path": "frontend/src/flashLabPresentation.js",
+      "sha256": "68d3fcdca0778bd806c66b90fe024087015f394f076a3f0f49292a5fa6f98504",
+      "bytes": 25808
+    },
+    {
+      "path": "frontend/src/flashLabState.js",
+      "sha256": "979242228e44228c081e5e9b444559c332e91e93ed85bbaefe3e27f9f2ec82a1",
+      "bytes": 8531
+    },
+    {
+      "path": "frontend/src/flashLabUpgrade.js",
+      "sha256": "c825dc3afccff8b360822201bcc6931929f3c79895663bd6bcc6bc3cc705a2a3",
+      "bytes": 15854
+    },
+    {
+      "path": "frontend/src/index.html",
+      "sha256": "874be5a62c02202238a27e52ab303450a16228a3b7b3e3a3538a7c6737d0c90d",
+      "bytes": 3023
+    },
+    {
+      "path": "frontend/src/index.js",
+      "sha256": "13e5dd7df4fe3ee33176bd9d2784d566be43c5d99548a8b5d695839939f8e962",
+      "bytes": 1361
+    },
+    {
+      "path": "frontend/src/lab.css",
+      "sha256": "efecaa95a1ca7ef5ad5e5911d5acb3327bb7286e405aef710ef49532aec2898c",
+      "bytes": 53940
+    },
+    {
+      "path": "frontend/tests/api.test.mjs",
+      "sha256": "bc8b64f085e5855c824d4752e43d912f0dbcf3fd99d80a0e5e76fcaa9b5132bb",
+      "bytes": 2791
+    },
+    {
+      "path": "frontend/tests/browser.test.mjs",
+      "sha256": "2a1027f06dec20d69223a69a961d884d5b2b60931493fbb4fa385d1ebb049673",
+      "bytes": 76832
+    },
+    {
+      "path": "frontend/tests/build.test.mjs",
+      "sha256": "0ea1ea314a12300387786d53ba8f03ab6413692ae43620f10853eaf430a18916",
+      "bytes": 1298
+    },
+    {
+      "path": "frontend/tests/fresh-pair.test.mjs",
+      "sha256": "c67dd9fe12c3ed9b61ba3d6941098780df653ae01c8f55418f71de2e9c69788d",
+      "bytes": 4600
+    },
+    {
+      "path": "frontend/tests/gateway-fixture.mjs",
+      "sha256": "d4fa1762862eea9f34d1c316b0ebb1c72c39559d83e7673dc1b1766ec59714d1",
+      "bytes": 5306
+    },
+    {
+      "path": "frontend/tests/historical-task-environment-gate.playwright.cjs",
+      "sha256": "1d7375201118b52dd32e9f4e662abe495dc961044bc5b51dd25b7278736a14af",
+      "bytes": 2081
+    },
+    {
+      "path": "frontend/tests/historical-task-live.playwright.cjs",
+      "sha256": "cc89754f8bea0b54216d8bbb6152e92dc88d08cbe5e45f27bda44c8b50a4cfa7",
+      "bytes": 2327
+    },
+    {
+      "path": "frontend/tests/new-task-native-file.playwright.cjs",
+      "sha256": "9f80b272c827bae5aad00c87eacefbcd80ad1246498f2c94b75456b6f1a16255",
+      "bytes": 1795
+    },
+    {
+      "path": "frontend/tests/phase3-business-ui.test.mjs",
+      "sha256": "b633e191bcf3ade47b4509e52d65528e02a70a1874c3bb9b64bb168219205fe0",
+      "bytes": 106145
+    },
+    {
+      "path": "frontend/tests/presentation.test.mjs",
+      "sha256": "d3d155a314af8d2d0d43d3167636de63a3651ba1480682730f8c70d0f55ac861",
+      "bytes": 3115
+    },
+    {
+      "path": "frontend/tests/sanhua-environment.playwright.cjs",
+      "sha256": "7742648634a96e8ceb8a1ac6781944cb291005b75ef5546f8f657969e3b06c2e",
+      "bytes": 2121
+    },
+    {
+      "path": "frontend/tests/sanhua-flash-rsi-9step-e2e.playwright.cjs",
+      "sha256": "1add7f43582b50eda3b001e6367b34c2808c676dd2ecaf14e02e94996cfdcb4c",
+      "bytes": 6078
+    },
+    {
+      "path": "frontend/tests/sanhua-rsi-result.playwright.cjs",
+      "sha256": "2e89227dcbb38dcaa7a06561edadd4bccc15dcbea8cd624bfd60d9e810d357a2",
+      "bytes": 2076
+    },
+    {
+      "path": "frontend/tests/sanhua-rsi-start.playwright.cjs",
+      "sha256": "e473a35bbd37d12a4fbe00601d3a80a9a3c543bccb0ae57675da8058e44404f7",
+      "bytes": 3481
+    },
+    {
+      "path": "frontend/tests/state.test.mjs",
+      "sha256": "106587da7fd07e25db2dfae18e0d71f85122bd695acf2377198bc659213dd022",
+      "bytes": 3395
+    },
+    {
+      "path": "frontend/vendor/co-rsi-lab/app.js",
+      "sha256": "c1c223f951f36df136bb1c488b64830a37faf2f188714b2f9cfff53dc309c277",
+      "bytes": 148980
+    },
+    {
+      "path": "frontend/vendor/co-rsi-lab/bee-static.png",
+      "sha256": "bfbf7ebe1f262fa602269fcdfec3b92b705257bfcd0e0911655b90bc7c1cf745",
+      "bytes": 47247
+    },
+    {
+      "path": "frontend/vendor/co-rsi-lab/experiment-assistant.css",
+      "sha256": "2074cb9cc6247be4e61f909abe28af751c69330811f7637712bfb7445ead63f9",
+      "bytes": 2267
+    },
+    {
+      "path": "frontend/vendor/co-rsi-lab/experiment-assistant.js",
+      "sha256": "0cce4b6ec6f08b78207727f2e098d72b45c738fc76c1b238767267fe72f62bce",
+      "bytes": 8915
+    },
+    {
+      "path": "frontend/vendor/co-rsi-lab/fonts/JetBrainsMono-latin-ext.woff2",
+      "sha256": "db5ff4db83e580426280e9337a58dc57d3a83784a1b03ad80914651594441d52",
+      "bytes": 11624
+    },
+    {
+      "path": "frontend/vendor/co-rsi-lab/fonts/JetBrainsMono-latin.woff2",
+      "sha256": "83c005d49d8a6a50474c73a5a36ac0468076e9c4a29da7bdb14995d80560a5be",
+      "bytes": 31432
+    },
+    {
+      "path": "frontend/vendor/co-rsi-lab/fonts/SpaceGrotesk-latin-ext.woff2",
+      "sha256": "952dddb45d2f96f71cbf3b7f510b24379afc3c89ea02fcf89d377b45d62c0166",
+      "bytes": 18940
+    },
+    {
+      "path": "frontend/vendor/co-rsi-lab/fonts/SpaceGrotesk-latin.woff2",
+      "sha256": "0640890476fc1198ab4de571fb658de443c4d85b66466ec09534a8737ab1ce9d",
+      "bytes": 22288
+    },
+    {
+      "path": "frontend/vendor/co-rsi-lab/fonts/jetbrainsmono-OFL.txt",
+      "sha256": "b2fe5e8987594e9ffd1d2ca52a2f5d73eb8335243893c5d6254b5ad69269591d",
+      "bytes": 4399
+    },
+    {
+      "path": "frontend/vendor/co-rsi-lab/fonts/spacegrotesk-OFL.txt",
+      "sha256": "c6dec685825f73b18c20926fddc65e8315642e12986f15db0699170940a09efc",
+      "bytes": 4402
+    },
+    {
+      "path": "frontend/vendor/co-rsi-lab/fonts.css",
+      "sha256": "a8e3410f23e4b3fa618acca1af530a784d450336cf08756e0e38599581248bdb",
+      "bytes": 1728
+    },
+    {
+      "path": "frontend/vendor/co-rsi-lab/host-bridge.js",
+      "sha256": "2936ee852726b85de661bc61d5d32c723a2387d088f035e880c9df73b02abf4f",
+      "bytes": 6593
+    },
+    {
+      "path": "frontend/vendor/co-rsi-lab/index.html",
+      "sha256": "41784e57cae61807bbc61b1862f2bb54e2d754ec13d22eeb95a096d3eb52bb77",
+      "bytes": 29491
+    },
+    {
+      "path": "frontend/vendor/co-rsi-lab/styles.css",
+      "sha256": "ae177388f5d185d30a8e759fbc614f86e91fd35c6192d632d9843f9946227faa",
+      "bytes": 46449
+    },
+    {
+      "path": "frontend/vendor/co-rsi-lab/theme.js",
+      "sha256": "adae644c8091fee4184cac1a0ab5bafead899026ac985a5635998769393580e9",
+      "bytes": 875
+    },
+    {
+      "path": "manifest.json",
+      "sha256": "cf52b5b75ece295ced503ebba4830fa5ee0f759bcc2032ee930b96ff31a3d7bb",
+      "bytes": 884
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/__init__.py",
+      "sha256": "14bc331ede833a96e2797c7aafda36cf7b4b3c5440aed0e1fc6e4799407e92e7",
+      "bytes": 1085
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/__main__.py",
+      "sha256": "032452cdec7a4c2912e76e3fd62893d89963047e15926b52e8f9627e639d651e",
+      "bytes": 14067
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/_platform_compat.py",
+      "sha256": "4aeddcab82a2fa35976896827fcc7309f098bef3a675f3643c29a30a69ba17d7",
+      "bytes": 491
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/automatic_collection.py",
+      "sha256": "4b3bbf2df29abd8f51fdeaa32049a62106411a01fbf0f167c6e0247e7c1dc7d8",
+      "bytes": 4686
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/beam_engine.py",
+      "sha256": "a14255f3e7b7ef4023c1eacc16bbf8145bb1038cadf6f09915185312d9d5c704",
+      "bytes": 90920
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/benchmark_draft.py",
+      "sha256": "c117421eda5d8fa0486df1c87c6a36fdb006c4dbe21dfabaf8af875b61d01b80",
+      "bytes": 31863
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/candidate_plugin.py",
+      "sha256": "37c10bb4626ddf5c34f9211d41a01c0593d25bf2f33e829594ba02895f5fc870",
+      "bytes": 4976
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/config.py",
+      "sha256": "cf2e192e1627b7e55eaf3fd502358f7f9f7cfd26ed56da02c256a1c3fcb933c6",
+      "bytes": 13624
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/contracts.py",
+      "sha256": "3980bb05065ced83879061664d0674f7a51bc843fd7018b387736f8e46513eb2",
+      "bytes": 8478
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/discovery_cninfo.py",
+      "sha256": "d3b5906ea248e60dc616a55fc2647666a59bc33375e610d37d09815fe077ecd5",
+      "bytes": 3839
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/engine.py",
+      "sha256": "248b9403975186617c4d5b47067d3fb3dd42f9174ef0a97827756926564d2acd",
+      "bytes": 85553
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/equivalence.py",
+      "sha256": "b5f185105c82607e0cbdf0745fda15c846be438fc7a6fbfba6ce2a3e1f2e3b2f",
+      "bytes": 25630
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/evidence.py",
+      "sha256": "4d3b9f8ae36be495c55631ffba0bb085d23d0811d3791324bfe88c3dbb9dad1f",
+      "bytes": 7659
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/export.py",
+      "sha256": "b789d6854f32d3e6ba4f0013229c1549f490b7735fb0943d2602616d15e98468",
+      "bytes": 10919
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/fresh_research.py",
+      "sha256": "a517bf2179b3c9aedbff48d5386bba8e2bdc7a6bf2592016c3b53a1331cf8fae",
+      "bytes": 6694
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/identity.py",
+      "sha256": "1abbef36783fe6e7c203459a8c4ad52f08d83edcd8d3d86f32450cc31829f25d",
+      "bytes": 1702
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/judge_inputs.py",
+      "sha256": "86978b57d86e0c42a8445b621c18428987f3a88198f6ced9b31435b18726c02a",
+      "bytes": 5281
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/live_telemetry.py",
+      "sha256": "0c418c5dcfa5ddce55f36e53293f5633ad7ace9afde96f368470378d5743d5f3",
+      "bytes": 19983
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/native.py",
+      "sha256": "1727f6b8117d78c035cf46be0c2c5c9b76269adc2298ee3a98b2f434144e41ed",
+      "bytes": 12548
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/operators.py",
+      "sha256": "5766f091f3994cd9ffe9f473a8f42ada41f7e9a370e0e7dd1113ad9152665fd7",
+      "bytes": 20010
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/research_session.py",
+      "sha256": "a8fdc2c216ed12a49913cace4eef93a339fb1332b7030373c87a535476ca4821",
+      "bytes": 24303
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/restricted_https.py",
+      "sha256": "8aa8242f0e6727f14fc054c23ffdff12708b1290057978e46c87e33ed3436693",
+      "bytes": 5046
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/restricted_proxy.py",
+      "sha256": "70b0f61820af2ce33f2d904899f9e071e7c8bc667429625f9e64e54a78daff2e",
+      "bytes": 10115
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/rubric.py",
+      "sha256": "e7b6860471afe92ba5e37a53bd8537931e30618f64f9b4aa8a5520f500732b69",
+      "bytes": 87996
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/sample_manifest.py",
+      "sha256": "5665f3c5768a3160c38e19d1a4020e84e4db30bbf2359167932fd57791182590",
+      "bytes": 17816
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/selection.py",
+      "sha256": "f0185c42e5082e33bb0d9805e79fe2f82f363acd7e5055eff7035686af5d7f21",
+      "bytes": 9152
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/snapshots.py",
+      "sha256": "311d7adcaa918110a4b7d323dfb629458108fe230c6e1665368bf4b11035efe8",
+      "bytes": 11161
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/store.py",
+      "sha256": "2fbd33c8a4ceea0d7276d593d26c8d4c29e89d7819b4b2bb93a750e670eaa705",
+      "bytes": 6431
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/task_environment.py",
+      "sha256": "3c0f7982324aa2d740dc45391ed029d74cdbe42bcb62545117ab78e802e7a87f",
+      "bytes": 11961
+    },
+    {
+      "path": "runner/workswarm_rsi_flash/task_plugin.py",
+      "sha256": "a67ece399ce64f764bedb6542b52f35ab27f7f36733b16ea47972f4a33467dac",
+      "bytes": 2965
+    },
+    {
+      "path": "runtime/__init__.py",
+      "sha256": "cc24977d60774cbfbd93f84078c72de332369a73c739a94471f9007cfc8d12f0",
+      "bytes": 85
+    },
+    {
+      "path": "runtime/bootstrap_entry.py",
+      "sha256": "0174db9e61e39ed849ac4c20ad8215ed62d59807141f26e5611f50c1332eb329",
+      "bytes": 4721
+    },
+    {
+      "path": "runtime/doctor.py",
+      "sha256": "5444579c7a994dc533b7344fc9e40a61b78797489586a1a7d1b469d50219b996",
+      "bytes": 6804
+    },
+    {
+      "path": "runtime/platform_fs.py",
+      "sha256": "88110217d7d750132188de99eecae0b0eefbcc0de7ee226a0d0774a32f5a9e7b",
+      "bytes": 18482
+    },
+    {
+      "path": "runtime/platform_proc.py",
+      "sha256": "106d9df1fe1d5703aaa13b5c32b2461699f27e4aa8954b93ab83f50c59f713ae",
+      "bytes": 12738
+    },
+    {
+      "path": "tools/flash_lab_api.py",
+      "sha256": "165d4e2f64baee20629dde213b06ad6a025bf291597f7bfac57396922e5af573",
+      "bytes": 16566
+    },
+    {
+      "path": "tools/flash_lab_artifacts.py",
+      "sha256": "3a358a18b135b51b9dd65f28b24e62207a711408398fb11443fe10b259ee3616",
+      "bytes": 7140
+    },
+    {
+      "path": "tools/flash_lab_benchmark.py",
+      "sha256": "f33228e0cdf4f7136eb6ebe8dc02fe06c83c48fb75f84a6ab41f4d983fb6961d",
+      "bytes": 7641
+    },
+    {
+      "path": "tools/flash_lab_benchmark_job.py",
+      "sha256": "e3844cd552981fe70eb055b09ed4f93a6ae437a29175b097f350d433f5678f1d",
+      "bytes": 26449
+    },
+    {
+      "path": "tools/flash_lab_environment_comparison.py",
+      "sha256": "3463b2276911f3f8dd9f3d82569889650eb7b1602ab147ee492dd1589d0f28a4",
+      "bytes": 8666
+    },
+    {
+      "path": "tools/flash_lab_equipment.py",
+      "sha256": "daa9f4454fffcce4062066ae28503e9ca68967c2eddd294c4fa2bdc7702fc214",
+      "bytes": 6778
+    },
+    {
+      "path": "tools/flash_lab_equivalence.py",
+      "sha256": "04ec9a34e957af20f511e997497ca7d200b655a24f897a54aaa4724bf1f00460",
+      "bytes": 3187
+    },
+    {
+      "path": "tools/flash_lab_experimental_snapshot.py",
+      "sha256": "07613e5353dc385ba1cb7974c504c9010f909b7117317f995ff7437ecb349cb5",
+      "bytes": 5406
+    },
+    {
+      "path": "tools/flash_lab_fresh_pair.py",
+      "sha256": "020725912c0493a2b621e7de3b30b1dfd3c40c36f1fe1932b9d04be4354524ce",
+      "bytes": 33064
+    },
+    {
+      "path": "tools/flash_lab_historical_source.py",
+      "sha256": "404a55de39c00ba4786b846541325d2da2480f3d2246b730f5fa6307bcf77f14",
+      "bytes": 32712
+    },
+    {
+      "path": "tools/flash_lab_materials.py",
+      "sha256": "6b920aebb3832bae99f69869797f0054a2e4779aebf3a81d537d3851ae9626e2",
+      "bytes": 21172
+    },
+    {
+      "path": "tools/flash_lab_models.py",
+      "sha256": "31cc111d2fc5785bc70051a6c7c2691472f02f1ed2039fc06e3986e81164e769",
+      "bytes": 2513
+    },
+    {
+      "path": "tools/flash_lab_plugin_upgrade.py",
+      "sha256": "42ad4e879cbcf271e5d324d1104af942bf9b4c383eb508c664289fde1780cc31",
+      "bytes": 25074
+    },
+    {
+      "path": "tools/flash_lab_preparation.py",
+      "sha256": "bab862faeb0e5ff49ebac0aaa60d9f21887e274240abc98e9959da19e687c40e",
+      "bytes": 33556
+    },
+    {
+      "path": "tools/flash_lab_process.py",
+      "sha256": "56b9d9be8d05cc8fceccb5607d58559fd58b4fc75f4f1fe3996b32e4f4bcc7b1",
+      "bytes": 14052
+    },
+    {
+      "path": "tools/flash_lab_projector.py",
+      "sha256": "a9e9b467a6c8cffe3e3576e4e0aa55f9ccd49225aae63116be79cb9322da9b17",
+      "bytes": 47192
+    },
+    {
+      "path": "tools/flash_lab_rubric_discovery.py",
+      "sha256": "10346024ef048aae12b6f9459021058caeda71c00925581738b291e30abf3db2",
+      "bytes": 3419
+    },
+    {
+      "path": "tools/flash_lab_rubric_parse.py",
+      "sha256": "2d9c2166bb16f6d424e152bcc931f67fe50bfc9940ff59e73090b302a1f57b88",
+      "bytes": 46636
+    },
+    {
+      "path": "tools/flash_lab_subagent_trace.py",
+      "sha256": "8708751cd9cc7246a178a42d88e33e83a60f88f58c3b34c0c7ec318b16493941",
+      "bytes": 9626
+    },
+    {
+      "path": "tools/flash_lab_tasks.py",
+      "sha256": "5191e0a2661b5b9b88133e3204d6932ed24f8e61f0a8dcf0c47b59bb780eed84",
+      "bytes": 3934
+    },
+    {
+      "path": "tools/runtime_capture_binding.py",
+      "sha256": "b0e2e934d5f0d2aaac07442e6de99c1c306585b71016af519448a392f0739c49",
+      "bytes": 44313
+    },
+    {
+      "path": "tools/vendor_compat.py",
+      "sha256": "c985f2c66b0335ceb4262333680fe5a1295049468673dcb3a32cd0b989a6eab9",
+      "bytes": 1810
+    },
+    {
+      "path": "upstream/co-rsi-lab/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "bytes": 11358
+    },
+    {
+      "path": "upstream/co-rsi-lab/NOTICE.md",
+      "sha256": "6b26bfabd78b6f93af6024bc4716628f7a78f006ee8a07f7a4a8957b08a05dc1",
+      "bytes": 950
+    },
+    {
+      "path": "upstream/co-rsi-lab/Third_Party_Open_Source_Software_Notice.txt",
+      "sha256": "4e35e373679384a6fd33a3738a3bbedab22348f7f8d8c4e980f840c60f4cf829",
+      "bytes": 25912
+    },
+    {
+      "path": "upstream/co-rsi-lab/source-manifest.json",
+      "sha256": "943b5d4dda868d802b74d7028c3b16f2d3c6f75374e24278348255ec2ad51b10",
+      "bytes": 5135
+    },
+    {
+      "path": "vendor_host_helpers/__init__.py",
+      "sha256": "d0b3ca7c4add3b44549db103f4251a72508302fd77ae66c3c7597af5a8d75f01",
+      "bytes": 56
+    },
+    {
+      "path": "vendor_host_helpers/rsi_capture_export_policy.py",
+      "sha256": "3e8b0af38ef8bdc1307684183f5e58206414d2562aa63c8fa778c5b96e0315ed",
+      "bytes": 7187
+    },
+    {
+      "path": "vendor_host_helpers/skill_snapshot_poc.py",
+      "sha256": "906a45fa6e92c9f338651ab1c98157b8f24490d3ae6f98a0bee1fe907de5051e",
+      "bytes": 13988
+    }
+  ]
+}

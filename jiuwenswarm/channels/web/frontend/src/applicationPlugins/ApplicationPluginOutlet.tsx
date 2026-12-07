@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react';
+import type { ComponentType, RefObject } from 'react';
 
 import type {
   ApplicationPluginContribution,
@@ -70,12 +70,19 @@ function iframePermissions(permissions: string[] = []): string {
     .join('; ');
 }
 
-export function ApplicationPluginOutlet({ contribution }: { contribution: ApplicationPluginContribution }) {
+export function ApplicationPluginOutlet({
+  contribution,
+  iframeRef,
+}: {
+  contribution: ApplicationPluginContribution;
+  iframeRef?: RefObject<HTMLIFrameElement>;
+}) {
   if (contribution.render_mode === 'none') return null;
   if (contribution.render_mode === 'iframe') {
     if (!contribution.entry_url) return null;
     return (
       <iframe
+        ref={iframeRef}
         className="application-plugin-frame"
         src={contribution.entry_url}
         title={contribution.title}

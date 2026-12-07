@@ -1,0 +1,72 @@
+{
+  "projectId": "2057902230030931121",
+  "title": "FinRSI · 金融Harness自进化 v2.0（简约科技感）",
+  "projectUrl": "https://stitch.withgoogle.com/projects/2057902230030931121",
+  "designSystem": {
+    "name": "FinRSI Minimalist Sci-Tech Precision",
+    "assetId": "f2c533eb8f234928bbe854d7dd3e3978",
+    "resourceName": "assets/f2c533eb8f234928bbe854d7dd3e3978",
+    "sourceDesignMd": ".stitch/DESIGN.md"
+  },
+  "screens": [
+    {
+      "slug": "00-brand-logo-motion",
+      "title": "FinRSI 品牌标识与科技动效规范",
+      "screenId": "f3a09112103440e98d81166921cfb568",
+      "deviceType": "DESKTOP",
+      "promptFile": ".stitch/prompts/00-brand-logo-motion.md",
+      "localHtml": ".stitch/designs/00-brand-logo-motion.html",
+      "localPng": ".stitch/designs/00-brand-logo-motion.png"
+    },
+    {
+      "slug": "01-overview",
+      "title": "FinRSI 助手自进化工作台 · 概览",
+      "screenId": "ed5168bb2e2443d9b44305a85f1cfc85",
+      "deviceType": "DESKTOP",
+      "logoMotionPatched": true,
+      "promptFile": ".stitch/prompts/01-overview.md",
+      "localHtml": ".stitch/designs/01-overview.html",
+      "localPng": ".stitch/designs/01-overview.png"
+    },
+    {
+      "slug": "02-new-experiment",
+      "title": "FinRSI 助手自进化工作台 · 发起新优化",
+      "screenId": "698b62b1b5a74b098a9c1f7247d92485",
+      "deviceType": "DESKTOP",
+      "logoMotionPatched": true,
+      "promptFile": ".stitch/prompts/02-new-experiment.md",
+      "localHtml": ".stitch/designs/02-new-experiment.html",
+      "localPng": ".stitch/designs/02-new-experiment.png"
+    },
+    {
+      "slug": "03-run-process",
+      "title": "FinRSI 助手自进化工作台 · 运行过程",
+      "screenId": "94e38ab005904a5b9beda769ddba68b4",
+      "deviceType": "DESKTOP",
+      "logoMotionPatched": true,
+      "promptFile": ".stitch/prompts/03-run-process.md",
+      "localHtml": ".stitch/designs/03-run-process.html",
+      "localPng": ".stitch/designs/03-run-process.png"
+    },
+    {
+      "slug": "04-run-result",
+      "title": "FinRSI 助手自进化工作台 · 结论与差异",
+      "screenId": "52e257f14ebf4dfc8465fe2b4d6aed13",
+      "deviceType": "DESKTOP",
+      "logoMotionPatched": true,
+      "promptFile": ".stitch/prompts/04-run-result.md",
+      "localHtml": ".stitch/designs/04-run-result.html",
+      "localPng": ".stitch/designs/04-run-result.png"
+    },
+    {
+      "slug": "05-run-publish",
+      "title": "FinRSI 助手自进化工作台 · 升级与发布",
+      "screenId": "6aebc02898e04b7fbcd0b5e661200c08",
+      "deviceType": "DESKTOP",
+      "logoMotionPatched": true,
+      "promptFile": ".stitch/prompts/05-run-publish.md",
+      "localHtml": ".stitch/designs/05-run-publish.html",
+      "localPng": ".stitch/designs/05-run-publish.png"
+    }
+  ]
+}

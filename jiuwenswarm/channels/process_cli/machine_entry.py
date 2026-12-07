@@ -11,6 +11,7 @@ import io
 import logging
 import os
 import sys
+import traceback
 import uuid
 from collections.abc import Coroutine, Iterator
 from dataclasses import replace
@@ -133,6 +134,7 @@ async def _execute_duplex(writer: OneShotWriter) -> OneShotRunResult:
                     "A run record is required before control input."
                 )
             run_input = read_run_input("-", stdin=io.BytesIO(line))
+            writer.schema_version = run_input.schema_version
             writer.request_id = run_input.request_id or writer.request_id
             run_input = prepare_workspace(run_input)
             from jiuwenswarm.channels.process_cli.duplex_control import DuplexController
@@ -160,6 +162,7 @@ async def _execute_document(source: str, writer: OneShotWriter) -> OneShotRunRes
     else:
         run_input = read_run_input(source)
     writer.request_id = run_input.request_id or writer.request_id
+    writer.schema_version = run_input.schema_version
     run_input = prepare_workspace(run_input)
     await asyncio.sleep(0)
     from jiuwenswarm.channels.process_cli.machine import run_with_signals
@@ -168,6 +171,106 @@ async def _execute_document(source: str, writer: OneShotWriter) -> OneShotRunRes
     await asyncio.sleep(0)
     return await run_with_signals(
         run_input, writer, control=DuplexController(None, writer, unattended=True)
+    )
+
+
+_MCP_TRANSPORT_PATH_MARKERS = (
+    "mcp/client/streamable_http.py",
+    "mcp/client/sse.py",
+    "openjiuwen/core/foundation/tool/mcp/client/",
+)
+_MCP_TRANSPORT_ASYNCGEN_NAMES = frozenset(
+    {"streamable_http_client", "streamablehttp_client", "sse_client"}
+)
+_NONFATAL_TRANSPORT_EXC_NAMES = frozenset(
+    {
+        "RemoteProtocolError",
+        "ReadError",
+        "WriteError",
+        "CloseError",
+        "ClosedResourceError",
+        "BrokenResourceError",
+    }
+)
+
+
+def _iter_leaf_exceptions(exc: BaseException) -> Iterator[BaseException]:
+    if isinstance(exc, BaseExceptionGroup):
+        for sub in exc.exceptions:
+            yield from _iter_leaf_exceptions(sub)
+    else:
+        yield exc
+
+
+def _exception_traces_to_mcp_transport(exc: BaseException) -> bool:
+    seen: set[int] = set()
+    stack: list[BaseException | None] = [exc]
+    while stack:
+        current = stack.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        tb = current.__traceback__
+        if tb is not None:
+            for frame in traceback.extract_tb(tb):
+                normalized = frame.filename.replace("\\", "/")
+                if any(marker in normalized for marker in _MCP_TRANSPORT_PATH_MARKERS):
+                    return True
+        stack.append(current.__cause__)
+        stack.append(current.__context__)
+    return False
+
+
+def _is_nonfatal_transport_shutdown_context(context: dict[str, Any]) -> bool:
+    """Return True only for external MCP HTTP/SSE asyncgen teardown noise.
+
+    Genuine runtime, persistence, checkpointer, or generic background task
+    failures must still return False so ``SHUTDOWN_FAILED`` stays fail-closed.
+    """
+    agen = context.get("asyncgen")
+    agen_is_mcp_transport = False
+    if agen is not None:
+        ag_code = getattr(agen, "ag_code", None)
+        filename = str(getattr(ag_code, "co_filename", "") or "").replace("\\", "/")
+        qualname = str(getattr(agen, "__qualname__", "") or "")
+        if any(marker in filename for marker in _MCP_TRANSPORT_PATH_MARKERS):
+            agen_is_mcp_transport = True
+        elif qualname in _MCP_TRANSPORT_ASYNCGEN_NAMES and (
+            "mcp" in filename or "mcp" in repr(agen)
+        ):
+            agen_is_mcp_transport = True
+
+    exc = context.get("exception")
+    if agen_is_mcp_transport:
+        if exc is None:
+            return True
+        leaves = list(_iter_leaf_exceptions(exc))
+        return bool(leaves) and all(
+            isinstance(leaf, (GeneratorExit, asyncio.CancelledError))
+            or (
+                isinstance(leaf, RuntimeError)
+                and "cancel scope in a different task" in str(leaf)
+            )
+            or type(leaf).__name__ in _NONFATAL_TRANSPORT_EXC_NAMES
+            for leaf in leaves
+        )
+
+    if not isinstance(exc, BaseException):
+        return False
+    leaves = list(_iter_leaf_exceptions(exc))
+    if not leaves:
+        return False
+    return all(
+        (
+            isinstance(leaf, (GeneratorExit, asyncio.CancelledError))
+            or (
+                isinstance(leaf, RuntimeError)
+                and "cancel scope in a different task" in str(leaf)
+            )
+            or type(leaf).__name__ in _NONFATAL_TRANSPORT_EXC_NAMES
+        )
+        and _exception_traces_to_mcp_transport(leaf)
+        for leaf in leaves
     )
 
 
@@ -184,8 +287,21 @@ def _run_async(
         def report_error(event_loop: asyncio.AbstractEventLoop, context: dict) -> None:
             nonlocal shutdown_failed
             if signals.cleaning:
+                exc = context.get("exception")
+                exc_name = type(exc).__name__ if exc is not None else "unknown"
+                if _is_nonfatal_transport_shutdown_context(context):
+                    logger.warning(
+                        "one-shot asyncio shutdown ignored non-fatal MCP transport teardown error (%s): %s",
+                        exc_name,
+                        context.get("message", ""),
+                    )
+                    return
                 shutdown_failed = True
-                logger.warning("one-shot asyncio shutdown failed")
+                logger.warning(
+                    "one-shot asyncio shutdown failed (%s): %s",
+                    exc_name,
+                    context.get("message", ""),
+                )
             elif previous is not None:
                 previous(event_loop, context)
             else:
@@ -231,6 +347,7 @@ def execute_source(
             else:
                 result = _run_async(_execute_document(source, writer), signals)
         except MachineInputError as error:
+            writer.schema_version = error.schema_version or writer.schema_version
             writer.request_id = error.request_id or writer.request_id
             result = _failure(writer, code=error.code, message=str(error), exit_code=2)
             result = replace(

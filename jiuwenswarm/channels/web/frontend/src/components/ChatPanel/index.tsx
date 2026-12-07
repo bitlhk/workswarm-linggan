@@ -90,6 +90,7 @@ import {
 } from '../../features/workspace/localFilePicker';
 import { useDesktopLocalFilePickerReady, useWelcomeBubblePosition } from '../../hooks';
 import { flushApplicationConversationHistory } from '../../applicationPlugins/ApplicationPluginOutlet';
+import { RsiConversationButton } from './RsiConversationButton';
 import { toast } from '../ui/Toast/toastStore';
 import { useOrganizationConversationKey } from '../../features/teamOrganization/conversation';
 import { useOrganizationProcessing } from '../../features/teamOrganization/processing';
@@ -231,6 +232,12 @@ interface ChatPanelProps {
   diagnosisActive?: boolean;
   /** 点击“轨迹分析”入口：打开诊断视图，再次点击回到对话。 */
   onToggleDiagnosis?: () => void;
+  /** 已安装的 RSI 应用插件 ID（优先 flash-rsi-lab，兼容 gear-rsi-lab）。 */
+  rsiPluginId?: string | null;
+  /** RSI 应用插件展示名称。 */
+  rsiPluginTitle?: string;
+  /** 点击头部 FlashRSI 优化按钮，将当前对话带入插件新建优化。 */
+  onOpenRsi?: () => void;
 }
 
 // 邀请指令只对 human_agent 成员存在（见 upsertHumanShareCommandFromEvent 的
@@ -1230,6 +1237,9 @@ export const ChatPanel = React.memo(function ChatPanel({
   diagnosisEntryAvailable = false,
   diagnosisActive = false,
   onToggleDiagnosis,
+  rsiPluginId = null,
+  rsiPluginTitle,
+  onOpenRsi,
 }: ChatPanelProps) {
   const { t } = useTranslation();
   const workMode = useWorkspaceStore((state) => state.workMode);
@@ -2327,6 +2337,14 @@ export const ChatPanel = React.memo(function ChatPanel({
             )}
           </div>
           <div className="chat-panel-header__actions" data-testid="chat-panel-header-actions">
+            {rsiPluginId && onOpenRsi && activeSessionId && activeSessionId !== NEW_CONVERSATION_ID && (
+              <RsiConversationButton
+                pluginId={rsiPluginId}
+                pluginTitle={rsiPluginTitle}
+                disabled={isProcessing}
+                onClick={onOpenRsi}
+              />
+            )}
             {diagnosisEntryAvailable && onToggleDiagnosis && (
               <button
                 type="button"
