@@ -36,9 +36,7 @@ whole function a no-op on repeat calls.
 from __future__ import annotations
 
 from typing import Any
-from time import monotonic
 import anyio
-from jiuwenswarm.server.runtime.mcp.crm_read_session import crm_read_config, usable_read_client
 
 from openjiuwen.core.common.logging import logger
 
@@ -77,6 +75,9 @@ def apply_mcp_call_timeout_patch(default_timeout: float = DEFAULT_CALL_TIMEOUT) 
             return float(stamped)
         return default_timeout
 
+    methods = {"list_tools": "tools/list", "call_tool": "tools/call",
+               "list_resources": "resources/list", "read_resource": "resources/read"}
+
     def _wrap_with_timeout(cls: type, name: str) -> None:
         if (cls, name) in _wrapped_methods:
             return
@@ -84,26 +85,33 @@ def apply_mcp_call_timeout_patch(default_timeout: float = DEFAULT_CALL_TIMEOUT) 
         orig = getattr(cls, name)
 
         async def wrapped(self, *args, **kwargs):
+            from jiuwenswarm.common.uag_session_recovery import governed, run_on_session
+
+            managed = cls is StreamableHttpClient and governed(self)
+            if name in ("read_resource", "list_resources") and not managed:
+                return await orig(self, *args, **kwargs)
             timeout = _resolve_timeout(self, kwargs.get("timeout"))
             # SSE re-defaults a missing timeout to 60s; forward ours.
             call_kwargs = {**kwargs, "timeout": timeout}
-            invoked_client = self
             try:
                 # anyio.fail_after (cancel scope) — NOT asyncio.wait_for: the
                 # latter runs the coroutine in a separate asyncio Task, which
                 # breaks anyio's cancel-scope invariants inside the MCP SDK
                 # transport and corrupts the session on healthy calls.
                 with anyio.fail_after(timeout):
-                    if getattr(self, "_jws_crm_config", None) is not None:
-                        tool = (args[0] if args else kwargs.get("tool_name")) if name == "call_tool" else None
-                        invoked_client = None
-                        async with usable_read_client(self, tool) as ready:
-                            invoked_client = ready
-                            return await orig(ready, *args, **call_kwargs)
+                    if managed:
+                        # Bypass the SDK's broad retry decorator, retaining its result conversion.
+                        once = orig.__wrapped__
+                        tool = args[0] if args else kwargs.get("tool_name")
+                        return await run_on_session(
+                            self, lambda session: once(self, *args, **call_kwargs),
+                            method=methods[name], timeout=timeout,
+                            tool_name=tool if name == "call_tool" else None,
+                        )
                     return await orig(self, *args, **call_kwargs)
             except TimeoutError:
-                if invoked_client is not self:
-                    # A private handshake or call timed out. Its context cleans it up.
+                if managed:
+                    # A late waiter cannot tear down another caller's recovery.
                     raise
                 logger.warning(
                     "[mcp-timeout] %s.%s timed out after %.1fs, releasing client: %s",
@@ -168,11 +176,7 @@ def apply_mcp_call_timeout_patch(default_timeout: float = DEFAULT_CALL_TIMEOUT) 
                 stamped = getattr(self, "_jws_call_timeout", None)
                 if isinstance(stamped, (int, float)) and stamped > 0:
                     kwargs["timeout"] = float(stamped)
-            started = monotonic()
-            connected = await orig(self, *args, **kwargs)
-            if connected and getattr(self, "_jws_crm_config", None) is not None:
-                self._jws_crm_started = started
-            return connected
+            return await orig(self, *args, **kwargs)
 
         setattr(cls, "connect", wrapped)
 
@@ -188,6 +192,10 @@ def apply_mcp_call_timeout_patch(default_timeout: float = DEFAULT_CALL_TIMEOUT) 
         _wrap_with_timeout(cls, "list_tools")
         _wrap_connect_with_config_timeout(cls)
 
+    for method in ("list_resources", "read_resource"):
+        if hasattr(StreamableHttpClient, method):
+            _wrap_with_timeout(StreamableHttpClient, method)
+
     # (B) Thread config.params["timeout_s"] (--timeout_s) onto each client so
     # (A) can pick it up. NOTE: if the browser-move client patch is applied
     # *after* this one it rebinds ToolMgr._create_client and would shadow this
@@ -196,9 +204,10 @@ def apply_mcp_call_timeout_patch(default_timeout: float = DEFAULT_CALL_TIMEOUT) 
 
     def _create_client_with_timeout(config):
         client = _orig_create_client(config)
-        if isinstance(client, StreamableHttpClient) and crm_read_config(config):
-            client._jws_crm_config = config
-        timeout_s = (getattr(config, "params", None) or {}).get("timeout_s")
+        params = getattr(config, "params", None) or {}
+        if isinstance(client, StreamableHttpClient):
+            setattr(client, "_jws_expiry_recovery", params.get("recover_expired_session", True) is True)
+        timeout_s = params.get("timeout_s")
         if isinstance(timeout_s, (int, float)) and timeout_s > 0:
             try:
                 # setattr (not attribute assignment): McpClient has no

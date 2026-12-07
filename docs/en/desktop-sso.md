@@ -112,3 +112,17 @@ headers. Verify resource bindings and membership for `linggan/WorkSwarm-Finance`
 before deployment; never alias or copy grants from an older workbench by name.
 
 While startup configuration is loading, the navigation and a workspace skeleton remain visible behind a translucent waiting layer. The background cannot be operated and business pages remain unmounted until initialization succeeds, then the actual page appears automatically.
+
+## MCP session expiry
+
+Session recovery defaults to enabled for Streamable HTTP servers in
+`JIUWENSWARM_UAG_ORIGINS`. Set the boolean `recover_expired_session: false` on an
+individual `mcp.servers` entry to disable it. No tool names or lease duration are
+required. The call's `timeout_s` covers waiting, reconnecting and retrying.
+
+The gateway must reject the request before dispatch with HTTP 404,
+`MCP_SESSION_EXPIRED`, `forwarded: false` and matching call IDs in the response
+header and body. The desktop checks the session, request and user credential
+before retrying once. Authentication failures, permission denials, ordinary 404s,
+lost responses and legacy `MCP_SESSION_INVALID` do not trigger a replay.
+Check the saved record before resubmitting an operation with an unknown outcome.
