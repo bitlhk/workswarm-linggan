@@ -4,6 +4,11 @@ on:
   push:
     branches: [feat/npm-plugin-import]
   workflow_dispatch:
+    inputs:
+      verify_gitcode:
+        description: Verify GitCode publishing credentials without rebuilding or uploading packages
+        type: boolean
+        default: false
   workflow_call:
 
 permissions:
@@ -14,7 +19,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify-gitcode:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_gitcode
+    runs-on: ubuntu-latest
+    environment: gitcode-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify GitCode Release read and write permissions
+        env:
+          GITCODE_RELEASE_TOKEN: ${{ secrets.GITCODE_RELEASE_TOKEN }}
+        run: python scripts/linggan_release.py probe-publish
   build:
+    if: github.event_name != 'workflow_dispatch' || !inputs.verify_gitcode
     runs-on: windows-2025
     timeout-minutes: 120
     env:

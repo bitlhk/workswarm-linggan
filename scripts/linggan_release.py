@@ -130,6 +130,31 @@ def api_request(base: str, token: str, route: str, method: str = "GET", payload:
         return json.load(response)
 
 
+def probe_publish() -> None:
+    """Verify publishing credentials by writing existing metadata back unchanged."""
+    config = load_build_config()
+    token = os.getenv("GITCODE_RELEASE_TOKEN", "").strip()
+    if not token:
+        raise ValueError("GITCODE_RELEASE_TOKEN is required in the publishing environment")
+    base = f"https://api.gitcode.com/api/v5/repos/{config.release_repo_owner}/{config.release_repo_name}"
+    tag = quote(config.release_version, safe="")
+    route = f"/releases/tags/{tag}"
+    before = api_request(base, token, route)
+    payload = {"name": before["name"], "body": before["body"]}
+    if before.get("release_status") in {"pre", "latest"}:
+        payload["release_status"] = before["release_status"]
+    api_request(base, token, f"/releases/{tag}", "PATCH", payload)
+    after = api_request(base, token, route)
+    for key in ("tag_name", "name", "body", "target_commitish", "release_status", "prerelease"):
+        if after.get(key) != before.get(key):
+            raise ValueError("GitCode credential probe changed release metadata unexpectedly")
+    old_assets = sorted((item["name"], item.get("size")) for item in before.get("assets", []))
+    new_assets = sorted((item["name"], item.get("size")) for item in after.get("assets", []))
+    if new_assets != old_assets:
+        raise ValueError("GitCode credential probe detected changed attachments")
+    print("GitCode Release credential probe passed: read/write access verified; metadata and attachments unchanged.")
+
+
 def publish(input_dir: Path) -> None:
     manifest = validate_delivery(input_dir)
     config = load_build_config()
@@ -187,7 +212,7 @@ def publish(input_dir: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["collect", "prepare", "publish", "validate-tag", "probe"])
+    parser.add_argument("command", choices=["collect", "prepare", "publish", "validate-tag", "probe", "probe-publish"])
     parser.add_argument("--platform", choices=["windows", "macos"])
     parser.add_argument("--input", type=Path)
     parser.add_argument("--output", type=Path)
@@ -204,6 +229,8 @@ def main() -> None:
             prepare(args.input, args.output)
         elif args.command == "publish" and args.input:
             publish(args.input)
+        elif args.command == "probe-publish":
+            probe_publish()
         elif args.command == "probe":
             from jiuwenswarm.common.linggan_release import NoLatestReleaseError, fetch_latest_release
             try:

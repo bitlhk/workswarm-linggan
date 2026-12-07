@@ -8,8 +8,8 @@ GitHub builds Windows x64 installer/portable packages and macOS arm64 DMGs. Rele
 
 1. Synchronize the source/workflows to the GitHub build repository and GitCode release repository. The same version tag must resolve to the same commit in both repositories.
 2. Create the protected GitHub Environment `gitcode-release` and its `GITCODE_RELEASE_TOKEN` secret. Use a dedicated GitCode publisher with access limited to the release repository. Configure permitted refs and required reviewers. GITHUB_TOKEN does not grant GitCode permissions.
-3. Commit the downstream version change, create the full version tag such as `0.2.9-linggan-0.0.1`, and push it to both repositories.
-4. GitHub tag pushes build and verify both platforms but do not publish. To upload, dispatch `Linggan GitCode release` on that exact tag with `publish` enabled.
+3. Commit the downstream version change without `[skip ci]`, create the full version tag, and push it to GitCode first, then GitHub.
+4. GitHub tag pushes build both platforms, verify the combined delivery, and publish to GitCode automatically. The tagged revision supplies the workflow; changing the GitHub default branch is unnecessary. Manual dispatch remains available where the workflow is registered.
 5. The collector verifies package provenance, size, and SHA-256; generates release-manifest.json and SHA256SUMS.txt; creates a GitCode prerelease and uploads all attachments. An existing release is never overwritten. Promote it manually on GitCode only after acceptance. Partial or failed uploads must not be promoted.
 
 Local commands in the repository Python environment:
@@ -21,6 +21,14 @@ python scripts/linggan_release.py probe
 ```
 
 The probe makes a read-only request to GitCode. It is anonymous unless an administrator injects the dedicated `GITCODE_RELEASE_READ_TOKEN` into the backend environment. Never embed it in the application or source. It does not reuse the legacy global token or browser cookies. A 403 proves only that this request was denied; authenticated verification is still required.
+
+To test the publishing Secret from a branch without building packages:
+
+```bash
+gh workflow run windows-build.yml --repo bitlhk/workswarm-linggan --ref release-linggan -f verify_gitcode=true
+```
+
+This mode runs `probe-publish` on Ubuntu, reads an existing release, writes its metadata back unchanged, and verifies metadata and attachment identities. It tests API read/write access without creating a release, uploading packages, or promoting latest. GitHub injects the repository Secret or the matching environment Secret; credentials are never printed.
 
 ## User updates and upstream merges
 

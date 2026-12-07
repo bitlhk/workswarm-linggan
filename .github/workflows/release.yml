@@ -64,7 +64,7 @@ jobs:
           retention-days: 7
   publish:
     needs: prepare
-    if: inputs.publish
+    if: github.event_name == 'push' || inputs.publish
     runs-on: ubuntu-latest
     environment: gitcode-release
     steps:

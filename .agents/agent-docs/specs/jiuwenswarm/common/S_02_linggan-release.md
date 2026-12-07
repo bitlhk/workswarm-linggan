@@ -31,7 +31,8 @@ files:
 - 读取版本必须完整匹配三段主线号-linggan-三段灵感号，主线优先再比较灵感数字，不接受 prerelease/pre/draft。公开状态不含凭证。
 - 更新面板通过 open_app_link 打开系统浏览器；网页使用新标签。浏览器 GitCode 登录不向 Swarm 后台提供授权。
 - 正式包名包含独立发行版本和平台架构，内部程序名、bundle identifier 和数据路径不变；原生数字版本保持平台合法格式。
-- GitHub 两端构建仅生成 Artifact。统一发布入口校验 tag/源码，要求 Windows 安装包、便携包、Mac arm64 DMG 来自相同 SHA，摘要和大小一致才上传 GitCode pre。目标 GitCode tag 必须已同步到该 SHA。没有自动推广 latest；同版本禁止覆盖。
+- GitHub 单端构建生成 Artifact；统一发布工作流在版本 tag 的 push 事件中自动构建、汇总并上传，在手动入口中由 publish 输入控制上传。目标 GitCode tag 必须先同步到同一 SHA。要求 Windows 安装包、便携包、Mac arm64 DMG 的版本、源码 SHA、摘要及大小一致才上传 GitCode pre。没有自动推广 latest；同版本禁止覆盖。标签中的工作流是执行来源，不要求更改默认分支。
+- 已注册的 Windows 工作流支持从 release-linggan 分支以 verify_gitcode=true 验证发布 Secret；此时跳过 Windows 打包，仅执行 Ubuntu 上的 probe-publish。该命令读取当前版本已有 Release，原样 PATCH 元数据并再次读取核对标题、正文、源码、状态和附件名/大小，不创建 Release 或替换附件。验证通过仅证明 Release API 读写能力，不代表已执行新的包上传。
 - CI 发行凭证只从受保护环境取得，不能嵌入安装包或日志；上传对象存储仅使用 API 返回的上传请求头，不能转发 GitCode 私人 Token；私人 API 不跟随重定向。
 
 - Windows CI 便携 ZIP 使用显式 SevenZipPath 创建，强制 UTF-8 文件名；用 .NET ZIP 目录确认必需程序和资源，覆盖中文及超长依赖路径。

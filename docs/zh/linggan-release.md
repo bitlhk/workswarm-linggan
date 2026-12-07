@@ -6,14 +6,14 @@ GitHub 只构建 Windows x64 安装包、便携包和 macOS arm64 DMG。发行�
 
 ## 首次配置
 
-1. 将工作流和源码同步到 GitHub 构建仓的默认分支，并同步到 GitCode 发行仓。两仓保持同一源码提交。
+1. 将工作流和源码同步到 GitHub 构建仓的 `release-linggan` 分支，并同步到 GitCode 发行仓。标签推送使用该版本中的工作流，不要求修改 GitHub 默认分支。
 2. GitHub 创建 `gitcode-release` Environment，配置发布凭证 `GITCODE_RELEASE_TOKEN`，限制可用分支/tag，并配置所需的人工审批。使用专用 GitCode 发布账号，只授权目标发行仓。GitHub GITHUB_TOKEN 不能用于 GitCode。
 3. 修改灵感版号后提交，在这个提交创建完整版本 tag，例如 `0.2.9-linggan-0.0.1`，同步到两个仓库。GitCode 必须已经能够解析该 tag 为相同 SHA；发布脚本拒绝不一致的源码。
 
 ## 构建和发布
 
-- 推送版本 tag 到 GitHub 自动执行两端构建和完整性验证，仅保留临时 Artifact，不自动上传 GitCode。
-- 需要上传时，在 GitHub Actions 选择 `Linggan GitCode release`，选择对应 tag，勾选 `publish`。不要选择普通分支。
+- 先把同一源码 tag 同步到 GitCode 发行仓，再推送 GitHub，自动执行两端构建、完整性校验及 GitCode 预发布上传。版本提交不要包含 `[skip ci]` 等跳过指令。
+- 统一工作流也保留手动 `publish` 输入；尚未注册的工作流不应以修改默认分支作为发布前置条件，直接使用版本 tag 的 push 入口。
 - 两端产物必须来自同一 SHA 和版本。统一脚本核对三份包的大小、SHA-256，生成 release-manifest.json 和 SHA256SUMS.txt。
 - 发布 job 取得附件上传地址，以 PUT 上传 GitCode。发布保持 `pre`，验证附件注册和大小后结束，不自动改为 latest。
 - 验收包后，在 GitCode 将预发布版设为正式最新版本。失败或缺包的版本不得推广；已存在的版本不覆盖，修复需要新版本号。
@@ -27,6 +27,14 @@ python scripts/linggan_release.py probe
 ```
 
 probe 读取真实 GitCode latest API，不会发布。默认匿名；如管理员需要验证私有仓读取，在后端进程环境中注入专用 `GITCODE_RELEASE_READ_TOKEN`，不要写入源码、安装包或前端。它不使用旧全局默认 Token，也不接收浏览器 Cookie。403 只能说明请求被拒绝，需凭有效凭证进一步确认原因。
+
+仅验证 GitHub 发布凭证时，可从已有注册的 Windows 工作流按分支执行：
+
+```bash
+gh workflow run windows-build.yml --repo bitlhk/workswarm-linggan --ref release-linggan -f verify_gitcode=true
+```
+
+该模式在 Ubuntu runner 中运行 `probe-publish`，跳过安装包构建。它读取当前版本的已有 Release、原样写回标题/说明/发行状态并复核，验证 Secret 的 API 读写能力；不创建版本、不上传或替换附件，也不提升 latest。仓库级 Secret 或同名 `gitcode-release` 环境 Secret 均由 GitHub 注入，日志不输出凭证。
 
 ## 用户更新
 

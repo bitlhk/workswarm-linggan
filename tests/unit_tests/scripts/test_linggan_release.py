@@ -239,7 +239,7 @@ def test_release_workflow_waits_for_both_builds_and_gates_publish():
     assert set(jobs["prepare"]["needs"]) == {"windows", "macos"}
     assert jobs["publish"]["needs"] == "prepare"
     assert jobs["publish"]["environment"] == "gitcode-release"
-    assert jobs["publish"]["if"] == "inputs.publish"
+    assert jobs["publish"]["if"] == "github.event_name == 'push' || inputs.publish"
     for target in ("windows", "macos"):
         child = yaml.load((root / jobs[target]["uses"].removeprefix("./")).read_text(), Loader=yaml.BaseLoader)
         assert "workflow_call" in child["on"]
@@ -247,6 +247,65 @@ def test_release_workflow_waits_for_both_builds_and_gates_publish():
         assert "linggan_release.py collect" in commands
         assert "verify_desktop_tls_bundle.py" not in commands
         assert "verify_attachment_bundle.py" not in commands
+
+
+def test_branch_dispatch_can_probe_credentials_without_building():
+    workflow = yaml.load((build_config.PROJECT_ROOT / ".github/workflows/windows-build.yml").read_text(),
+                         Loader=yaml.BaseLoader)
+    assert workflow["on"]["workflow_dispatch"]["inputs"]["verify_gitcode"]["default"] == "false"
+    assert workflow["jobs"]["build"]["if"] == "github.event_name != 'workflow_dispatch' || !inputs.verify_gitcode"
+    probe = workflow["jobs"]["verify-gitcode"]
+    assert probe["environment"] == "gitcode-release"
+    assert probe["if"] == "github.event_name == 'workflow_dispatch' && inputs.verify_gitcode"
+    assert probe["steps"][-1]["run"] == "python scripts/linggan_release.py probe-publish"
+
+
+def test_publish_probe_requires_explicit_secret(monkeypatch):
+    monkeypatch.delenv("GITCODE_RELEASE_TOKEN", raising=False)
+    with pytest.raises(ValueError, match="GITCODE_RELEASE_TOKEN is required"):
+        delivery.probe_publish()
+
+
+def test_publish_probe_stops_when_credentials_are_denied(monkeypatch):
+    monkeypatch.setenv("GITCODE_RELEASE_TOKEN", "denied-secret")
+    calls = []
+
+    def denied(base, token, route, method="GET", payload=None):
+        calls.append(method)
+        raise HTTPError(base + route, 403, "denied", {}, None)
+
+    monkeypatch.setattr(delivery, "api_request", denied)
+    with pytest.raises(HTTPError):
+        delivery.probe_publish()
+    assert calls == ["GET"]
+
+
+@pytest.mark.parametrize("changed", [None, "metadata", "attachment"])
+def test_publish_probe_preserves_existing_release_and_attachments(monkeypatch, changed):
+    monkeypatch.setenv("GITCODE_RELEASE_TOKEN", "probe-secret")
+    release = {"tag_name": "test", "name": "Release", "body": "Notes", "release_status": "pre",
+               "target_commitish": "a" * 40, "prerelease": True,
+               "assets": [{"name": "installer.exe", "size": 123}]}
+    calls = []
+
+    def api(base, token, route, method="GET", payload=None):
+        assert token == "probe-secret"
+        calls.append((method, route, payload))
+        result = json.loads(json.dumps(release))
+        if len(calls) == 3 and changed == "metadata":
+            result["body"] = "Changed"
+        if len(calls) == 3 and changed == "attachment":
+            result["assets"][0]["size"] = 456
+        return result
+
+    monkeypatch.setattr(delivery, "api_request", api)
+    if changed:
+        with pytest.raises(ValueError, match="changed|unexpectedly"):
+            delivery.probe_publish()
+    else:
+        delivery.probe_publish()
+    assert [method for method, _, _ in calls] == ["GET", "PATCH", "GET"]
+    assert calls[1][2] == {"name": "Release", "body": "Notes", "release_status": "pre"}
 
 
 @pytest.mark.parametrize("header,expected", [("120", 120), ("invalid", None), ("", None),
