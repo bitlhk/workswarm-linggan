@@ -29,6 +29,22 @@ files:
 
 # 灵感版独立身份、GitHub 构建与 GitCode 预发布
 
+## 2026-12-07 灵感版 0.0.2 发布准备
+
+用户明确要求将 release-linggan 同步到 GitHub，构建并发布灵感版 0.0.2。
+以 origin/release-linggan 的 ee584cd5a 为基线建立独立工作区，保留主工作区
+未提交的 Trace 扩展改动；本版不包含那些尚未进入发布分支的内容。
+主线版本保持 0.2.9，仅更新 tool.jiuwenswarm.release.version 到 0.0.2 并
+执行 build_config.py --sync。同步发行相关测试的当前版本预期，并新增双语版本说明。
+
+Windows 本地 Python 验证：118 项通过、1 项跳过；另 1 项 macOS TLS 证书
+fixture 用例依赖 /usr/bin/openssl，当前 Windows 无法执行。该限制不是打包
+成功的证据，最终以两端 runner 的真实构建和包内验证为准。
+Electron 登录缓存与 macOS 菜单测试 16 项通过。
+GitHub 未配置 gitcode-release environment；本轮通过现有 Windows/macOS
+workflow_dispatch 构建同一提交，下载产物后按既有 prepare/publish 契约校验及发布。
+不得覆盖 0.0.1 或把单端成功视为双端完成。CI 结果及来源链接随最终发行说明保留。
+
 2026-12-02 补充：实机发现 updater.* 仍由独立网关的主线副本处理，已新增应用组合入口并完成真实注册 handler、WebSocket 及桌面验证，81 项测试通过。根因及重启证据见 B_20261202_0917_gateway-release-updater；此前应用更新器单测不代表消费链路已接通。本轮未提交或重新发布。
 
 用户明确选择先完成独立版本和发布构建，用户下载先跳到 GitCode 浏览器登录，暂不实现代理、OAuth 或应用内自动下载。本轮接续 D-20261201-0957-linggan-desktop-release 的首期范围。
