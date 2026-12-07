@@ -93,10 +93,13 @@ async def desk(monkeypatch):
     monkeypatch.setattr(call_timeout_patch, "_PATCHED", call_timeout_patch._PATCHED)
     monkeypatch.setattr(call_timeout_patch, "_wrapped_methods", set(call_timeout_patch._wrapped_methods))
     for cls in (StreamableHttpClient, SseClient):
-        for name in ("list_tools", "call_tool", "connect", "read_resource", "list_resources"):
+        for name in ("list_tools", "call_tool", "connect", "disconnect", "read_resource", "list_resources"):
             if not hasattr(cls, name):
                 continue
             monkeypatch.setattr(cls, name, getattr(cls, name))
+    monkeypatch.setattr(ToolMgr, "release", ToolMgr.release)
+    transport_cls = streamable_http.StreamableHTTPTransport
+    monkeypatch.setattr(transport_cls, "terminate_session", transport_cls.terminate_session)
     monkeypatch.setattr(ToolMgr, "_create_client", staticmethod(ToolMgr._create_client))
     call_timeout_patch.apply_mcp_call_timeout_patch()
     client = StreamableHttpClient(URL, name="test")
