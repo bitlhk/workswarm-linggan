@@ -39,6 +39,13 @@ Ubuntu job，使用 GitHub Secret 读取并原样写回当前版本已有 Releas
 源码、状态与附件名/大小。该检查不上传安装包，不覆盖 0.0.2，不创建测试版本。
 更新相应单元测试、当前契约与双语发布说明；本轮不修改已发布版本标签。
 
+验证：发行脚本回归 44 项通过（7.85 秒）。提交 c8fcdd3fe 后直接从
+release-linggan dispatch 已注册 Windows 工作流，run 47835420614 成功；
+verify-gitcode job 在 Ubuntu 使用 GitHub Secret 完成 Release GET / 原样 PATCH /
+GET 核对，安装包 build job 按预期跳过。GitCode 凭证可读写，未新建或重传安装包；
+此结果不冒充新版本全链路上传测试。默认分支仍为 test/mcp-file-bridge。
+自动上传的事件条件已改为 tag push 或显式 publish，下一次发行标签须包含此提交。
+
 ## 2026-12-07 灵感版 0.0.2 发布准备
 
 用户明确要求将 release-linggan 同步到 GitHub，构建并发布灵感版 0.0.2。
