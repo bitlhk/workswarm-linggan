@@ -189,6 +189,29 @@ async def test_slow_handshake_uses_remaining_deadline_on_sdk_owner(desk, monkeyp
     assert counts["2", "tools/call"] == 0
 
 
+async def test_late_joiner_can_finish_after_first_handshake_budget_expires(desk, monkeypatch):
+    client, state, counts = desk
+    state["expire"].add("1")
+    started = asyncio.Event()
+    connect = client._do_connect
+
+    async def delayed_once(*, timeout):
+        if not started.is_set():
+            started.set()
+            await asyncio.sleep(timeout + .02)
+            return False
+        return await connect(timeout=timeout)
+
+    monkeypatch.setattr(client, "_do_connect", delayed_once)
+    short = asyncio.create_task(client.call_tool(TOOL, {}, timeout=.25))
+    await asyncio.wait_for(started.wait(), 1)
+    long = asyncio.create_task(client.call_tool(TOOL, {}, timeout=3))
+    results = await asyncio.gather(short, long, return_exceptions=True)
+    assert isinstance(results[0], TimeoutError)
+    assert "result-ok" in str(results[1])
+    assert counts["1", "tools/call"] == counts["2", "tools/call"] == 1
+
+
 async def test_second_expiry_returns_error(desk):
     client, state, counts = desk
     state["expire"].update({"1", "2"})
@@ -237,6 +260,43 @@ async def test_reconnect_preserves_accepted_call_and_survives_cancelled_waiter(d
     state["release"].set()
     assert "accepted on first session" in str(await running)
     assert "result-ok" in str(await next_caller)
+    assert state["id"] == 2 and counts["2", "tools/call"] == 1
+
+
+@pytest.mark.parametrize("join_running_refresh", [False, True], ids=["after-timeout", "during-refresh"])
+async def test_short_waiter_does_not_interrupt_accepted_write_or_long_waiter(desk, join_running_refresh):
+    client, state, counts = desk
+    await client.list_tools(timeout=2)
+    state.update(accepted=asyncio.Event(), release=asyncio.Event())
+    write = asyncio.create_task(client.call_tool("update_product", {"slow": True}, timeout=5))
+    await asyncio.wait_for(state["accepted"].wait(), 1)
+    state["expire"].add("1")
+    short = asyncio.create_task(client.call_tool(TOOL, {}, timeout=.25))
+    generation = client._jws_uag_generation
+    long = None
+    try:
+        async with asyncio.timeout(1):
+            while generation.renewal is None:
+                await asyncio.sleep(.005)
+        if join_running_refresh:
+            long = asyncio.create_task(client.call_tool(TOOL, {}, timeout=3))
+        with pytest.raises(TimeoutError):
+            await short
+        if long is None:
+            long = asyncio.create_task(client.call_tool(TOOL, {}, timeout=3))
+        await asyncio.wait({long}, timeout=.15)
+        assert not long.done()
+        assert state["id"] == 1
+        assert client._jws_uag_generation is generation
+        assert generation.active == 1
+    finally:
+        state["release"].set()
+        pending = [write, short]
+        if long is not None:
+            pending.append(long)
+        await asyncio.gather(*pending, return_exceptions=True)
+    assert "accepted on first session" in str(write.result())
+    assert "result-ok" in str(long.result())
     assert state["id"] == 2 and counts["2", "tools/call"] == 1
 
 

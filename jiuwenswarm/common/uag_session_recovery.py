@@ -86,25 +86,49 @@ class _Generation:
         self.drained = asyncio.Event()
         self.drained.set()
         self.renewal: asyncio.Task | None = None
-        self.disconnected = False
+        self.needs_refresh = False
+        self._waiters: dict[object, float] = {}
 
-    async def renew(self, client: Any, deadline: float) -> bool:
-        async with asyncio.timeout_at(deadline):
-            await self.drained.wait()
-            if client._stopping:
-                return False
+    async def renew(self, client: Any) -> bool:
+        # Each active call and each waiter has its own fail_after scope.
+        # A waiter timing out must not cancel the drain or reset its counter.
+        await self.drained.wait()
+        loop = asyncio.get_running_loop()
+        while self._waiters and not client._stopping:
             if client._session is not self.session and client._session is not None:
                 return True
-            remaining = deadline - asyncio.get_running_loop().time()
-            return remaining > 0 and await client.reconnect(timeout=remaining)
+            deadline = max(self._waiters.values())
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                return False
+            # The SDK owner bounds teardown and handshake with this budget.
+            # A later joiner can outlive a handshake already in progress.
+            try:
+                if await client.reconnect(timeout=remaining):
+                    return True
+            except TimeoutError:
+                if loop.time() < deadline:
+                    raise
+            # A fast failure is not a budget expiry. Never retry it here.
+            if loop.time() < deadline:
+                return False
+        return False
 
     async def refresh(self, client: Any, deadline: float) -> None:
-        if self.renewal is None or (self.disconnected and self.renewal.done()):
-            self.renewal = asyncio.create_task(self.renew(client, deadline))
-            # A cancelled caller may leave no waiter to retrieve the exception.
-            self.renewal.add_done_callback(lambda task: None if task.cancelled() else task.exception())
-        if not await asyncio.shield(self.renewal):
-            raise RuntimeError("MCP connector could not reconnect")
+        self.needs_refresh = True
+        waiter = object()
+        self._waiters[waiter] = deadline
+        try:
+            if self.renewal is None or self.renewal.done():
+                self.renewal = asyncio.create_task(self.renew(client))
+                # A cancelled caller may leave no waiter to retrieve the exception.
+                self.renewal.add_done_callback(lambda task: None if task.cancelled() else task.exception())
+            if not await asyncio.shield(self.renewal):
+                if asyncio.get_running_loop().time() >= deadline:
+                    raise TimeoutError
+                raise RuntimeError("MCP connector could not reconnect")
+        finally:
+            del self._waiters[waiter]
 
 
 def renewal_pending(client: Any) -> bool:
@@ -122,7 +146,7 @@ async def run_on_session(client: Any, operation: Callable[[Any], Awaitable[T]], 
             if renewal_pending(client):
                 await client._jws_uag_generation.refresh(client, deadline)
             previous = getattr(client, "_jws_uag_generation", None)
-            if isinstance(previous, _Generation) and previous.disconnected and previous.session is client._session:
+            if isinstance(previous, _Generation) and previous.needs_refresh and previous.session is client._session:
                 await previous.refresh(client, deadline)
             session = client._session
             if session is None and client._lazy_reconnect and not client._stopping:
@@ -132,7 +156,7 @@ async def run_on_session(client: Any, operation: Callable[[Any], Awaitable[T]], 
             if session is None or client._stopping:
                 raise RuntimeError("MCP connector is disconnected")
             state = getattr(client, "_jws_uag_generation", None)
-            if state is None or state.session is not session or state.renewal is not None:
+            if state is None or state.session is not session:
                 state = client._jws_uag_generation = _Generation(session)
             state.active += 1
             state.drained.clear()
@@ -146,7 +170,7 @@ async def run_on_session(client: Any, operation: Callable[[Any], Awaitable[T]], 
                     raise
             except (httpx.TransportError, ConnectionError, EOFError, BrokenResourceError, ClosedResourceError, EndOfStream):
                 # Never resend a request with unknown outcome. Repair on the next call.
-                state.disconnected = True
+                state.needs_refresh = True
                 raise
             finally:
                 replay_identity.reset(token)
