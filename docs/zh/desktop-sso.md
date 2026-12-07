@@ -91,3 +91,5 @@ UAG 必须自行验证凭据及授权；本仓没有修改 UAG，不能仅凭身
 桌面端对 `JIUWENSWARM_UAG_ORIGINS` 中的 Streamable HTTP 服务默认启用会话恢复。新增服务不需要登记工具名或设置会话寿命。在单个 `mcp.servers` 条目设置布尔值 `recover_expired_session: false` 可关闭恢复。`timeout_s` 覆盖每次调用的等待、重新连接和重试。
 
 网关须在转发前返回 HTTP 404、`MCP_SESSION_EXPIRED` 和 `forwarded: false`，并在响应头和正文提供一致的调用号。桌面端核对原会话、请求和本人凭据后最多重试一次。登录失效、权限不足、普通 404、响应丢失和旧版 `MCP_SESSION_INVALID` 不触发自动重试。提交结果不明时请先查询记录，避免重复提交。
+
+退出时，后端并行关闭已注册的 MCP 连接。HTTP/SSE 断开阶段默认向 SDK 提供 2.5 秒预算，Streamable HTTP 的结束会话 DELETE 最多等待 1.5 秒；关闭被取消时停止 SDK 连接管理任务。这些是连接清理时限，工具调用继续使用原有的单次超时预算及过期恢复规则。

@@ -37,17 +37,18 @@ generated: true
 | [jiuwenswarm/server/control](#module-21) |
 | [jiuwenswarm/server/runtime](#module-22) |
 | [jiuwenswarm/server/runtime/agent_adapter](#module-23) |
-| [jiuwenswarm/server/runtime/skill](#module-24) |
-| [jiuwenswarm/server/supervisor](#module-25) |
-| [jiuwenswarm/server/worker](#module-26) |
-| [scripts](#module-27) |
-| [tests/fixtures/ttse_plugin](#module-28) |
-| [tests/unit_tests/agentserver](#module-29) |
-| [tests/unit_tests/gateway](#module-30) |
-| [tests/unit_tests/personal_context](#module-31) |
-| [tests/unit_tests/server](#module-32) |
-| [tests/unit_tests/server/extensions](#module-33) |
-| [未分类](#module-34) |
+| [jiuwenswarm/server/runtime/mcp](#module-24) |
+| [jiuwenswarm/server/runtime/skill](#module-25) |
+| [jiuwenswarm/server/supervisor](#module-26) |
+| [jiuwenswarm/server/worker](#module-27) |
+| [scripts](#module-28) |
+| [tests/fixtures/ttse_plugin](#module-29) |
+| [tests/unit_tests/agentserver](#module-30) |
+| [tests/unit_tests/gateway](#module-31) |
+| [tests/unit_tests/personal_context](#module-32) |
+| [tests/unit_tests/server](#module-33) |
+| [tests/unit_tests/server/extensions](#module-34) |
+| [未分类](#module-35) |
 
 <a id="module-1"></a>
 
@@ -262,6 +263,14 @@ generated: true
 
 <a id="module-24"></a>
 
+## jiuwenswarm/server/runtime/mcp
+
+| ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
+|---|---|---|---|---|---|---|
+| [B_20261207_2031_restore-mcp-shutdown-protection](jiuwenswarm/server/runtime/mcp/B_20261207_2031_restore-mcp-shutdown-protection.md) | B | 恢复回退时移除的 MCP 关闭保护 | EagleZhou | jiuwenswarm/server/runtime/mcp | jiuwenswarm/server/runtime/mcp/call_timeout_patch.py, tests/unit_tests/agentserver/mcp/test_shutdown_patch.py, docs/zh/desktop-sso.md, docs/en/desktop-sso.md | 无独立 D：用户确认恢复既有独立关闭保护，不新增特性方案或恢复 FlashRSI 集成。 |
+
+<a id="module-25"></a>
+
 ## jiuwenswarm/server/runtime/skill
 
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
@@ -269,7 +278,7 @@ generated: true
 | [B_20261103_0936_skill-action-param-type-validation](jiuwenswarm/server/runtime/skill/B_20261103_0936_skill-action-param-type-validation.md) | B | 技能安装/更新/卸载入口参数类型校验缺失修复 | openjiuwen_ai | jiuwenswarm/server/runtime/skill | jiuwenswarm/server/runtime/skill/skill_manager.py, tests/unit_tests/agentserver/test_skill_manager_enterprise_state.py | 无独立 D：三个入口的参数契约（string 标识、boolean force）已由前端 webHttpClient 与 EnterpriseSkillSourcePanel 既有调用形态声明，本次为入口 类型校验层缺失的补接，无独立设计。 |
 | [B_20261116_1412_skill-import-validation-and-list](jiuwenswarm/server/runtime/skill/B_20261116_1412_skill-import-validation-and-list.md) | B | 技能导入元数据与 ZIP 路径安全校验修复 | zhangzhongteng | jiuwenswarm/server/runtime/skill | jiuwenswarm/server/runtime/skill/skill_manager.py, tests/unit_tests/agentserver/test_skills_import_upload_and_knowledge.py, tests/unit_tests/agentserver/test_skill_manager_path_safety.py, tests/unit_tests/agentserver/test_skill_manager_clawhub_owner_handle.py, tests/unit_tests/test_app_web_skill_upload.py, docs/zh/技能.md, docs/en/Skills.md | 无独立 D：用户确认统一个人版技能导入和市场安装的元数据校验，并修复 ZIP 原始文件名及路径检查；无独立设计。 |
 
-<a id="module-25"></a>
+<a id="module-26"></a>
 
 ## jiuwenswarm/server/supervisor
 
@@ -277,7 +286,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261107_1505_6226-forwarding-replay](jiuwenswarm/server/supervisor/B_20261107_1505_6226-forwarding-replay.md) | B | 历史回放触发转发队列溢出及前端计时不收尾 | kdgmpw | jiuwenswarm/server/supervisor, jiuwenswarm/channels/web/frontend | jiuwenswarm/server/supervisor/runtime_supervisor.py, jiuwenswarm/channels/web/frontend/src/hooks/useWebSocket.ts, tests/unit_tests/agentserver/test_supervisor_forwarding.py, jiuwenswarm/channels/web/frontend/tests/sessionInput.test.mjs | 无独立 D：对现有有界转发及前端终态处理的小范围修复，无独立设计。 |
 
-<a id="module-26"></a>
+<a id="module-27"></a>
 
 ## jiuwenswarm/server/worker
 
@@ -285,7 +294,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261105_1518_worker-dispatch-slot-accounting](jiuwenswarm/server/worker/B_20261105_1518_worker-dispatch-slot-accounting.md) | B | Worker 派发容量排除已返回的 handler | kdgmpw | jiuwenswarm/server/worker | jiuwenswarm/server/worker/event_store.py | 无独立 D：按会话中确认的最小修复方案调整 Worker 内部计数。 |
 
-<a id="module-27"></a>
+<a id="module-28"></a>
 
 ## scripts
 
@@ -295,7 +304,7 @@ generated: true
 | [B_20261118_1150_memory-frozen-registration](scripts/B_20261118_1150_memory-frozen-registration.md) | B | 修复冻结后端中 JiuwenMemory 动态实现漏包 | ToNy_St4rk | scripts | scripts/jiuwenswarm.spec, scripts/memory_bundle.py, scripts/verify_memory_bundle.py, scripts/build-exe.ps1, scripts/build-exe.bat, scripts/build-electron-exe.ps1, scripts/build-macos.sh, scripts/build-electron-exe.sh, tests/unit_tests/scripts/test_memory_bundle.py | 无独立 D：按已确认的发布包故障进行局部打包修复，不改变 Memory 的公共接口或运行时配置契约。 |
 | [B_20261207_0928_frozen-python-stdlib-path](scripts/B_20261207_0928_frozen-python-stdlib-path.md) | B | 修复冻结 Python 入口覆盖标准库搜索路径 | EagleZhou | scripts | scripts/jiuwenswarm_exe_entry.py, scripts/verify_frozen_shell.py, tests/unit_tests/test_exe_module_dispatch.py, docs/zh/desktop-macos-tls-edit-fix.md | 无独立 D：按 PR #7 的未完成评审意见修复冻结入口，不新增独立设计或改变已支持的启动模式。 |
 
-<a id="module-28"></a>
+<a id="module-29"></a>
 
 ## tests/fixtures/ttse_plugin
 
@@ -303,7 +312,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261031_1006_ttse-runtime-fixture](tests/unit_tests/agentserver/B_20261031_1006_ttse-runtime-fixture.md) | B | TTSE runtime UT 使用版本化夹具修复整批 setup error | xinyang_bali | tests/unit_tests/agentserver, tests/unit_tests/server/extensions, tests/fixtures/ttse_plugin, scripts | tests/unit_tests/agentserver/test_ttse_plugin_runtime.py, tests/unit_tests/server/extensions/test_ttse_plugin_package.py, tests/unit_tests/conftest.py, tests/fixtures/ttse_plugin/manifest.json, tests/fixtures/ttse_plugin/config.yaml, tests/fixtures/ttse_plugin/rails/ttse_plugin_rail.py, scripts/package_ttse_plugin.py | 无独立 D：修复用户报告的 CI 测试数据缺失，保持现有 plugin_runtime v1 与生产默认打包路径，无独立 D。 |
 
-<a id="module-29"></a>
+<a id="module-30"></a>
 
 ## tests/unit_tests/agentserver
 
@@ -313,7 +322,7 @@ generated: true
 | [B_20261031_1048_ttse-core-dependent-ut](tests/unit_tests/agentserver/B_20261031_1048_ttse-core-dependent-ut.md) | B | 暂时移除依赖未合入 core 工厂能力的插件 UT | xinyang_bali | tests/unit_tests/agentserver | tests/unit_tests/agentserver/test_ttse_plugin_runtime.py | 无独立 D：用户明确要求暂时删除依赖 core 的相关 UT，不调整依赖或运行实现，无独立 D。 |
 | [B_20261116_1701_my-plugin-installed-only](jiuwenswarm/server/runtime/B_20261116_1701_my-plugin-installed-only.md) | B | 未安装插件草稿混入我的扩展并显示安装按钮 | lizhiyuan | jiuwenswarm/server/runtime, jiuwenswarm/channels/web/frontend, tests/unit_tests/agentserver | jiuwenswarm/server/runtime/extension_package_manager.py, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MarketplacePage.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MyMarketCard.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MarketCard.tsx, jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/PluginDetailPage.tsx, tests/unit_tests/server/extensions/test_extension_package_hub.py, jiuwenswarm/channels/web/frontend/tests/pluginMineActions.test.mjs, jiuwenswarm/channels/web/frontend/tests/pluginDetailInstall.test.mjs, jiuwenswarm/channels/web/frontend/tests/pluginInstallConcurrency.test.mjs, tests/unit_tests/agentserver/test_paid_search_configuration.py, tests/unit_tests/agentserver/test_deep_adapter_empty_run_guard.py | 无独立 D：用户在本次对话明确确认插件列表归属及按钮策略，属于现有市场行为的小范围修复，无独立设计文档。 |
 
-<a id="module-30"></a>
+<a id="module-31"></a>
 
 ## tests/unit_tests/gateway
 
@@ -321,7 +330,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261031_1038_cron-migration-ut](tests/unit_tests/B_20261031_1038_cron-migration-ut.md) | B | cron 会话迁移的实时流测试与类清点兼容修复 | kdgmpw | tests/unit_tests/gateway, tests/unit_tests/personal_context | tests/unit_tests/gateway/test_cron_live_bus.py, tests/unit_tests/personal_context/test_closed_class_inventory.py | 无独立 D：对现有测试契约和解释器兼容性的小范围修复，无独立设计。 |
 
-<a id="module-31"></a>
+<a id="module-32"></a>
 
 ## tests/unit_tests/personal_context
 
@@ -329,7 +338,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261031_1038_cron-migration-ut](tests/unit_tests/B_20261031_1038_cron-migration-ut.md) | B | cron 会话迁移的实时流测试与类清点兼容修复 | kdgmpw | tests/unit_tests/gateway, tests/unit_tests/personal_context | tests/unit_tests/gateway/test_cron_live_bus.py, tests/unit_tests/personal_context/test_closed_class_inventory.py | 无独立 D：对现有测试契约和解释器兼容性的小范围修复，无独立设计。 |
 
-<a id="module-32"></a>
+<a id="module-33"></a>
 
 ## tests/unit_tests/server
 
@@ -337,7 +346,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261110_1849_group-lock-cancellation](jiuwenswarm/server/runtime/B_20261110_1849_group-lock-cancellation.md) | B | 群任务取消期间等待文件锁清理完成 | ShowHsiang | jiuwenswarm/server/runtime, tests/unit_tests/server | jiuwenswarm/server/runtime/group_service.py, tests/unit_tests/server/test_group_lock.py, tests/conftest.py | 无独立 D：修复现有群锁的取消清理契约，不新增管理器或调整任务并发策略。 |
 
-<a id="module-33"></a>
+<a id="module-34"></a>
 
 ## tests/unit_tests/server/extensions
 
@@ -345,7 +354,7 @@ generated: true
 |---|---|---|---|---|---|---|
 | [B_20261031_1006_ttse-runtime-fixture](tests/unit_tests/agentserver/B_20261031_1006_ttse-runtime-fixture.md) | B | TTSE runtime UT 使用版本化夹具修复整批 setup error | xinyang_bali | tests/unit_tests/agentserver, tests/unit_tests/server/extensions, tests/fixtures/ttse_plugin, scripts | tests/unit_tests/agentserver/test_ttse_plugin_runtime.py, tests/unit_tests/server/extensions/test_ttse_plugin_package.py, tests/unit_tests/conftest.py, tests/fixtures/ttse_plugin/manifest.json, tests/fixtures/ttse_plugin/config.yaml, tests/fixtures/ttse_plugin/rails/ttse_plugin_rail.py, scripts/package_ttse_plugin.py | 无独立 D：修复用户报告的 CI 测试数据缺失，保持现有 plugin_runtime v1 与生产默认打包路径，无独立 D。 |
 
-<a id="module-34"></a>
+<a id="module-35"></a>
 
 ## 未分类
 

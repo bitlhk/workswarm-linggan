@@ -126,3 +126,9 @@ header and body. The desktop checks the session, request and user credential
 before retrying once. Authentication failures, permission denials, ordinary 404s,
 lost responses and legacy `MCP_SESSION_INVALID` do not trigger a replay.
 Check the saved record before resubmitting an operation with an unknown outcome.
+
+On exit, the backend closes registered MCP clients concurrently. HTTP/SSE
+disconnect passes a default 2.5-second teardown budget to the SDK, and Streamable
+HTTP session-termination DELETE waits at most 1.5 seconds. Cancelling disconnect
+also stops the SDK connection owner. These cleanup limits are separate from the
+existing per-call deadlines and verified-expiry recovery rules.
