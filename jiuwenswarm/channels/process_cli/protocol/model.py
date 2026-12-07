@@ -33,15 +33,6 @@ JsonObject: TypeAlias = Mapping[str, JsonValue]
 
 _AGENT_NAME = re.compile(r"[A-Za-z0-9_-]{3,50}\Z")
 _TOOL_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}\Z")
-_EQUIPMENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}\Z")
-
-
-def _equipment_id(name: str, value: object, *, allow_empty: bool = False) -> str:
-    if allow_empty and value == "":
-        return ""
-    if not isinstance(value, str) or not _EQUIPMENT_ID.fullmatch(value):
-        raise ValueError(f"{name} must be a registered equipment identifier")
-    return value
 
 
 class SingleAgentMode(str, Enum):
@@ -396,8 +387,6 @@ class OneShotRunInput:  # pylint: disable=too-many-instance-attributes
     model: str | None = None
     skills: tuple[str, ...] | None = None
     mcp: tuple[str, ...] | None = None
-    plugin_names: tuple[str, ...] | None = None
-    agent_template_name: str | None = None
     permissions: JsonObject | None = None
     output_schema: JsonObject | None = None
     max_turns: int | None = None
@@ -434,30 +423,6 @@ class OneShotRunInput:  # pylint: disable=too-many-instance-attributes
             value = getattr(self, name)
             if value is not None:
                 object.__setattr__(self, name, _string_tuple(name, value))
-        if self.schema_version == "0.1" and (
-            self.plugin_names is not None or self.agent_template_name is not None
-        ):
-            raise ValueError("equipment selection requires schema_version 0.2")
-        if self.schema_version == "0.2":
-            if self.plugin_names is not None:
-                names = _string_tuple("plugin_names", self.plugin_names)
-                for name in names:
-                    _equipment_id("plugin_names", name)
-                object.__setattr__(self, "plugin_names", names)
-            if self.agent_template_name is not None:
-                object.__setattr__(
-                    self,
-                    "agent_template_name",
-                    _equipment_id(
-                        "agent_template_name", self.agent_template_name, allow_empty=True
-                    ),
-                )
-            if self.agent is not None and self.agent_template_name:
-                raise ValueError(
-                    "agent and agent_template_name cannot both select an agent"
-                )
-            for name in self.mcp or ():
-                _equipment_id("mcp", name)
         if self.permissions is not None:
             policy = _strict_object(
                 "permissions", self.permissions, allowed=frozenset({"tools"})
@@ -518,7 +483,7 @@ class OneShotRunInput:  # pylint: disable=too-many-instance-attributes
     def to_dict(self) -> dict[str, Any]:
         """Return the complete one-shot input record."""
 
-        result = {
+        return {
             "schema_version": self.schema_version,
             "type": "run",
             "request_id": self.request_id,
@@ -543,12 +508,6 @@ class OneShotRunInput:  # pylint: disable=too-many-instance-attributes
             ),
             "timeout_seconds": self.timeout_seconds,
         }
-        if self.schema_version == "0.2":
-            result["plugin_names"] = (
-                list(self.plugin_names) if self.plugin_names is not None else None
-            )
-            result["agent_template_name"] = self.agent_template_name
-        return result
 
     @classmethod
     def from_dict(cls, value: object) -> OneShotRunInput:
@@ -569,8 +528,6 @@ class OneShotRunInput:  # pylint: disable=too-many-instance-attributes
                     "model",
                     "skills",
                     "mcp",
-                    "plugin_names",
-                    "agent_template_name",
                     "permissions",
                     "output_schema",
                     "max_turns",
@@ -584,10 +541,6 @@ class OneShotRunInput:  # pylint: disable=too-many-instance-attributes
         )
         if data["type"] != "run":
             raise ValueError("run.type must be 'run'")
-        if data["schema_version"] == "0.1" and (
-            {"plugin_names", "agent_template_name"} & set(data)
-        ):
-            raise ValueError("equipment selection requires schema_version 0.2")
         raw_agent = data.get("agent")
         return cls(
             schema_version=data["schema_version"],
@@ -599,8 +552,6 @@ class OneShotRunInput:  # pylint: disable=too-many-instance-attributes
             model=data.get("model"),
             skills=data.get("skills"),
             mcp=data.get("mcp"),
-            plugin_names=data.get("plugin_names"),
-            agent_template_name=data.get("agent_template_name"),
             permissions=data.get("permissions"),
             output_schema=data.get("output_schema"),
             max_turns=data.get("max_turns"),
@@ -806,7 +757,6 @@ class OneShotRunResult:  # pylint: disable=too-many-instance-attributes
     schema_version: str = CURRENT_SCHEMA_VERSION
     session_id: str | None = None
     output: str | None = None
-    final_answer: str | None = None
     output_json: JsonObject | None = None
     error: RuntimeErrorInfo | None = None
     usage: JsonObject = field(default_factory=lambda: MappingProxyType({}))
@@ -843,11 +793,6 @@ class OneShotRunResult:  # pylint: disable=too-many-instance-attributes
             "output",
             _optional_raw_text("output", self.output),
         )
-        object.__setattr__(
-            self,
-            "final_answer",
-            _optional_raw_text("final_answer", self.final_answer),
-        )
         if self.output_json is not None:
             object.__setattr__(
                 self, "output_json", _freeze_object("output_json", self.output_json)
@@ -871,7 +816,7 @@ class OneShotRunResult:  # pylint: disable=too-many-instance-attributes
     def to_dict(self) -> dict[str, Any]:
         """Return the terminal JSONL-compatible result record."""
 
-        record: dict[str, Any] = {
+        return {
             "schema_version": self.schema_version,
             "type": "result",
             "sequence": self.sequence,
@@ -886,9 +831,6 @@ class OneShotRunResult:  # pylint: disable=too-many-instance-attributes
             "error": self.error.to_dict() if self.error is not None else None,
             "usage": _thaw_json(self.usage),
         }
-        if self.final_answer is not None:
-            record["final_answer"] = self.final_answer
-        return record
 
     @classmethod
     def from_dict(cls, value: object) -> OneShotRunResult:
@@ -908,7 +850,6 @@ class OneShotRunResult:  # pylint: disable=too-many-instance-attributes
                     "status",
                     "exit_code",
                     "output",
-                    "final_answer",
                     "output_json",
                     "error",
                     "usage",
@@ -936,7 +877,6 @@ class OneShotRunResult:  # pylint: disable=too-many-instance-attributes
             status=data["status"],
             exit_code=data["exit_code"],
             output=data.get("output"),
-            final_answer=data.get("final_answer"),
             output_json=data.get("output_json"),
             error=(
                 RuntimeErrorInfo.from_dict(raw_error) if raw_error is not None else None

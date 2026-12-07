@@ -44,32 +44,10 @@ def protocol_capabilities() -> dict[str, Any]:
     )
     return {
         "schema_version": CURRENT_SCHEMA_VERSION,
-        # Legacy clients can safely use each advertised version for any operation.
-        "supported_schema_versions": [CURRENT_SCHEMA_VERSION],
-        "schema_versions_by_operation": {
-            "run": list(SUPPORTED_SCHEMA_VERSIONS),
-            "control": list(SUPPORTED_SCHEMA_VERSIONS),
-            "event": list(SUPPORTED_SCHEMA_VERSIONS),
-            "run_result": list(SUPPORTED_SCHEMA_VERSIONS),
-            "query": [CURRENT_SCHEMA_VERSION],
-            "query_result": [CURRENT_SCHEMA_VERSION],
-        },
-        "run_fields_by_schema": {
-            "0.1": [
-                name
-                for name in schema["$defs"]["run"]["properties"]
-                if name not in ("plugin_names", "agent_template_name")
-            ],
-            "0.2": list(schema["$defs"]["run"]["properties"]),
-        },
+        "supported_schema_versions": list(SUPPORTED_SCHEMA_VERSIONS),
         "protocol_revision": PROTOCOL_REVISION,
         "features": features,
-        # Preserve the 0.1 field listing for existing clients.
-        "run_fields": [
-            name
-            for name in schema["$defs"]["run"]["properties"]
-            if name not in ("plugin_names", "agent_template_name")
-        ],
+        "run_fields": list(schema["$defs"]["run"]["properties"]),
         "query_operations": schema["$defs"]["query"]["properties"]["operation"]["enum"],
         "control_types": ["answer", "tool_result", "cancel"],
         "stable_event_types": list(STABLE_EVENT_TYPES),

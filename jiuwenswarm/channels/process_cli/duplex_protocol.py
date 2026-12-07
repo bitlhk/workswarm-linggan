@@ -118,7 +118,6 @@ class DuplexControl:
 
     kind: Literal["answer", "cancel", "tool_result"]
     request_id: str
-    schema_version: str = CURRENT_SCHEMA_VERSION
     session_id: str | None = None
     interaction_id: str | None = None
     answers: tuple[dict[str, Any], ...] = ()
@@ -127,10 +126,6 @@ class DuplexControl:
     error: str | None = None
 
     def __post_init__(self) -> None:
-        try:
-            require_supported_schema_version(self.schema_version)
-        except (TypeError, ValueError):
-            raise DuplexProtocolError("schema_version is not supported") from None
         if self.kind not in ("answer", "cancel", "tool_result"):
             raise DuplexProtocolError(
                 "control type must be answer, tool_result or cancel"
@@ -175,7 +170,7 @@ class DuplexControl:
         """Return this versioned control as fresh, JSON-compatible data."""
 
         record: dict[str, Any] = {
-            "schema_version": self.schema_version,
+            "schema_version": CURRENT_SCHEMA_VERSION,
             "type": self.kind,
             "request_id": self.request_id,
             "session_id": self.session_id,
@@ -214,6 +209,10 @@ def _validate_fields(record: dict[str, Any]) -> None:
         raise DuplexProtocolError("control contains unknown fields")
     if required - fields:
         raise DuplexProtocolError("control is missing required fields")
+    try:
+        require_supported_schema_version(record["schema_version"])
+    except (TypeError, ValueError):
+        raise DuplexProtocolError("schema_version is not supported") from None
 
 
 def decode_control(line: bytes) -> DuplexControl:
@@ -239,7 +238,6 @@ def decode_control(line: bytes) -> DuplexControl:
         return DuplexControl(
             kind=record["type"],
             request_id=record["request_id"],
-            schema_version=record["schema_version"],
             session_id=record.get("session_id"),
             interaction_id=record.get("interaction_id"),
             answers=record.get("answers", ()),

@@ -292,54 +292,6 @@ async def _agent_template_version(pkg_dir: Path) -> str:
         return ""
 
 
-def _write_plugin_load_receipt(
-    plugin_id: str,
-    pkg_dir: Path,
-    *,
-    loaded_version: str,
-    session_id: str | None = None,
-    request_id: str | None = None,
-) -> dict[str, Any]:
-    """Atomically persist a read-only plugin load receipt in the shared workspace dir."""
-    import tempfile
-    from jiuwenswarm.common.utils import get_user_workspace_dir
-    from jiuwenswarm.server.runtime.plugin_package_lifecycle import package_fingerprint
-    from jiuwenswarm.server.runtime.plugin_package_replacement import _replace_path_retry
-
-    safe_id = equipment.reject_package_name(plugin_id, "plugin")
-    receipt_dir = Path(get_user_workspace_dir()) / "plugin-load-receipts"
-    receipt_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    receipt = {
-        "schema_version": 1,
-        "plugin_id": safe_id,
-        "session_id": session_id,
-        "request_id": request_id,
-        "loaded_version": str(loaded_version or ""),
-        "fingerprint": package_fingerprint(pkg_dir),
-        "loaded_at": time.time(),
-    }
-    target = receipt_dir / f"{safe_id}.json"
-    tmp_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            newline="\n",
-            dir=receipt_dir,
-            prefix=f".{safe_id}.",
-            suffix=".tmp",
-            delete=False,
-        ) as stream:
-            tmp_path = Path(stream.name)
-            json.dump(receipt, stream, ensure_ascii=False, indent=2)
-            stream.write("\n")
-        _replace_path_retry(tmp_path, target)
-    finally:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
-    return receipt
-
-
 def _merge_ttse_config(runtime_config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Yaml ``react.ttse`` plus runtime overlay (runtime keys win).
 
@@ -3127,11 +3079,7 @@ class JiuWenSwarmDeepAdapter:
                 await self._unload_plugins_for_request(params)
                 await self._unload_agent_template_for_request(params)
                 await self._load_agent_template_for_request(params)
-                await self._load_plugins_for_request(
-                    params,
-                    session_id=request.session_id,
-                    request_id=request.request_id,
-                )
+                await self._load_plugins_for_request(params)
         except (ValueError, RuntimeError, AgentError, OSError, RsiError) as exc:
             return self._equipment_error_response(request, str(exc))
         from jiuwenswarm.server.runtime.session.session_metadata import (
@@ -3407,13 +3355,7 @@ class JiuWenSwarmDeepAdapter:
                 await self._instance.unload_extension(entry[0])
             self._loaded_plugins.pop(name, None)
 
-    async def _load_plugins_for_request(
-        self,
-        params: dict,
-        *,
-        session_id: str | None = None,
-        request_id: str | None = None,
-    ) -> None:
+    async def _load_plugins_for_request(self, params: dict) -> None:
         """Load desired plugins missing from the handle or with a new version."""
         v = params["plugin_names"]
         if not isinstance(v, list):
@@ -3447,17 +3389,6 @@ class JiuWenSwarmDeepAdapter:
             if record is None:
                 record = await self._instance.load_plugin(str(pkg_dir))
             self._loaded_plugins[name] = (record, desired_version)
-            try:
-                await asyncio.to_thread(
-                    _write_plugin_load_receipt,
-                    name,
-                    pkg_dir,
-                    loaded_version=desired_version,
-                    session_id=session_id or getattr(self, "_parent_session_id", None),
-                    request_id=request_id,
-                )
-            except Exception:
-                logger.debug("Failed to persist plugin load receipt for %s", name, exc_info=True)
 
     @staticmethod
     def _requested_rsi_plugin(names: list[str]) -> str | None:

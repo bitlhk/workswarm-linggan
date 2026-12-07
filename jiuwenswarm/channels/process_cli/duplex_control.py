@@ -118,8 +118,6 @@ class DuplexController:
                     self._check_answer_available()
                     return
                 control = decode_control(line)
-                if control.schema_version != self.writer.schema_version:
-                    raise DuplexControlError("Control version does not match this run.")
                 if control.request_id != self.writer.request_id:
                     raise DuplexControlError("Control request does not match this run.")
                 if (

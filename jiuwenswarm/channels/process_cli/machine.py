@@ -301,10 +301,6 @@ class _MachineRun:
             params["skills"] = list(self.run_input.skills)
         if self.run_input.mcp is not None:
             params["mcp"] = list(self.run_input.mcp)
-        if self.run_input.plugin_names is not None:
-            params["plugin_names"] = list(self.run_input.plugin_names)
-        if self.run_input.agent_template_name is not None:
-            params["agent_template_name"] = self.run_input.agent_template_name
         if self.run_context.tool_permissions is not None:
             from jiuwenswarm.common.permission_tools import (
                 normalize_permission_tool_name,
@@ -514,7 +510,6 @@ class _MachineRun:
             status=self.status,
             exit_code=self.exit_code,
             output=self.summary.output,
-            final_answer=self.summary.final_answer,
             output_json=self.output_json,
             usage=self.limits.add_usage(self.summary.usage),
             error=self.error,

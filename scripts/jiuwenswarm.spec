@@ -68,7 +68,7 @@ def collect_resources_data_files(source_dir, target_dir):
         root_abs = os.path.normcase(os.path.abspath(root))
         dirs[:] = [
             dirname for dirname in dirs
-            if dirname not in ("__pycache__", "node_modules", ".pytest_cache")
+            if dirname != "__pycache__"
             if os.path.normcase(os.path.abspath(os.path.join(root, dirname))) not in excluded_dirs
         ]
         if any(root_abs == excluded or root_abs.startswith(excluded + os.sep) for excluded in excluded_dirs):
@@ -180,66 +180,10 @@ for _required_playwright_resource in (_playwright_mcp_zip, _playwright_mcp_manif
             f"{_required_playwright_resource}. Run scripts/update_playwright_mcp_runtime.py."
         )
 
-_APP_PLUGIN_EXCLUDED_DIRS = frozenset({
-    "__pycache__",
-    "node_modules",
-    ".pytest_cache",
-    ".git",
-    "logs",
-    "calls",
-    "runs",
-})
-_APP_PLUGIN_EXCLUDED_FILES = frozenset({
-    "runtime-manifest.json",
-    ".deploy-receipt.json",
-    ".DS_Store",
-})
-_APP_PLUGIN_EXCLUDED_SUFFIXES = (".pyc", ".pyo", ".log")
-
-
-def collect_application_plugin_data_files(source_dir, target_dir):
-    data_files = []
-    for root, dirs, files in os.walk(source_dir):
-        dirs[:] = [dirname for dirname in dirs if dirname not in _APP_PLUGIN_EXCLUDED_DIRS]
-        rel_dir = os.path.relpath(root, source_dir)
-        if rel_dir == ".":
-            rel_dir = ""
-        dest_dir = os.path.normpath(os.path.join(target_dir, rel_dir))
-        for filename in files:
-            if filename in _APP_PLUGIN_EXCLUDED_FILES or filename.endswith(_APP_PLUGIN_EXCLUDED_SUFFIXES):
-                continue
-            data_files.append((os.path.join(root, filename), dest_dir))
-    return data_files
-
-
 _resource_datas = collect_resources_data_files(
     os.path.join(project_root, "jiuwenswarm", "resources"),
     "jiuwenswarm/resources",
 )
-# Explicitly bundle FlashRSI application plugin (including frontend/dist
-# .html/.css/.js/.woff2/.txt/LICENSE and self-contained Python packages)
-# excluding dev/runtime artifacts (node_modules, .pytest_cache, .git, logs,
-# calls, runs, runtime-manifest.json, .deploy-receipt.json, .DS_Store, *.log).
-_flash_rsi_plugin_dir = os.path.join(
-    project_root,
-    "jiuwenswarm",
-    "resources",
-    "application_plugins",
-    "flash-rsi-lab",
-)
-_flash_rsi_plugin_abs = os.path.normcase(os.path.abspath(_flash_rsi_plugin_dir))
-_flash_rsi_datas = []
-if os.path.isdir(_flash_rsi_plugin_dir):
-    _flash_rsi_dist_index = os.path.join(_flash_rsi_plugin_dir, "frontend", "dist", "index.html")
-    if not os.path.isfile(_flash_rsi_dist_index):
-        raise SystemExit(
-            "ERROR: FlashRSI frontend dist is missing: "
-            f"{_flash_rsi_dist_index}. Run npm run build:assets in flash-rsi-lab/frontend."
-        )
-    _flash_rsi_datas = collect_application_plugin_data_files(
-        _flash_rsi_plugin_dir,
-        "jiuwenswarm/resources/application_plugins/flash-rsi-lab",
-    )
 # Keep the ZIP explicit: generic PyInstaller resource patterns historically
 # covered only text data, while the browser runtime must remain a real file.
 datas += [
@@ -248,16 +192,11 @@ datas += [
         "jiuwenswarm/resources/runtime/playwright-mcp",
     )
 ]
-datas += _flash_rsi_datas
 datas += [
     item
     for item in _resource_datas
     if os.path.normcase(os.path.abspath(item[0]))
     != os.path.normcase(os.path.abspath(_playwright_mcp_zip))
-    and not (
-        os.path.normcase(os.path.abspath(item[0])) == _flash_rsi_plugin_abs
-        or os.path.normcase(os.path.abspath(item[0])).startswith(_flash_rsi_plugin_abs + os.sep)
-    )
 ]
 datas += [
     (
@@ -354,8 +293,6 @@ runtime_worker_submodules = collect_submodules(
 # so bundle the package and all of its modules as well.
 cli_channel_submodules = collect_submodules(
     "jiuwenswarm.channels.cli"
-) + collect_submodules(
-    "jiuwenswarm.channels.process_cli"
 )
 http2_submodules = [
     *collect_submodules("h2"),
