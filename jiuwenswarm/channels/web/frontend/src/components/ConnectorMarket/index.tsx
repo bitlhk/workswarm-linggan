@@ -116,7 +116,7 @@ export function ConnectorMarketPanel({
     return kind;
   });
   const [pluginKind, setPluginKind] = useState<PluginKind>('agent');
-  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [uploadMode, setUploadMode] = useState<'local' | 'linggan' | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   // Office 加载项套件只有桌面端有：网页端状态接口 404，suites 为 null，广场不出卡片。
   const office = useOfficeSuites();
@@ -302,7 +302,7 @@ export function ConnectorMarketPanel({
   // 后端换了实例。两种情况都要重拉列表，否则开关会一直停留在还原前的状态。
   // silent=false 用于正常的进入/切换列表（保留加载态），silent=true 只用于失败后的重试。
   const reloadVisibleLists = useCallback(async (silent: boolean): Promise<boolean> => {
-    if (view.name !== 'market') return true;
+    if (view.name !== 'market' || topTab === 'linggan') return true;
     // 声明还没到就发请求会被判为过期上下文；返回失败交给重试队列等它就绪。
     if (!connected || !clientContextReady) return false;
     const scope = topTab === 'my' ? 'mine' : 'catalog';
@@ -432,7 +432,7 @@ export function ConnectorMarketPanel({
           pluginKind={pluginKind}
           onPluginKindChange={setPluginKind}
           onOpenConnectorDetail={(name) => setView({ name: 'mcp-detail', connectorName: name })}
-          onOpenPluginDetail={(id) => setView({ name: 'plugin-detail', id, fromMy: topTab === 'my' })}
+          onOpenPluginDetail={(id) => setView({ name: 'plugin-detail', id, fromMy: topTab === 'my' || topTab === 'linggan' })}
           officeSuites={office.suites}
           onOpenOfficeSuite={(suite) => setView({ name: 'office-suite', suite })}
           onUse={sessionUse ? (onUseExtension ?? handleUseNotWired) : undefined}
@@ -447,7 +447,11 @@ export function ConnectorMarketPanel({
           onCreateWithSkill={onCreateViaChat ?? (() => window.alert(t('connectorMarket.create.withSkillNotWired')))}
           onCreateWithUpload={() => {
             setUploadError(null);
-            setUploadModalOpen(true);
+            setUploadMode('local');
+          }}
+          onInstallFromLinggan={() => {
+            setUploadError(null);
+            setUploadMode('linggan');
           }}
           onRegisterCustomMcp={() => setView({ name: 'register-mcp' })}
           onRefresh={handleRefresh}
@@ -553,11 +557,12 @@ export function ConnectorMarketPanel({
         />
       )}
 
-      {uploadModalOpen && (
+      {uploadMode && (
         <UploadFileCreateModal
+          mode={uploadMode}
           error={uploadError}
           onCancel={() => {
-            setUploadModalOpen(false);
+            setUploadMode(null);
             setUploadError(null);
           }}
           onConfirm={async (filePath) => {
@@ -580,7 +585,7 @@ export function ConnectorMarketPanel({
               ? await importPackagePath(filePath)
               : await importPluginLocal({ path: filePath });
             if (result.ok) {
-              setUploadModalOpen(false);
+              setUploadMode(null);
               // 内容确属普通插件且当前在系统插件页签：导入成功后再切回普通插件页签，让用户能在
               // 当前列表看到新插件；导入失败则保持页签不动，不把失败后的界面也换掉。
               if (!systemPackage && pluginKind === 'system') setPluginKind('agent');

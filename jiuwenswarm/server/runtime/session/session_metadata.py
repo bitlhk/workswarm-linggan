@@ -6,6 +6,7 @@ import contextvars
 from concurrent.futures import Future
 from dataclasses import dataclass, field as dataclass_field
 import json
+import hashlib
 import logging
 import os
 import queue
@@ -2274,6 +2275,7 @@ def save_session_equipment(
     agent_template_name: Any = "",
     plugin_names: Any = None,
     mcp: Any = None,
+    components: Any = None,
 ) -> None:
     """Persist the effective chat equipment after a successful mount."""
     if not isinstance(session_id, str) or not session_id.strip():
@@ -2287,6 +2289,14 @@ def save_session_equipment(
         "plugin_names": _normalize_session_equipment_names(plugin_names),
         "mcp": _normalize_session_equipment_names(mcp),
     }
+    # Selection changes invalidate the previous effective snapshot. Repeating
+    # the same selection does not erase the last successful runtime capture.
+    if isinstance(components, list):
+        snapshot.update(_normalize_equipment_components(components))
+    else:
+        previous = get_session_equipment(session_id, cache_bust=True)
+        if all(previous.get(key) == value for key, value in snapshot.items()) and "components" in previous:
+            snapshot.update(_normalize_equipment_components(previous["components"]))
     if get_session_equipment(session_id, cache_bust=True) == snapshot:
         return
     # The first user record may still be queued. A synchronous equipment
@@ -2315,7 +2325,7 @@ def get_session_equipment(
     if not isinstance(raw, dict):
         return {}
     agent_template_name = raw.get("agent_template_name")
-    return {
+    snapshot = {
         "agent_template_name": (
             agent_template_name.strip()
             if isinstance(agent_template_name, str)
@@ -2323,6 +2333,35 @@ def get_session_equipment(
         ),
         "plugin_names": _normalize_session_equipment_names(raw.get("plugin_names")),
         "mcp": _normalize_session_equipment_names(raw.get("mcp")),
+    }
+    if isinstance(raw.get("components"), list):
+        snapshot.update(_normalize_equipment_components(raw["components"]))
+    return snapshot
+
+
+def _normalize_equipment_components(value: list[Any]) -> dict[str, Any]:
+    """Keep only public package facts; legacy metadata remains unversioned."""
+    components = {}
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        kind = item.get("kind")
+        identity = item.get("id")
+        if (not isinstance(kind, str) or kind not in {"plugin", "connector", "extension"}
+                or not isinstance(identity, str) or not identity.strip()):
+            continue
+        component = {"kind": kind, "id": identity.strip()}
+        for key in ("name", "version", "digest", "version_source"):
+            raw = item.get(key)
+            component[key] = raw.strip() if isinstance(raw, str) and raw.strip() else (
+                identity.strip() if key == "name" else "unknown"
+            )
+        components[(kind, identity.strip())] = component
+    ordered = [components[key] for key in sorted(components)]
+    payload = json.dumps(ordered, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return {
+        "components": ordered,
+        "equipment_snapshot_id": hashlib.sha256(payload.encode()).hexdigest(),
     }
 
 

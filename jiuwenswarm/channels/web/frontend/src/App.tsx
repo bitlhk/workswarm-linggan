@@ -8,6 +8,8 @@ import { ApplicationConversationRuntimes } from './applicationPlugins/Applicatio
 import { AssetPublishHost } from './components/AssetPublishDrawer';
 import { PluginReplacementDialog } from './components/ConnectorMarket/PluginReplacementDialog';
 import { isEnterprise, ENTERPRISE_HIDDEN_NAV_ITEMS, PERSONAL_HIDDEN_NAV_ITEMS } from './edition';
+import { DesktopStartupOverlay } from './components/DesktopStartupOverlay';
+import { readDesktopStartupConfig } from './services/desktopStartupConfig';
 import {
   isTeamSessionLive,
   mergeLiveTeamMessagesDuringHistory,
@@ -2650,7 +2652,19 @@ function AppContent({
     const contextEpoch = browserClientCapabilities.getEpoch();
     try {
       const memoryRevision = getMemoryRevision();
-      const config = await request<Record<string, unknown>>('config.get');
+      const config = isElectron
+        ? await readDesktopStartupConfig(
+          (timeoutMs) => request<Record<string, unknown>>('config.get', undefined, { timeoutMs }),
+          {
+            isCurrent: () => contextEpoch === browserClientCapabilities.getEpoch(),
+            hasUsableDeclarations: () => browserClientCapabilities.hasUsableDeclarations(),
+            waitForRetry: async (delayMs) => {
+              if (browserClientCapabilities.isAwaitingDeclarations()) await waitForFirstDeclarations(delayMs);
+              else await new Promise<void>((resolve) => window.setTimeout(resolve, delayMs));
+            },
+          },
+        )
+        : await request<Record<string, unknown>>('config.get');
       if (contextEpoch !== browserClientCapabilities.getEpoch()) return;
       applyMemorySnapshot(config.memory_portal_enabled, memoryRevision);
       setA2UIFeatureEnabled(normalizeA2UIEnabled(config.a2ui_enabled));
@@ -2675,7 +2689,7 @@ function AppContent({
       if (contextEpoch !== browserClientCapabilities.getEpoch()) return;
       // 冷启动/重启窗口内，首个客户端能力快照到达前的请求没有插件凭证，
       // 可能被插件策略拒绝；按退避重试，不要立刻渲染成配置错误。
-      if (!browserClientCapabilities.hasUsableDeclarations()
+      if (!isElectron && !browserClientCapabilities.hasUsableDeclarations()
         && attempt < CONFIG_RETRY_DELAYS_MS.length) {
         if (browserClientCapabilities.isAwaitingDeclarations()) {
           await waitForFirstDeclarations(CONFIG_RETRY_DELAYS_MS[attempt]);
@@ -2701,7 +2715,7 @@ function AppContent({
       if (contextEpoch !== browserClientCapabilities.getEpoch()) return;
       console.warn('Failed to fetch models list:', error);
     }
-  }, [request, t, setAvailableModelGroups, setAvailableModels]);
+  }, [request, t, setAvailableModelGroups, setAvailableModels, isElectron]);
 
   useEffect(() => {
     if (isEnterprise() || !FEATURE_APP_UPDATER_UI || !isConnected || startupUpdateCheckRef.current) {
@@ -5716,6 +5730,8 @@ const showWorkspaceDivider = effectiveTeamAreaExpanded && !showConversationNotFo
       if (activeNav === 'webui') setActiveNav('chat');
     }
   }, [activeNav, sessionId, webUIPage]);
+
+  if (isElectron && !initialDataLoaded) return <DesktopStartupOverlay error={configError} />;
 
   const webUIReady = (initialDataLoaded || configError !== null) && isConnected;
   const sidebarSessionId = sessionId && sessionId !== NEW_CONVERSATION_ID ? sessionId : null;

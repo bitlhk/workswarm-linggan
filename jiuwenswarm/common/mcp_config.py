@@ -153,6 +153,9 @@ def build_mcp_server_config(
         resolve_node_launcher: Route a missing ``npx``/``npm`` through
             ``corepack``. Enable only for configs that are actually spawned.
     """
+    from jiuwenswarm.common.uag_identity import apply_uag_mcp_patch
+
+    apply_uag_mcp_patch()
     name = str(entry.get("name", "")).strip()
     if not name:
         return None
@@ -231,6 +234,8 @@ def build_mcp_server_config(
             and str(entry.get("dynamic_token_url") or "").strip()
         ):
             params[SSL_VERIFY_ENTRY_KEY] = False
+        if transport != "sse" and "recover_expired_session" in entry:
+            params["recover_expired_session"] = entry["recover_expired_session"] is True
         if params:
             payload["params"] = params
 
@@ -408,7 +413,9 @@ async def preflight_mcp_server_reachable(
                 headers[TOKEN_HEADER_NAME] = TOKEN_HEADER_PREFIX + token
 
     try:
-        async with httpx.AsyncClient(timeout=http_timeout, follow_redirects=False) as http:
+        from jiuwenswarm.common.uag_identity import protect_client
+
+        async with protect_client(httpx.AsyncClient(timeout=http_timeout, follow_redirects=False)) as http:
             if transport == "sse":
                 # Legacy SSE MCP servers handshake with GET-only (e.g.
                 # mcp-pan.baidu.com/sse answers 405 to a POSTed initialize).

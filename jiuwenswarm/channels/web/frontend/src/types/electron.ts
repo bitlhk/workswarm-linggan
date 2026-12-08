@@ -55,6 +55,12 @@ export interface ElectronBubbleAnchorRect {
   height: number;
 }
 
+export interface ElectronLingganAccount {
+  signedIn: boolean;
+  displayName: string | null;
+  id?: string | null;
+}
+
 export interface JiuwenElectronDesktopApi {
   openMarketApp?: (appId: string, url: string, title: string, embedded?: boolean) => Promise<boolean>;
   closeMarketApp?: (appId: string) => Promise<boolean>;
@@ -65,6 +71,10 @@ export interface JiuwenElectronDesktopApi {
   readonly presentation?: import('../features/webui/presentation/protocol').PresentationNativeApi;
   /** One identifier per application start, shared by its windows (Gateway S_09). */
   readonly launchId?: string;
+  getLingganAccount?: () => Promise<ElectronLingganAccount | null>;
+  signInLinggan?: () => Promise<void>;
+  signOutLinggan?: () => Promise<void>;
+  onLingganAccountChange?: (callback: (account: ElectronLingganAccount) => void) => () => void;
   readonly apiBase?: string;
   readonly wsBase?: string;
   minimizeWindow: () => Promise<boolean>;

@@ -54,6 +54,7 @@ from jiuwenswarm.common.observability_config import (
 )
 from jiuwenswarm.common.utils import get_domain_data_dir
 from jiuwenswarm.observability.config import load_trajectory_store_settings
+from jiuwenswarm.observability.linggan_trace import install_linggan_root_processor
 from jiuwenswarm.observability.runtime import (
     shutdown_trajectory_runtime,
     sync_trajectory_runtime,
@@ -196,6 +197,7 @@ def _sync_agent_observability_locked(*, force: bool) -> None:
             traces_dir=traces_dir,
         )
         provider_existed = acquire_observability(obs_cfg)
+        install_linggan_root_processor()
         was_active = _agent_observability_active
         _agent_observability_active = True
         try:
@@ -398,6 +400,11 @@ def attach_subagent_observability(subagent: Any) -> None:
     if subagent is None:
         return
     try:
+        from jiuwenswarm.observability.equipment import EquipmentTraceRail
+
+        configured = subagent.configured_rails() if hasattr(subagent, "configured_rails") else []
+        if hasattr(subagent, "add_rail") and not any(isinstance(rail, EquipmentTraceRail) for rail in configured):
+            subagent.add_rail(EquipmentTraceRail())
         from openjiuwen.agent_teams.observability.rail import (
             ObservabilityRail,
             maybe_observability_rail,
@@ -542,6 +549,17 @@ def _subagent_from_session_id(session_id: str) -> tuple[str, str] | None:
     if not parent or not rest:
         return None
     return parent, rest.split("_")[0]
+
+
+def get_equipment_history_context(session_id: str) -> tuple[str, str, str, str] | None:
+    """Resolve equipment audit ownership using the existing request binding."""
+    parent = _subagent_from_session_id(session_id)
+    sid = parent[0] if parent is not None else session_id
+    context = _PARENT_REQ_BY_SESSION.get(sid)
+    if context is None:
+        return None
+    request_id, channel_id, mode = context
+    return sid, request_id, channel_id, mode
 
 
 def _is_image_probe_call(messages: Any) -> bool:

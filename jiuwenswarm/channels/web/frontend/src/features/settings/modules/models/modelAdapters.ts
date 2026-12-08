@@ -23,6 +23,7 @@ export type ModelInputMode = 'options' | 'manual';
 export const CUSTOM_VENDOR_SELECTION = 'custom';
 export const OPENAI_ACCOUNT_SELECTION = 'openai-account';
 export const OPENAI_ACCOUNT_DEFAULT_API_BASE = 'https://chatgpt.com/backend-api/codex';
+export const SEMANTIC_GATEWAY_VENDOR = 'semantic-gateway';
 
 export type ModelDraft = {
   kv_cache_affinity: boolean;

@@ -142,6 +142,7 @@ export interface Message {
   };
   outputPhaseId?: string;
   outputOrder?: OutputOrder;
+  historyMessageId?: string;
   /** Full answer delivered by a delegated agent, distinct from spoken replies. */
   presentation?: 'tool_result';
   /** User-facing conversation output that must remain outside collapsed work. */

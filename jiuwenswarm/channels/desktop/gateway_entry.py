@@ -17,6 +17,16 @@ def main() -> None:
     prepare_local_gateway_config(env)
     os.environ.update(env)
 
+    from jiuwenswarm.server.gateway_entry import configure_release_updater
+    from jiuwenswarm.common.linggan_model_vendor import configure_model_vendor
+
+    configure_model_vendor()
+    configure_release_updater()
+
+    from jiuwenswarm.channels.desktop.gateway_startup import configure_gateway_startup
+
+    configure_gateway_startup()
+
     from agent_gateway.app_gateway import main as gateway_main
 
     gateway_main()

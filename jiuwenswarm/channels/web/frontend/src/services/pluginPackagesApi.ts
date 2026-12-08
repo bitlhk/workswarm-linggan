@@ -65,6 +65,9 @@ export interface PluginInstallOptions {
   from_hub?: boolean;
   replace_local?: boolean;
   local_fingerprint?: string;
+  linggan_package?: string;
+  linggan_current_version?: string;
+  linggan_version?: string;
 }
 
 export class PluginReplacementError extends Error {
@@ -153,7 +156,26 @@ function extractPendingConnectors(error: unknown): string[] | undefined {
   return Array.isArray(pending) && pending.length > 0 ? (pending as string[]) : undefined;
 }
 
+export interface LingganPlugin {
+  name: string;
+  version: string;
+  description: string;
+  local?: {
+    id: string;
+    version: string;
+    installed: boolean;
+    connection_state: string;
+    update_available: boolean;
+  };
+}
+
 export const pluginPackagesApi = {
+  listLinggan: async (): Promise<LingganPlugin[]> => {
+    const payload = await webRequest<{ packages: LingganPlugin[] }>(
+      'plugin_packages.list', { source: 'linggan' }, { timeoutMs: 90000 },
+    );
+    return payload.packages;
+  },
   // v2 §3.1：filter 值跟 mcp.list 保持一致用无连字符的 'builtin'（不是文档原文的 'built-in'，
   // 见文件头注释）；缺省/非法值后端按全量处理。
   list: async (
@@ -178,9 +200,13 @@ export const pluginPackagesApi = {
   // 位，CreatePluginPage.tsx 选的 mcpIds 提交时一直没带上，现在补齐。
   create: (params: { id: string; name: string; description: string; skills: string[]; mcps: string[] }) =>
     webRequest<void>('plugin_packages.create', params),
-  // path 是后端本地文件系统上的绝对路径；响应为 {'id': package_id}。
+  // path 接受本地绝对路径或 npm:包名@版本。
   importLocal: (params: { path: string }) =>
-    webRequest<{ id: string }>('plugin_packages.import_local', params),
+    webRequest<{ id: string }>(
+      'plugin_packages.import_local',
+      params,
+      params.path.startsWith('npm:') ? { timeoutMs: 90000 } : undefined,
+    ),
   // v2 §1.6.3：失败且带 pending_connectors → 包成 PluginInstallPendingError，让调用方走连接
   // 续跑；不带 pending_connectors 的纯硬失败原样上抛。
   install: async (id: string, options: PluginInstallOptions = {}): Promise<void> => {

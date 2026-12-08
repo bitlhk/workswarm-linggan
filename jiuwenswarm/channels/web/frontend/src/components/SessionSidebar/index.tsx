@@ -22,6 +22,7 @@ import type {
   ApplicationPluginNavKey,
 } from '../../applicationPlugins/types';
 import { EnterpriseContextSwitcher } from './EnterpriseContextSwitcher';
+import { LingganAccount } from './LingganAccount';
 import { JiuwenMateModeSwitch } from '../../features/jiuwenmate/components/JiuwenMateModeSwitch';
 import { WebUINavigationHost, useInitialWebUIReady, type WebUIStyleOverrides } from '../../features/webui';
 import { SidebarFooter } from './SidebarFooter';
@@ -286,6 +287,7 @@ export function SessionSidebar({
       ) : null}
       <EnterpriseContextSwitcher />
       <SidebarFooter ready={webUIReady} />
+      <LingganAccount />
     </aside>
   );
 }

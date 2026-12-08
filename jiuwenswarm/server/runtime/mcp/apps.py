@@ -47,6 +47,7 @@ _MAX_RESOURCE_LIST_PAGES = 10
 def _live_client(name: str) -> Any | None:
     """Return the connected openjiuwen MCP client for ``name``, or ``None``."""
     from openjiuwen.core.runner import Runner
+    from jiuwenswarm.common.uag_session_recovery import renewal_pending
 
     resource_registry = getattr(Runner.resource_mgr, "_resource_registry", None)
     if resource_registry is None:
@@ -60,7 +61,7 @@ def _live_client(name: str) -> Any | None:
                 server_ids.append(sid)
     for sid in server_ids:
         client = tool_mgr.get_mcp_client(sid)
-        if client is not None and _session_of(client) is not None:
+        if client is not None and (_session_of(client) is not None or renewal_pending(client)):
             return client
     return None
 
@@ -98,7 +99,7 @@ def _mcp_client_of(tool: Any) -> Any:
     return getattr(tool, "_mcp_client", None)
 
 
-async def _with_session(client: Any, operation: Callable[[Any], Awaitable[T]]) -> T:
+async def _with_session(client: Any, operation: Callable[[Any], Awaitable[T]], *, method: str = "tools/list", tool: str | None = None) -> T:
     """Run ``operation(session)``, reconnecting once on a transport error.
 
     These calls use the raw ``ClientSession`` (to keep ``_meta`` and
@@ -110,6 +111,21 @@ async def _with_session(client: Any, operation: Callable[[Any], Awaitable[T]]) -
         is_retryable_transport_error,
         reconnect,
     )
+    from jiuwenswarm.common.uag_session_recovery import governed, run_on_session
+
+    if governed(client):
+        from .call_timeout_patch import DEFAULT_CALL_TIMEOUT
+
+        timeout = getattr(client, "_jws_call_timeout", 0)
+        before = _session_of(client)
+        try:
+            return await run_on_session(
+                client, operation, method=method, tool_name=tool,
+                timeout=timeout if isinstance(timeout, (int, float)) and timeout > 0 else DEFAULT_CALL_TIMEOUT,
+            )
+        finally:
+            if _session_of(client) is not before:
+                _ui_resource_cache.pop(str(getattr(client, "_name", "") or ""), None)
 
     try:
         return await operation(_session_of(client))
@@ -149,7 +165,7 @@ async def _listed_ui_meta(client: Any, uri: str) -> dict[str, Any]:
     cursor = None
     for _ in range(_MAX_RESOURCE_LIST_PAGES):
         params = types.PaginatedRequestParams(cursor=cursor) if cursor else None
-        page = await _with_session(client, lambda session: session.list_resources(params=params))
+        page = await _with_session(client, lambda session: session.list_resources(params=params), method="resources/list")
         for resource in page.resources:
             if str(resource.uri) == uri:
                 ui = (_dump(resource).get("_meta") or {}).get("ui")
@@ -171,7 +187,7 @@ async def read_app_resource(name: str, uri: str) -> dict[str, Any]:
     if not u.startswith("ui://"):
         raise ValueError("only ui:// resources can be read by MCP Apps")
     client = await _client_for(name)
-    result = _dump(await _with_session(client, lambda session: session.read_resource(u)))
+    result = _dump(await _with_session(client, lambda session: session.read_resource(u), method="resources/read"))
     try:
         listed_ui = await _listed_ui_meta(client, u)
     except Exception:  # noqa: BLE001 - resources/list is optional for servers
@@ -207,7 +223,17 @@ async def call_app_tool(name: str, tool: str, arguments: dict[str, Any] | None) 
         raise PermissionError(f"tool '{t}' is not visible to apps")
     client = await _client_for(name)
     logger.info("[mcp.apps] app-initiated tools/call server=%s tool=%s", name, t)
-    return _dump(await _with_session(client, lambda session: session.call_tool(t, arguments=arguments or {})))
+    before = _session_of(client)
+
+    async def call(session):
+        if session is not before:
+            refreshed = await session.list_tools()
+            current = next((_dump(item) for item in refreshed.tools if item.name == t), None)
+            if current is None or "app" not in _tool_visibility(current):
+                raise PermissionError(f"tool '{t}' is not available to apps after reconnect")
+        return await session.call_tool(t, arguments=arguments or {})
+
+    return _dump(await _with_session(client, call, method="tools/call", tool=t))
 
 
 async def call_diagnostic_tool(

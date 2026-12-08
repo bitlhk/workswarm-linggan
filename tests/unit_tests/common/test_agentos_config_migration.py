@@ -18,6 +18,7 @@ PACKAGE_ROOT = Path(common_utils.__file__).resolve().parent.parent
 
 @pytest.fixture
 def runtime_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr("jiuwenswarm.common._build_config.EDITION", "")
     monkeypatch.setattr("jiuwenswarm.common.version.get_runtime_version", lambda: "0.2.8b1")
     monkeypatch.setattr("jiuwenswarm.common.version.get_runtime_build_date", lambda: "2026-10-26")
     package_root = tmp_path / "package"

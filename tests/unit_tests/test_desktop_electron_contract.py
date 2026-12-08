@@ -952,9 +952,12 @@ def test_electron_builds_run_the_same_frozen_verifiers() -> None:
             f"{electron_build.name} 缺少 frozen 验证器: "
             f"{sorted(python_verifiers - electron_verifiers)}(Python 打包有、Electron 打包没有)"
         )
-    assert set(re.findall(r"verify_\w+\.py", _read(BUILD_EXE_PS1))) == set(
-        re.findall(r"verify_\w+\.py", _read(BUILD_MACOS_SH))
-    ), "build-exe.ps1 与 build-macos.sh 的 frozen 验证器集合不一致(Python 侧自身漂移)"
+    windows_verifiers = set(re.findall(r"verify_\w+\.py", _read(BUILD_EXE_PS1)))
+    mac_verifiers = set(re.findall(r"verify_\w+\.py", _read(BUILD_MACOS_SH)))
+    assert mac_verifiers - {"verify_frozen_shell.py"} == windows_verifiers, (
+        "build-exe.ps1 与 build-macos.sh 的通用 frozen 验证器集合不一致"
+        "(verify_frozen_shell.py 是 POSIX 专项)"
+    )
 
 
 def test_macos_electron_build_ships_tui_binary_next_to_backend() -> None:

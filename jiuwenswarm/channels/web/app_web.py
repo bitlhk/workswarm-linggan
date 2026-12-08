@@ -1894,10 +1894,44 @@ class _SpaStaticHandler(SimpleHTTPRequestHandler):
         except (OSError, ValueError) as exc:
             raise _BadRequestError("invalid_path") from exc
 
-    def _write_json(self, status: int, payload: dict | None) -> None:
+    def _handle_uag_audit(self, parsed: ParseResult) -> None:
+        """Serve the built-in desktop panel, scoped to the requested conversation."""
+        import asyncio
+
+        from jiuwenswarm.common.uag_audit import audit_binding, read_conversation
+
+        if not self.desktop_token:
+            self._write_json(404, {"code": "AUDIT_UNAVAILABLE"}, no_store=True)
+            return
+        if self._check_desktop_access():
+            return
+        if self.headers.get("Sec-Fetch-Site") != "same-origin":
+            self._write_json(403, {"code": "AUDIT_SCOPE_REQUIRED"}, no_store=True)
+            return
+        configured = audit_binding() is not None
+        if parsed.path.endswith("/config"):
+            self._write_json(200, {"enabled": configured}, no_store=True)
+            return
+        if not configured:
+            self._write_json(503, {"code": "AUDIT_NOT_CONFIGURED"}, no_store=True)
+            return
+        query = parse_qs(parsed.query, keep_blank_values=True)
+        if set(query) != {"session"} or len(query["session"]) != 1:
+            self._write_json(400, {"code": "AUDIT_REQUEST_INVALID"}, no_store=True)
+            return
+        try:
+            rows = asyncio.run(read_conversation(query["session"][0]))
+        except Exception:
+            self._write_json(503, {"code": "AUDIT_UNAVAILABLE"}, no_store=True)
+            return
+        self._write_json(200, {"rows": rows}, no_store=True)
+
+    def _write_json(self, status: int, payload: dict | None, *, no_store: bool = False) -> None:
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        if no_store:
+            self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         if self.command != "HEAD":
@@ -3385,6 +3419,9 @@ class _SpaStaticHandler(SimpleHTTPRequestHandler):
             return
         if self._dispatch_office_addins(parsed):
             return
+        if parsed.path in {"/api/uag/audit/config", "/api/uag/audit/receipts"}:
+            self._handle_uag_audit(parsed)
+            return
         if parsed.path == "/oauth/hub/callback":
             from jiuwenswarm.channels.web.hub_oauth import complete
 
@@ -3926,6 +3963,13 @@ def main() -> None:
         if args.desktop_token is not None
         else os.getenv("JIUWENSWARM_DESKTOP_TOKEN", "")
     ).strip()
+    if desktop_token:
+        try:
+            from jiuwenswarm.server.runtime.extension_package_manager import retire_desktop_audit_viewer
+
+            retire_desktop_audit_viewer()
+        except Exception:
+            logger.warning("Could not retire the legacy UAG audit viewer package")
     _ConfiguredHandler.desktop_token = desktop_token
     _ConfiguredHandler.desktop_cookie_name = f"__wsdt{args.port}"
     _ConfiguredHandler.project_root = project_root

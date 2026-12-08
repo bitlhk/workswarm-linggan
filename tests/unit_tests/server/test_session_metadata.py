@@ -56,6 +56,41 @@ def _read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def test_equipment_components_round_trip_and_selection_invalidates_versions(sessions_dir):
+    from jiuwenswarm.observability.equipment import Component, EquipmentSnapshot
+    from jiuwenswarm.server.runtime.session import session_metadata as sm
+
+    snapshot = EquipmentSnapshot((Component("connector", "customers", "Customers", "2.0.0"),
+                                  Component("plugin", "finance", "Finance", "1.0.0")), {}, {})
+    sm.save_session_equipment("versioned-equipment", plugin_names=["finance"], mcp=["customers"],
+                              components=snapshot.as_dict()["components"])
+    actual = sm.get_session_equipment("versioned-equipment", cache_bust=True)
+    assert actual["components"] == snapshot.as_dict()["components"]
+    assert actual["equipment_snapshot_id"] == snapshot.snapshot_id
+    assert actual["plugin_names"] == ["finance"]
+    assert actual["mcp"] == ["customers"]
+    sm.save_session_equipment("versioned-equipment", plugin_names=["finance"], mcp=["customers"])
+    assert sm.get_session_equipment("versioned-equipment", cache_bust=True) == actual
+    sm.save_session_equipment("versioned-equipment", plugin_names=[], mcp=[])
+    assert sm.get_session_equipment("versioned-equipment", cache_bust=True) == {
+        "agent_template_name": "", "plugin_names": [], "mcp": [],
+    }
+
+
+def test_equipment_legacy_stays_unknown_and_components_are_allowlisted(sessions_dir):
+    from jiuwenswarm.server.runtime.session import session_metadata as sm
+
+    sm.save_session_equipment("legacy-equipment", plugin_names=["finance"])
+    assert "components" not in sm.get_session_equipment("legacy-equipment")
+    sm.save_session_equipment("legacy-equipment", mcp=["custom"], components=[
+        {"kind": "connector", "id": "custom", "name": "Custom", "auth_headers": {"secret": "hidden"}},
+        {"kind": [], "id": "invalid"}, None,
+    ])
+    component = sm.get_session_equipment("legacy-equipment", cache_bust=True)["components"][0]
+    assert component == {"kind": "connector", "id": "custom", "name": "Custom", "version": "unknown",
+                         "digest": "unknown", "version_source": "unknown"}
+
+
 @pytest.mark.parametrize("backend", ["server.runtime"])
 @pytest.mark.parametrize("identity", [{}, {"session_id": None}, {"session_id": ""}])
 @pytest.mark.parametrize("reader", ["single", "paged", "aggregate"])

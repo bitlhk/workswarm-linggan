@@ -610,6 +610,8 @@ def _has_persistable_assistant_payload(
 
     et = str(event_type or "").strip()
     payload = extra if isinstance(extra, dict) else {}
+    if et == "runtime.equipment":
+        return isinstance(payload.get("components"), list) and bool(payload.get("equipment_snapshot_id"))
     if et == "chat.tool_result":
         return _is_structurally_valid_tool_result(payload)
     if content:
@@ -1886,6 +1888,8 @@ def prepare_history_record(
 
 
 def _update_history_record_metadata(prepared: PreparedHistoryRecord) -> None:
+    if prepared.record.get("event_type") == "runtime.equipment":
+        return
     facts = prepared.metadata
     sid, rid, cid = prepared.session_id, facts["request_id"], facts["channel_id"]
     role_norm, content_text = facts["role"], facts["content"]

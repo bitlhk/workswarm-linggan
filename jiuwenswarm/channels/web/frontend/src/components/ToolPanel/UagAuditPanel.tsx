@@ -1,0 +1,206 @@
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { AlertCircle, Check, ChevronRight, ShieldAlert } from 'lucide-react';
+import './UagAuditPanel.css';
+
+type Outcome = 'released' | 'denied' | 'failed';
+export type Receipt = {
+  callId: string;
+  traceId: string;
+  appId?: string | null;
+  appName?: string | null;
+  agentId?: string | null;
+  agentName?: string | null;
+  resourceName: string;
+  toolName: string;
+  outcome: Outcome;
+  phase?: string | null;
+  reasonCode?: string | null;
+  occurredAt: string;
+  durationMs: number;
+};
+
+type PanelData = { sessionId: string; rows: Receipt[]; status: 'loading' | 'empty' | 'unavailable' };
+
+const appColor = (id: string) => [...id].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 4, 0);
+const groupId = (row: Receipt) => row.agentId ? `agent:${row.agentId}` : (row.appId ?? '');
+const applicationLabel = (row: Receipt) =>
+  row.agentId ? (row.agentName?.trim() || row.agentId)
+    : row.agentName?.trim() ? `${row.appName} / ${row.agentName}` : (row.appName ?? '');
+
+export function UagAuditCard({ row }: { row: Receipt }) {
+  const { t, i18n } = useTranslation();
+  const released = row.outcome === 'released';
+  const time = new Date(row.occurredAt);
+  const dateText = Number.isFinite(time.getTime())
+    ? time.toLocaleString(i18n.language, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+    : '';
+  const mcpToolFailed = row.outcome === 'failed' && row.reasonCode === 'UPSTREAM_MCP_TOOL_FAILED';
+  const upstreamHttpFailed = row.outcome === 'failed' && /^UPSTREAM_HTTP_[1-5]\d{2}$/.test(row.reasonCode ?? '');
+  const legacySourceDenied = row.outcome === 'denied' && row.phase === 'RESPONSE'
+    && row.reasonCode === 'UPSTREAM_AUTHORIZATION_REJECTED';
+  const reason = mcpToolFailed ? t('uagAudit.reasons.upstreamMcpFailed')
+    : upstreamHttpFailed ? t('uagAudit.reasons.upstreamHttpFailed')
+    : row.reasonCode === 'UPSTREAM_TIMEOUT' ? t('uagAudit.reasons.upstreamTimeout')
+    : row.reasonCode === 'APPROVAL_REQUIRED' ? t('uagAudit.reasons.approvalRequired')
+    : legacySourceDenied ? t('uagAudit.reasons.legacySourceDenied')
+    : row.outcome === 'denied' && row.phase === 'RESPONSE' ? t('uagAudit.reasons.responseDenied')
+    : row.outcome === 'denied' ? t('uagAudit.reasons.denied')
+    : row.reasonCode === 'RESPONSE_SCOPE_REJECTED' ? t('uagAudit.reasons.responseRejected')
+    : t('uagAudit.reasons.failed');
+  const stage = mcpToolFailed || upstreamHttpFailed ? t('uagAudit.stages.upstreamResponse')
+    : row.phase === 'REQUEST' ? t('uagAudit.stages.request')
+    : row.phase === 'RESPONSE' ? t('uagAudit.stages.response') : '';
+  const receiptFields = [['callId', row.callId], ['traceId', row.traceId], [row.agentId ? 'agentId' : 'appId', row.agentId ?? row.appId],
+    ['toolName', row.toolName], ['phase', row.phase], ['reason', row.reasonCode]];
+  const label = applicationLabel(row);
+  const app = <span className="uag-audit-app" data-app-color={appColor(groupId(row))} title={label}>
+    <i className="uag-audit-app-dot" aria-hidden="true" /><span className="uag-audit-app-name">{label}</span>
+  </span>;
+  const operation = <span className="uag-audit-operation" title={`${row.resourceName} · ${row.toolName}`}>
+    <span>{row.resourceName}</span><strong>{row.toolName}</strong>
+  </span>;
+  const Icon = released ? Check : row.outcome === 'denied' ? ShieldAlert : AlertCircle;
+  const badge = <span className="uag-audit-outcome"><Icon size={13} aria-hidden="true" />{t(`uagAudit.outcome.${row.outcome}`)}</span>;
+  const details = <dl>
+    {receiptFields.filter(([, value]) => value).map(([name, value]) => (
+      <div key={name} className="contents"><dt>{name==='agentId'?'Agent ID':t(`uagAudit.${name}`)}</dt><dd><code>{value}</code></dd></div>
+    ))}
+  </dl>;
+  return (
+    <article data-testid="tool-panel-uag-audit-receipt" data-call-id={row.callId} data-outcome={row.outcome} className="uag-audit-card">
+      {released ? (
+        <details className="uag-audit-details uag-audit-compact">
+          <summary data-testid="tool-panel-uag-audit-receipt-details"><ChevronRight className="uag-audit-chevron" size={14} aria-hidden="true" />{app}{operation}{badge}</summary>
+          <div className="uag-audit-compact-receipt">
+            <p className="uag-audit-meta">{dateText} · {t('uagAudit.duration', { duration: row.durationMs })}</p>
+            {details}
+          </div>
+        </details>
+      ) : (
+        <div className="uag-audit-exception">
+          <div className="uag-audit-exception-heading">{app}{badge}</div>
+          {operation}
+          <p className="uag-audit-reason">{reason}</p>
+          <p className="uag-audit-meta">{[stage, dateText].filter(Boolean).join(' · ')}</p>
+          <details className="uag-audit-details uag-audit-expanded">
+            <summary data-testid="tool-panel-uag-audit-receipt-details"><ChevronRight className="uag-audit-chevron" size={14} aria-hidden="true" />{t('uagAudit.details')}</summary>
+            <div className="uag-audit-compact-receipt">
+              <p className="uag-audit-meta">{t('uagAudit.duration', { duration: row.durationMs })}</p>
+              {details}
+            </div>
+          </details>
+        </div>
+      )}
+    </article>
+  );
+}
+
+export function useUagAuditEnabled(active: boolean) {
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    void fetch('/api/uag/audit/config', { cache: 'no-store', signal: controller.signal })
+      .then(async response => response.ok && (await response.json()).enabled === true)
+      .then(value => { if (!controller.signal.aborted) setEnabled(value); })
+      .catch(() => { if (!controller.signal.aborted) setEnabled(false); });
+    return () => controller.abort();
+  }, [active]);
+  return active && enabled;
+}
+
+export function isReceipt(value: unknown): value is Receipt {
+  if (typeof value !== 'object' || value === null) return false;
+  const row = value as Partial<Receipt>;
+  const workbench = typeof row.agentId === 'string' && row.agentId.length <= 32
+    && /^[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*$/.test(row.agentId) && row.appId == null && row.appName == null;
+  const application = row.agentId == null && typeof row.appId === 'string' && row.appId && typeof row.appName === 'string';
+  return Boolean(typeof row.callId === 'string' && row.callId && (workbench || application) &&
+    typeof row.resourceName === 'string' && typeof row.toolName === 'string' &&
+    typeof row.traceId === 'string' && typeof row.occurredAt === 'string' && typeof row.durationMs === 'number' &&
+    (row.agentName == null || typeof row.agentName === 'string') &&
+    (row.phase == null || typeof row.phase === 'string') && (row.reasonCode == null || typeof row.reasonCode === 'string') &&
+    (row.outcome === 'released' || row.outcome === 'denied' || row.outcome === 'failed'));
+}
+
+export function UagAuditPanel({ sessionId }: { sessionId: string }) {
+  const { t } = useTranslation();
+  const [data, setData] = useState<PanelData>({ sessionId, rows: [], status: 'loading' });
+  const [selection, setSelection] = useState({ sessionId, appId: '' });
+  // A new conversation must not display the previous one's receipts even
+  // for the render before the asynchronous request completes.
+  const rows = data.sessionId === sessionId ? data.rows : [];
+  const status = data.sessionId === sessionId ? data.status : 'loading';
+  const selectedApp = selection.sessionId === sessionId ? selection.appId : '';
+  const setSelectedApp = (appId: string) => setSelection({ sessionId, appId });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const query = new URLSearchParams({ session: sessionId });
+    let timer: ReturnType<typeof setTimeout>;
+    async function readReceipts() {
+      try {
+        const response = await fetch(`/api/uag/audit/receipts?${query}`, { cache: 'no-store', signal });
+        if (!response.ok) throw new Error('Audit unavailable');
+        const { rows: receipts } = await response.json();
+        if (!Array.isArray(receipts)) throw new Error('Invalid audit receipts');
+        if (!signal.aborted) {
+          setData({ sessionId, rows: receipts.filter(isReceipt), status: 'empty' });
+        }
+      } catch {
+        if (!signal.aborted) {
+          setData({ sessionId, rows: [], status: 'unavailable' });
+        }
+      } finally {
+        if (!signal.aborted) timer = setTimeout(() => void readReceipts(), 3500);
+      }
+    }
+    void readReceipts();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [sessionId]);
+
+  const applications = new Map<string, { name: string; count: number }>();
+  for (const row of rows) {
+    const id=groupId(row);
+    applications.set(id, { name: applicationLabel(row), count: (applications.get(id)?.count ?? 0) + 1 });
+  }
+  const filter = applications.has(selectedApp) ? selectedApp : '';
+  const visible = filter ? rows.filter(row => groupId(row) === filter) : rows;
+  const counts = { released: 0, denied: 0, failed: 0 };
+  for (const row of visible) counts[row.outcome] += 1;
+
+  return (
+    <section className="uag-audit-panel" data-testid="tool-panel-uag-audit" aria-label={t('uagAudit.title')}>
+      {(applications.size > 0 || visible.length > 0) && <header className="uag-audit-header">
+        {applications.size > 0 && (
+          <div className="uag-audit-apps" role="group" aria-label={t('uagAudit.filter')}>
+            <button type="button" data-testid="tool-panel-uag-audit-filter-all" aria-pressed={!filter} onClick={() => setSelectedApp('')}>
+              {t('uagAudit.all')} {rows.length}
+            </button>
+            {[...applications].map(([id, app]) => (
+              <button key={id} type="button" data-testid="tool-panel-uag-audit-filter-app" data-variant={id} title={app.name} data-app-color={appColor(id)} aria-pressed={filter === id} onClick={() => setSelectedApp(id)}>
+                <i className="uag-audit-app-dot" aria-hidden="true" /><span className="uag-audit-filter-name">{app.name}</span><span className="uag-audit-filter-count">{app.count}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {visible.length > 0 && (
+          <div className="uag-audit-summary">
+            {(['released', 'denied', 'failed'] as const).filter(outcome => counts[outcome] > 0).map(outcome => (
+              <span key={outcome} data-outcome={outcome}>{t(`uagAudit.count.${outcome}`, { count: counts[outcome] })}</span>
+            ))}
+          </div>
+        )}
+      </header>}
+      <div className="uag-audit-list">
+        {visible.length === 0 && <p className="uag-audit-empty" data-testid="tool-panel-uag-audit-status" data-variant={status} role="status">{t(`uagAudit.${status}`)}</p>}
+        {visible.map(row => <UagAuditCard key={row.callId} row={row} />)}
+      </div>
+    </section>
+  );
+}

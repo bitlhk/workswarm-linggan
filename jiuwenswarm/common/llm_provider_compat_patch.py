@@ -199,6 +199,9 @@ def _patch_openai_tool_call_fragments(client_class: type, client_module: Any) ->
 
 def apply_provider_compat_patches() -> None:
     """Install narrowly-scoped request-shape patches once per process."""
+    from jiuwenswarm.common.linggan_model_vendor import configure_model_vendor
+
+    configure_model_vendor()
     global _PROVIDER_PATCHES_APPLIED  # pylint: disable=global-statement
     if _PROVIDER_PATCHES_APPLIED:
         return
@@ -217,6 +220,9 @@ def apply_provider_compat_patches() -> None:
     _patch_anthropic_modelarts(AnthropicModelClient)
     _patch_openai_modelarts_tool_choice(OpenAIModelClient)
     _patch_openai_tool_call_fragments(OpenAIModelClient, openai_model_client)
+    from jiuwenswarm.common.semantic_gateway_identity import patch_semantic_gateway_transport
+
+    patch_semantic_gateway_transport(OpenAIModelClient)
     _PROVIDER_PATCHES_APPLIED = True
     logger.info("Provider compatibility patches applied")
 

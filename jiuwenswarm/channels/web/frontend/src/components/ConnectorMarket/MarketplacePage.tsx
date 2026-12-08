@@ -16,7 +16,8 @@ import { localizedText } from '../../types/localized';
 import type { SystemPluginSummary } from '../../types/systemPlugin';
 import { connectorApi, type ConnectorSourceProvider } from '../../services/connectorApi';
 import { pluginPackagesApi } from '../../services/pluginPackagesApi';
-import type { PluginPackageSummary } from '../../types/pluginPackage';
+import { localizedText, type PluginPackageSummary } from '../../types/pluginPackage';
+import { LingganSquare } from './LingganSquare';
 import { MarketCard } from './MarketCard';
 import { MyMarketCard } from './MyMarketCard';
 import { SystemPluginSwitch } from './SystemPluginSwitch';
@@ -46,7 +47,7 @@ import { toast } from '../ui/Toast/toastStore';
 export type MarketKind = 'plugin' | 'mcp';
 // 应用市场（原 'app' tab）已提升为侧边栏一级入口（AppMarketPage），扩展页不再承载。
 export type PluginKind = 'agent' | 'system';
-export type TopTab = MarketKind | 'my';
+export type TopTab = MarketKind | 'my' | 'linggan';
 
 type MyPluginEntry =
   | { kind: 'agent'; pkg: PluginPackageSummary }
@@ -75,6 +76,7 @@ interface MarketplacePageProps {
   onCreateManual: () => void;
   onCreateWithSkill: () => void;
   onCreateWithUpload: () => void;
+  onInstallFromLinggan: () => void;
   onRegisterCustomMcp: () => void;
   /** 主动刷新当前列表；Hub 目录走后端后台刷新，不阻塞 UI。 */
   onRefresh: () => Promise<void>;
@@ -111,6 +113,7 @@ export function MarketplacePage({
   onCreateManual,
   onCreateWithSkill,
   onCreateWithUpload,
+  onInstallFromLinggan,
   onRegisterCustomMcp,
   onRefresh,
   refreshNonce,
@@ -680,8 +683,8 @@ export function MarketplacePage({
           subtitleTestId="connector-market-marketplace-subtitle"
         />
 
-        <div className="page-toolbar" data-testid="page-toolbar">
-          <div className="flex min-h-[34px] items-stretch">
+        <div className="page-toolbar flex-wrap" data-testid="page-toolbar">
+          <div className="flex min-h-[34px] max-w-full items-stretch overflow-x-auto">
             <Tabs
               role="tablist"
               wrapperTestId="connector-market-tabs"
@@ -693,7 +696,7 @@ export function MarketplacePage({
                 // Enterprise hides the plugin plaza; personal keeps plugin / mcp / my.
                 ...(enterpriseEdition
                   ? (['mcp', 'my'] as const)
-                  : (['plugin', 'mcp', 'my'] as const)
+                  : (['plugin', 'linggan', 'mcp', 'my'] as const)
                 ).map((tab) => ({
                   value: tab,
                   label: t(tab === 'my' ? 'connectorMarket.tabs.my' : `connectorMarket.tabs.${tab}Market`),
@@ -703,7 +706,7 @@ export function MarketplacePage({
           </div>
 
           <div className="flex items-center gap-3">
-            <InstallationFilterSelect value={installationFilter} onChange={setInstallationFilter} />
+            {topTab !== 'linggan' && <InstallationFilterSelect value={installationFilter} onChange={setInstallationFilter} />}
             <PageToolbarSearch
               wrapperTestId="connector-market-search"
               inputTestId="connector-market-search-input"
@@ -768,6 +771,14 @@ export function MarketplacePage({
                           onClick={() => {
                             setCreateMenuOpen(false);
                             onCreateWithUpload();
+                          }}
+                        />
+                        <MenuItem
+                          label={t('connectorMarket.create.fromLinggan')}
+                          testId="connector-market-install-from-linggan"
+                          onClick={() => {
+                            setCreateMenuOpen(false);
+                            onInstallFromLinggan();
                           }}
                         />
                       </>
@@ -882,7 +893,7 @@ export function MarketplacePage({
         </div>
       )}
 
-      {/* 应用市场（原 'app' tab）入口见侧边栏 AppMarketPage；这里只渲染插件/MCP 列表 */}
+          {topTab === 'linggan' ? <LingganSquare query={query} onOpenPluginDetail={onOpenPluginDetail} /> : <>
           <CatalogCacheNotice cache={catalogCacheOf(topTab === 'my' ? (myKind === 'mcp' ? myConnectors : localPackages) : topTab === 'mcp' ? builtinConnectors : packages)} />
           <div ref={scrollRef} className="page-scroll min-h-0 flex-1 overflow-y-auto" onScroll={handleListScroll}>
             <div className="card-grid-auto" data-testid="connector-market-card-list">
@@ -1083,6 +1094,8 @@ export function MarketplacePage({
         </div>
       </div>
 
+      </>}
+
       {tokenTarget && (
         <ConnectTokenModal
           name={tokenTarget.name}
@@ -1122,9 +1135,9 @@ export function MarketplacePage({
   );
 }
 
-function MenuItem({ label, onClick }: { label: string; onClick: () => void }) {
+function MenuItem({ label, onClick, testId }: { label: string; onClick: () => void; testId?: string }) {
   return (
-    <button type="button" role="menuitem" onClick={onClick} className="dropdown-menu-item">
+    <button type="button" role="menuitem" onClick={onClick} className="dropdown-menu-item" data-testid={testId}>
       {label}
     </button>
   );

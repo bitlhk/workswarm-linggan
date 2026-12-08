@@ -23,6 +23,16 @@ set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# Use the existing macOS Electron build for Linggan SSO. Keep all product names
+# in build_config.py unchanged; the original pywebview flow remains opt-in.
+if [ "${JIUWENSWARM_MACOS_LEGACY_PYWEBVIEW:-0}" != "1" ]; then
+  if [ "$(uname -s)" != "Darwin" ]; then
+    echo "ERROR: macOS desktop packaging requires macOS." >&2
+    exit 1
+  fi
+  exec bash "$PROJECT_ROOT/scripts/build-electron-exe.sh" "$@"
+fi
+
 # 在项目环境同步前用 uv 管理的 Python 更新静态消费者，避免额外手动步骤。
 BUILD_CONFIG_SHELL="$(uv run --no-project --python 3.11 python \
   "$PROJECT_ROOT/scripts/build_config.py" --sync --emit-shell)"
@@ -157,6 +167,15 @@ if [[ ! -x "$APP_PATH/Contents/MacOS/$BUILD_EXECUTABLE_NAME" ]]; then
   printf 'Error: bundle main executable missing or not executable\n' >&2
   exit 1
 fi
+
+# Skills execute local Python scripts through the Shell tool.  Provide an
+# app-local interpreter entry instead of depending on a system Python.
+ln -sf "$BUILD_EXECUTABLE_NAME" "$APP_PATH/Contents/MacOS/python3"
+ln -sf "$BUILD_EXECUTABLE_NAME" "$APP_PATH/Contents/MacOS/python"
+
+printf 'Verifying frozen POSIX shell execution...\n'
+"$APP_PATH/Contents/MacOS/$BUILD_EXECUTABLE_NAME" \
+  "$PROJECT_ROOT/scripts/verify_frozen_shell.py"
 
 printf 'Verifying frozen JiuwenMemory SDK and video tools...\n'
 uv run --no-sync python "$PROJECT_ROOT/scripts/verify_memory_bundle.py" \

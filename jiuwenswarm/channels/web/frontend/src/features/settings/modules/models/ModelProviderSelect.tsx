@@ -9,6 +9,7 @@ import { Loading } from '../../../../components/ui';
 import {
   CUSTOM_VENDOR_SELECTION,
   OPENAI_ACCOUNT_SELECTION,
+  SEMANTIC_GATEWAY_VENDOR,
   vendorSelectionKey,
   type ModelProtocol,
 } from './modelAdapters';
@@ -18,7 +19,7 @@ export type { ModelTranslate } from './modelTranslation';
 export { getPresetLabel, getVendorLabel } from './modelVendorLabels';
 
 type ProviderOption =
-  | { kind: 'preset'; value: string; plan: ModelPlan; preset: VendorPreset }
+  | { kind: 'preset'; value: string; plan: ModelPlan | 'other'; preset: VendorPreset }
   | { kind: 'account'; value: typeof OPENAI_ACCOUNT_SELECTION; plan: 'other' }
   | { kind: 'custom'; value: typeof CUSTOM_VENDOR_SELECTION; plan: 'other' };
 
@@ -47,6 +48,7 @@ export function ModelProviderSelect({
   protocol,
   catalog,
   includeOpenAIAccount = true,
+  includeSemanticGateway = false,
   groups = DEFAULT_GROUPS,
   loading = false,
   disabled,
@@ -59,6 +61,7 @@ export function ModelProviderSelect({
   protocol: ModelProtocol;
   catalog: VendorPresetMap;
   includeOpenAIAccount?: boolean;
+  includeSemanticGateway?: boolean;
   /** 哪些厂商分组要出现在下拉里，以及顺序——默认全部分组;传入子集可以在某些
    *  场景（比如视频/图像生成配置）只保留"API"和"其他"，隐藏套餐类分组。 */
   groups?: Array<ModelPlan | 'other'>;
@@ -82,10 +85,12 @@ export function ModelProviderSelect({
   const [position, setPosition] = useState<ProviderMenuPosition | null>(null);
 
   const allOptions = useMemo<ProviderOption[]>(() => {
+    const semanticPreset = catalog.custom_api.find((preset) => preset.vendor_key === SEMANTIC_GATEWAY_VENDOR);
     const presets = groups.flatMap((group) =>
       group === 'other'
         ? []
         : catalog[group]
+            .filter((preset) => preset.vendor_key !== SEMANTIC_GATEWAY_VENDOR)
             .filter((preset) => protocol === 'openai' || preset.supports_anthropic)
             .map((preset) => ({
               kind: 'preset' as const,
@@ -96,12 +101,18 @@ export function ModelProviderSelect({
     );
     return [
       ...presets,
+      ...(includeSemanticGateway && semanticPreset && protocol === 'openai' && groups.includes('other') ? [{
+        kind: 'preset' as const,
+        value: vendorSelectionKey(semanticPreset.plan, semanticPreset.vendor_key),
+        plan: 'other' as const,
+        preset: semanticPreset,
+      }] : []),
       ...(includeOpenAIAccount
         ? ([{ kind: 'account', value: OPENAI_ACCOUNT_SELECTION, plan: 'other' }] satisfies ProviderOption[])
         : []),
       { kind: 'custom', value: CUSTOM_VENDOR_SELECTION, plan: 'other' },
     ];
-  }, [catalog, groups, includeOpenAIAccount, protocol]);
+  }, [catalog, groups, includeOpenAIAccount, includeSemanticGateway, protocol]);
 
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const options = useMemo(

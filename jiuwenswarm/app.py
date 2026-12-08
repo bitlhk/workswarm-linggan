@@ -1,7 +1,7 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2025-2026. All rights reserved.
 """Orchestrate the recovery sidecar, AgentServer and Gateway in one command.
 
-Runs ``jiuwenswarm.server.app_agentserver`` then ``agent_gateway.app_gateway`` with the same
+Runs ``jiuwenswarm.server.app_agentserver`` then ``jiuwenswarm.server.gateway_entry`` with the same
 environment as a normal CLI launch. Web RPC handlers live in ``app_web_handlers``.
 
 Supports ``--dotenv <path>`` for multi-instance isolation.
@@ -120,7 +120,7 @@ def main() -> None:
         recovery_cmd = [python, "--extension-recovery-sidecar"]
     else:
         agent_cmd = [python, "-m", "jiuwenswarm.server.app_agentserver"]
-        gateway_cmd = [python, "-m", "agent_gateway.app_gateway"]
+        gateway_cmd = [python, "-m", "jiuwenswarm.server.gateway_entry"]
         recovery_cmd = [python, "-m", "jiuwenswarm.common.system_plugin_recovery_sidecar"]
 
     # Pass --dotenv to subprocesses for multi-instance isolation

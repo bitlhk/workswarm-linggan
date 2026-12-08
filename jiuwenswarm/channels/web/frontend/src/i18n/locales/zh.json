@@ -174,7 +174,13 @@
     "appMarket": "应用",
     "workspace": "空间",
     "approvals": "申请",
-    "memory": "记忆"
+    "memory": "记忆",
+    "lingganAccount": "灵感账号",
+    "lingganAccountId": "ID: {{id}}",
+    "lingganSignIn": "登录灵感",
+    "lingganRelogin": "重新登录",
+    "lingganSignOut": "退出登录",
+    "lingganAccountActionFailed": "操作未完成，请重试"
   },
   "appMarket": {
     "resourceMemory": "内存",
@@ -1180,7 +1186,8 @@
         "vllm-omni": "vLLM-Omni",
         "volcengine": "火山引擎",
         "zhipu": "智谱 GLM",
-        "unrecognized": "未识别提供商（{{vendor}}）"
+        "unrecognized": "未识别提供商（{{vendor}}）",
+        "semanticGateway": "语义网关"
       },
       "apiBasePlaceholders": {
         "opencode-go": "例如：https://opencode.ai/zen/go/v1"
@@ -5583,7 +5590,14 @@
     "fields": {
       "releaseApiType": "更新源",
       "releaseApiUrl": "更新地址"
-    }
+    },
+    "openGitcodeFailed": "无法打开 GitCode，请在浏览器中访问发行页面。",
+    "lingganSource": "更新来源：灵感版发行（GitCode）",
+    "gitcodeDownloadHint": "在 GitCode 页面查看发行说明并下载安装包，下载后手动安装。",
+    "lingganVersion": "{{upstream}} · 灵感版 {{edition}}",
+    "gitcodeLatestUnknown": "请到 GitCode 查看",
+    "gitcodeUnavailableHint": "暂时无法自动获取更新信息。请登录 GitCode 查看最新版本并下载安装包。",
+    "openGitcode": "登录 GitCode 查看最新包"
   },
   "version": "版本 {{version}}",
   "app": {
@@ -5605,7 +5619,11 @@
     "restartWaiting": "正在等待后端重新启动并恢复连接，请稍候...",
     "configAppliedDesc": "配置已热更新，窗口将在 5 秒后自动关闭。",
     "a2uiRefreshDesc": "页面将在 5 秒后自动刷新。",
-    "restartSuccessDesc": "后端已启动成功，窗口将在 5 秒后自动关闭。"
+    "restartSuccessDesc": "后端已启动成功，窗口将在 5 秒后自动关闭。",
+    "desktopConfigLoading": "正在连接本地服务并读取配置…",
+    "desktopStartupTimeout": "等待本地服务启动超时",
+    "desktopStartupFailed": "本地服务尚未就绪，可能启动失败或连接中断。请重试连接。",
+    "desktopConfigError": "无法读取本地服务配置，已使用默认配置。请刷新窗口重试。"
   },
   "ownerScopes": {
     "title": "分身权限配置",
@@ -6036,7 +6054,8 @@
       "agentPlugin": "Agent插件",
       "systemPlugin": "系统插件",
       "mcpMarket": "连接器广场",
-      "my": "我的扩展"
+      "my": "我的扩展",
+      "lingganMarket": "灵感广场"
     },
     "categories": {
       "all": "全部",
@@ -6062,7 +6081,8 @@
     "search": {
       "plugin": "搜索插件",
       "mcp": "搜索连接器",
-      "my": "搜索我的扩展"
+      "my": "搜索我的扩展",
+      "linggan": "搜索灵感插件"
     },
     "sources": {
       "tabsLabel": "连接器目录来源",
@@ -6078,7 +6098,7 @@
       "menuLabel": "创建",
       "manual": "手动创建",
       "withSkill": "通过聊天创建",
-      "withUpload": "上传文件创建",
+      "withUpload": "导入插件",
       "registerMcp": "配置连接器",
       "basicInfo": "基本信息",
       "uploadHint": "支持上传png、jpeg、gif、jpg格式图片，限200Kb内",
@@ -6096,7 +6116,8 @@
       "pickMcpTitle": "选择连接器",
       "submitError": "创建失败，请检查填写内容后重试",
       "fieldRequired": "该项为必填项，请填写",
-      "withSkillNotWired": "该入口尚未接入聊天面板，需先在聊天输入框完成对接"
+      "withSkillNotWired": "该入口尚未接入聊天面板，需先在聊天输入框完成对接",
+      "fromLinggan": "从灵感 npm 仓安装"
     },
     "picker": {
       "searchPlaceholder": "请输入关键字搜索",
@@ -6278,7 +6299,11 @@
       "missingManifest": "插件包缺少 manifest.json，或文件已损坏",
       "missingReadme": "插件包缺少 README.md 文件",
       "skillPathNotRelative": "包内技能路径须为相对路径（如 ./skills/xxx），不能写本机绝对路径",
-      "alreadyInstalled": "该插件包（相同 ID 和版本）已安装，请勿重复上传"
+      "alreadyInstalled": "该插件包（相同 ID 和版本）已安装，请勿重复上传",
+      "npmPackage": "或输入 npm 包名和版本",
+      "lingganPackage": "npm 包名和固定版本",
+      "lingganHint": "请输入包名和固定版本，例如 @scope/plugin@1.0.0。",
+      "invalidLingganReference": "请输入完整包名和固定版本，例如 @scope/plugin@1.0.0。"
     },
     "systemPlugin": {
       "badge": "系统插件",
@@ -6356,6 +6381,33 @@
       "noResult": "没有匹配结果",
       "noDescription": "暂无描述",
       "loadFailed": "详情加载失败，请重试"
+    },
+    "linggan": {
+      "refresh": "刷新",
+      "loading": "正在加载灵感广场…",
+      "loadFailed": "暂时无法加载灵感广场，请点击刷新重试。",
+      "installFailed": "安装未完成，请重试。",
+      "noDescription": "暂无描述",
+      "install": "安装",
+      "installing": "正在安装…",
+      "installed": "已安装",
+      "latestVersion": "最新 {{version}}",
+      "viewDetails": "查看 {{name}} 详情",
+      "installedVersion": "已安装 {{version}}",
+      "versionChange": "{{current}} → {{target}}",
+      "update": "更新",
+      "updating": "正在更新…",
+      "updateFailed": "更新未完成，请重试。",
+      "localModified": "插件在本机已修改，更新已停止以保留这些修改。",
+      "connectionRequired": "待连接",
+      "connect": "完成连接",
+      "filterLabel": "筛选灵感插件",
+      "filter": {
+        "all": "全部",
+        "installed": "已安装",
+        "updatable": "可更新"
+      },
+      "empty": "没有找到匹配的 WorkSwarm 插件。"
     }
   },
   "auth": {
@@ -8344,5 +8396,48 @@
     "summary": {
       "quotaExpand": "申请配额 {{size}}"
     }
+  },
+  "uagAudit": {
+    "stages": {
+      "request": "请求阶段",
+      "response": "响应阶段",
+      "upstreamResponse": "接收上游响应"
+    },
+    "title": "网关审计",
+    "back": "任务详情",
+    "filter": "按应用筛选",
+    "all": "全部",
+    "loading": "正在读取审计记录…",
+    "empty": "暂无可查看的网关调用记录。",
+    "unavailable": "审计记录暂不可用，请检查网关配置和灵感登录。",
+    "count": {
+      "released": "{{count}} 笔放行",
+      "denied": "{{count}} 笔拦截",
+      "failed": "{{count}} 笔失败"
+    },
+    "outcome": {
+      "released": "已放行",
+      "denied": "已拦截",
+      "failed": "调用失败"
+    },
+    "duration": "{{duration}} 毫秒",
+    "details": "调用详情",
+    "toolName": "工具标识",
+    "reasons": {
+      "upstreamMcpFailed": "上游 MCP 服务返回失败",
+      "upstreamHttpFailed": "上游 HTTP 服务返回失败",
+      "denied": "当前授权不允许调用此工具",
+      "responseDenied": "响应未获准释放",
+      "legacySourceDenied": "源端授权拒绝，未释放业务数据",
+      "responseRejected": "响应未通过保护检查，未释放数据",
+      "upstreamTimeout": "上游服务超时",
+      "approvalRequired": "需要审批",
+      "failed": "本次调用未能完成，请查看调用详情"
+    },
+    "callId": "调用号",
+    "traceId": "追踪号",
+    "appId": "应用 ID",
+    "phase": "处理阶段",
+    "reason": "原因代码"
   }
 }

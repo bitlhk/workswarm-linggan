@@ -114,6 +114,10 @@ _CONFIGURE_FROZEN_RUNTIME = (
     and not is_windows_installer_restore()
 )
 if _CONFIGURE_FROZEN_RUNTIME and _CORE_POSIX_HELPER_ERROR is None:
+    if sys.platform == "darwin":
+        from jiuwenswarm.common.desktop_tls import configure_macos_tls
+
+        configure_macos_tls()
     # Skills may need to run bundled Python scripts on machines without an
     # external Python installation.  The frozen executable already supports
     # `jiuwenswarm.exe script.py ...` via the runpy branch below.

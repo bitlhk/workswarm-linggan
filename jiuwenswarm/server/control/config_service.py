@@ -29,7 +29,7 @@ from jiuwenswarm.common.schema.agent import AgentRequest, AgentResponse
 from jiuwenswarm.common.schema.message import ReqMethod
 from jiuwenswarm.common.team_goal_config import leader_goal_enabled
 from jiuwenswarm.common.utils import get_config_file, get_env_file
-from jiuwenswarm.common.version import get_runtime_version
+from jiuwenswarm.common.version import get_runtime_release_version
 from jiuwenswarm.common.kv_cache_affinity_config import get_affinity_status
 from jiuwenswarm.server.control.a2ui_config import get_a2ui_config
 from jiuwenswarm.server.control.responses import build_error_response
@@ -450,7 +450,7 @@ def get_panel() -> dict[str, Any]:
             else:
                 payload["asr_api_key_decrypted"] = True
 
-    payload["app_version"] = get_runtime_version()
+    payload["app_version"] = get_runtime_release_version()
     runtime_platform = (
         (os.getenv("JIUWENSWARM_RUNTIME_PLATFORM") or "").strip().lower() or "default"
     )

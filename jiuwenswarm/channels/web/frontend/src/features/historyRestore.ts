@@ -1318,8 +1318,8 @@ function parseSessionHistoryTimelineEntry(
     if (!content.trim()) {
       return null;
     }
-    const restoredId =
-      pickFirstString(record, ['id', 'message_id', 'msg_id']) ?? `hist-final-${sessionId}-${at}`;
+    const historyMessageId = pickFirstString(record, ['id', 'message_id', 'msg_id']);
+    const restoredId = historyMessageId ?? `hist-final-${sessionId}-${at}`;
     // completed_at：收尾时刻（耗时）；timestamp 已是气泡出现/首包时刻（排序）
     const recordCompletedAtMs = parseTimestampToMs(record.completed_at);
     const completedAtMs = Number.isFinite(recordCompletedAtMs)
@@ -1360,6 +1360,7 @@ function parseSessionHistoryTimelineEntry(
       message: {
         id,
         role: 'assistant',
+        ...(!assistantCrossSession && historyMessageId?.endsWith(':assistant') ? { historyMessageId } : {}),
         outputOrder: readOutputOrder(record) ?? readOutputOrder(payload),
         outputPhaseId: typeof record.output_phase_id === 'string' ? record.output_phase_id : undefined,
         content,

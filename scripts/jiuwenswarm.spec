@@ -10,6 +10,7 @@ r"""JiuwenSwarm PyInstaller 打包配置。
 
 import glob
 import hashlib
+import importlib.util
 import json
 import os
 import runpy
@@ -208,6 +209,9 @@ datas += collect_data_files(
     include_py_files=False,
     includes=["cacert.pem"],
 )
+if sys.platform == "darwin":
+    # Native Security.framework backend is selected dynamically.
+    webview_hiddenimports += collect_submodules("truststore")
 # Runtime consumers read these sidecars directly from their module directories.
 for _relative in (
     "channels/process_cli/protocol/schema.json",

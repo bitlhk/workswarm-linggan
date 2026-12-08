@@ -121,3 +121,101 @@ test('desktop install stays busy until the original request fails or the app res
     assert.equal(errorBanner(container), null);
   });
 });
+
+
+test('Linggan releases show independent identity and a GitCode browser link', async () => {
+  await withPanel({
+    current_version: '0.2.9', release_version: '0.2.9-linggan-0.0.1',
+    edition: 'linggan', update_mode: 'browser', state: 'browser_required',
+    release_page_url: 'https://gitcode.com/hw_finance_cicd/WorkSwarm-linggan/releases',
+  }, 'zh', container => {
+    assert.equal(container.querySelector('[data-testid="update-panel-release-version"]').textContent, '0.2.9-linggan-0.0.1');
+    const link = container.querySelector('[data-testid="update-panel-gitcode-link"]');
+    assert.equal(link.href, 'https://gitcode.com/hw_finance_cicd/WorkSwarm-linggan/releases');
+    assert.equal(link.target, '_blank');
+    assert.equal(container.querySelector('[data-testid="update-panel-download-btn"]'), null);
+    assert.match(container.querySelector('[data-testid="update-panel-browser-hint"]').textContent, /GitCode/);
+  });
+});
+
+test('Linggan browser updates reject an unexpected download host', async () => {
+  await withPanel({
+    edition: 'linggan', update_mode: 'browser', release_page_url: 'https://example.test/releases',
+  }, 'en', container => {
+    assert.equal(container.querySelector('[data-testid="update-panel-gitcode-link"]'), null);
+  });
+});
+
+
+test('desktop release link opens the system browser through the existing bridge', async () => {
+  let opened;
+  window.pywebview = { api: { open_app_link: async url => { opened = url; return true; } } };
+  try {
+    await withPanel({
+      edition: 'linggan', update_mode: 'browser',
+      release_page_url: 'https://gitcode.com/hw_finance_cicd/WorkSwarm-linggan/releases',
+    }, 'en', async container => {
+      await act(async () => container.querySelector('[data-testid="update-panel-gitcode-link"]').click());
+      assert.equal(opened, 'https://gitcode.com/hw_finance_cicd/WorkSwarm-linggan/releases');
+    });
+  } finally {
+    delete window.pywebview;
+  }
+});
+
+
+test('an unavailable latest release keeps the browser entry without claiming up to date', async () => {
+  await withPanel({
+    edition: 'linggan', update_mode: 'browser', state: 'no_release',
+    release_page_url: 'https://gitcode.com/hw_finance_cicd/WorkSwarm-linggan/releases',
+  }, 'en', container => {
+    assert.match(container.querySelector('[data-testid="update-panel-browser-hint"]').textContent, /cannot be retrieved automatically/);
+    assert.match(container.querySelector('[data-testid="update-panel-latest-release"]').textContent, /View on GitCode/);
+    assert.ok(container.querySelector('[data-testid="update-panel-gitcode-link"]'));
+  });
+});
+
+
+test('Linggan failures keep neutral guidance and only the GitCode action', async () => {
+  for (const state of ['browser_required', 'check_unavailable', 'error']) {
+    await withPanel({
+      edition: 'linggan', update_mode: 'browser', state,
+      upstream_version: '0.2.9', edition_version: '0.0.1',
+      retry_at: Date.now() / 1000 + 60,
+      error: 'HTTP 429 p_repoRobot', latest_version: '0.2.9-linggan-0.0.1',
+      release_page_url: 'https://gitcode.com/hw_finance_cicd/WorkSwarm-linggan/releases',
+    }, 'zh', container => {
+      assert.equal(container.querySelector('[data-testid="update-panel-release-version"]').textContent, '0.2.9 · 灵感版 0.0.1');
+      assert.match(container.querySelector('[data-testid="update-panel-latest-release"]').textContent, /请到 GitCode 查看/);
+      assert.equal(container.querySelector('[data-testid="update-panel-error"]'), null);
+      assert.doesNotMatch(container.textContent, /p_repoRobot|无权限/);
+      assert.equal(container.querySelector('[data-testid="update-panel-check-btn"]'), null);
+      assert.equal(container.querySelector('[data-testid="update-panel-gitcode-link"]').textContent.trim(), '登录 GitCode 查看最新包');
+    });
+  }
+});
+
+test('desktop browser failures keep a localized recoverable error', async () => {
+  window.pywebview = { api: { open_app_link: async () => false } };
+  try {
+    await withPanel({ edition: 'linggan', update_mode: 'browser',
+      release_page_url: 'https://gitcode.com/hw_finance_cicd/WorkSwarm-linggan/releases',
+    }, 'zh', async container => {
+      await act(async () => container.querySelector('[data-testid="update-panel-gitcode-link"]').click());
+      assert.match(container.querySelector('[data-testid="update-panel-error"]').textContent, /无法打开 GitCode/);
+    });
+  } finally { delete window.pywebview; }
+});
+
+
+test('a known Linggan release has no manual check or download action', async () => {
+  await withPanel({ edition: 'linggan', update_mode: 'browser', state: 'update_available',
+    latest_version: '0.2.9-linggan-0.0.2', has_update: true,
+    release_page_url: 'https://gitcode.com/hw_finance_cicd/WorkSwarm-linggan/releases',
+  }, 'en', container => {
+    assert.match(container.querySelector('[data-testid="update-panel-latest-release"]').textContent, /0.2.9-linggan-0.0.2/);
+    assert.equal(container.querySelector('[data-testid="update-panel-check-btn"]'), null);
+    assert.equal(container.querySelector('[data-testid="update-panel-download-btn"]'), null);
+    assert.ok(container.querySelector('[data-testid="update-panel-gitcode-link"]'));
+  });
+});

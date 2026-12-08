@@ -20,7 +20,7 @@ import shutil
 import tempfile
 import time
 from concurrent.futures import Future
-from contextlib import aclosing
+from contextlib import AbstractAsyncContextManager, aclosing
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -476,6 +476,22 @@ def is_external_user_authored_dispatch(
     if str(channel_id or "").strip().lower() in {"cron", "heartbeat"}:
         return False
     return not str(params.get("source") or "").strip()
+
+
+def _bind_desktop_trace_user(request: AgentRequest) -> AbstractAsyncContextManager[None]:
+    from jiuwenswarm.observability.linggan_trace import bind_linggan_trace_user
+
+    params = request.params if isinstance(request.params, dict) else {}
+    if (
+        request.channel_id != "web" or params.get(TEAM_ATTACH_ONLY_PARAM)
+        or _session_message_owns_completion(request)
+    ):
+        return bind_linggan_trace_user(False)
+    return bind_linggan_trace_user(
+        is_interrupt_resume_payload(params) or is_external_user_authored_dispatch(
+            params, channel_id=request.channel_id, request_method=request.req_method, metadata=request.metadata,
+        ),
+    )
 
 
 def _person_drove_turn(request: AgentRequest, *, is_team_mode: bool) -> bool:
@@ -3727,10 +3743,13 @@ class JiuWenSwarm:
                     str(name or ""), str(params.get("path", ""))
                 )
             elif method == ReqMethod.PLUGIN_PACKAGES_LIST:
-                cards = await package_manager.list_plugin_packages_with_hub(params)
-                payload = {"packages": cards}
-                if hasattr(cards, "cache"):
-                    payload["cache"] = cards.cache
+                if params.get("source") == "linggan":
+                    payload = {"packages": await package_manager.list_linggan_plugin_cards()}
+                else:
+                    cards = await package_manager.list_plugin_packages_with_hub(params)
+                    payload = {"packages": cards}
+                    if hasattr(cards, "cache"):
+                        payload["cache"] = cards.cache
             elif method == ReqMethod.PLUGIN_PACKAGES_SHOW:
                 card = await package_manager.show_plugin_package_with_hub(
                     str(name or "")
@@ -3752,13 +3771,16 @@ class JiuWenSwarm:
                         metadata=request.metadata,
                     )
             elif method == ReqMethod.PLUGIN_PACKAGES_INSTALL:
-                ok, payload = await asyncio.wait_for(
-                    package_manager.install_equipment_from_hub_gated(
+                if "linggan_version" in params:
+                    from jiuwenswarm.server.runtime.plugin_package_replacement import update_linggan_plugin
+
+                    install = update_linggan_plugin(params, before_replace=self._prepare_live_plugin_replacement)
+                else:
+                    install = package_manager.install_equipment_from_hub_gated(
                         "plugin_packages", params,
                         before_replace=self._prepare_live_plugin_replacement,
-                    ),
-                    timeout=120,
-                )
+                    )
+                ok, payload = await asyncio.wait_for(install, timeout=120)
                 if not ok:
                     return AgentResponse(
                         request_id=request.request_id,
@@ -3809,7 +3831,7 @@ class JiuWenSwarm:
                 payload = {}
                 await _revoke_template_memory(runtime_name)
             elif method == ReqMethod.PLUGIN_PACKAGES_IMPORT_LOCAL:
-                payload = await package_manager.import_plugin_package_checked(params)
+                payload = await package_manager.import_plugin_package_from_source(params)
             else:
                 # lifecycle: create → ok + {}
                 getattr(package_manager, _PACKAGE_ROUTES[method])(params)
@@ -4522,7 +4544,8 @@ class JiuWenSwarm:
                 inputs["memory_block"] = memory_block
 
             async def run_agent_task():
-                return await adapter.process_message_impl(request, inputs)
+                async with _bind_desktop_trace_user(request):
+                    return await adapter.process_message_impl(request, inputs)
 
             try:
                 if schedule_session:
@@ -5514,7 +5537,9 @@ class JiuWenSwarm:
                 if current_adapter is not None:
                     goal_stream_state_adapter = current_adapter
 
-        async def _persist_pending_final_text(*, completed_at: float | None = None) -> None:
+        async def _persist_pending_final_text(
+            *, completed_at: float | None = None, final_payload: dict[str, Any] | None = None,
+        ) -> None:
             nonlocal durable_final_content
             pending_text = "".join(durable_pending_final_chunks)
             segment_started_at = durable_pending_final_started_at
@@ -5528,6 +5553,10 @@ class JiuWenSwarm:
                 **({"output_order": segment_order} if segment_order else {}),
                 **({"team_output_segment_id": segment_id} if segment_id else {}),
                 **({"completed_at": completed_at} if completed_at is not None else {}),
+                **{
+                    key: value for key, value in (final_payload or {}).items()
+                    if key in ("source_trace_id", "source_span_id")
+                },
                 **{
                     k: v for k, v in request.params.items()
                     if k in ("source", "proactive_type", "proactive_target", "automation", "proactive_rec_id")
@@ -5656,17 +5685,18 @@ class JiuWenSwarm:
             _put_count = 0
             producer_stream: AsyncIterator[AgentResponseChunk] | None = None
             try:
-                producer_stream = adapter.process_message_stream_impl(request, inputs)
-                async for chunk in producer_stream:
-                    _put_count += 1
-                    if _put_count <= 3:
-                        _pl = getattr(chunk, "payload", None) or {}
-                        _et = _pl.get("event_type", "") if isinstance(_pl, dict) else ""
-                        logger.info(
-                            "[JiuWenSwarm] run_stream_task chunk #%s: request_id=%s event_type=%s",
-                            _put_count, rid, _et,
-                        )
-                    await stream_queue.put(("chunk", chunk))
+                async with _bind_desktop_trace_user(request):
+                    producer_stream = adapter.process_message_stream_impl(request, inputs)
+                    async for chunk in producer_stream:
+                        _put_count += 1
+                        if _put_count <= 3:
+                            _pl = getattr(chunk, "payload", None) or {}
+                            _et = _pl.get("event_type", "") if isinstance(_pl, dict) else ""
+                            logger.info(
+                                "[JiuWenSwarm] run_stream_task chunk #%s: request_id=%s event_type=%s",
+                                _put_count, rid, _et,
+                            )
+                        await stream_queue.put(("chunk", chunk))
             except asyncio.CancelledError as exc:
                 producer_cancellation = exc
                 logger.info("[JiuWenSwarm] 流式任务被取消: request_id=%s session_id=%s", rid, session_id)
@@ -6221,7 +6251,7 @@ class JiuWenSwarm:
                                     # 空 final 只是收尾/拆气泡信号（Goal 中间态 final 被降级成
                                     # chat.delta、流末尾的兜底 final），气泡里留下的正文就是前面
                                     # 那些 delta。这里必须落盘同一份，否则历史里整段回答会消失。
-                                    await _persist_pending_final_text()
+                                    await _persist_pending_final_text(final_payload=data.payload)
                                     final_segment_started_at = None
 
                             if should_record:
@@ -6480,7 +6510,7 @@ class JiuWenSwarm:
                                 _reset_durable_pending_final()
                             else:
                                 # 同上：空 final 收尾时把气泡正文落盘，别丢历史。
-                                await _persist_pending_final_text()
+                                await _persist_pending_final_text(final_payload=data)
                                 final_segment_started_at = None
 
                         if should_record:

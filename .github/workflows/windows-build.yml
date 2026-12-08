@@ -1,0 +1,88 @@
+name: Windows desktop build
+
+on:
+  push:
+    branches: [feat/npm-plugin-import]
+  workflow_dispatch:
+    inputs:
+      verify_gitcode:
+        description: Verify GitCode publishing credentials without rebuilding or uploading packages
+        type: boolean
+        default: false
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-gitcode:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_gitcode
+    runs-on: ubuntu-latest
+    environment: gitcode-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify GitCode Release read and write permissions
+        env:
+          GITCODE_RELEASE_TOKEN: ${{ secrets.GITCODE_RELEASE_TOKEN }}
+        run: python scripts/linggan_release.py probe-publish
+  build:
+    if: github.event_name != 'workflow_dispatch' || !inputs.verify_gitcode
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      UV_PYTHON: '3.11'
+      NODE_VERSION: 'v22.13.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # LFS objects are documentation videos, not desktop runtime assets.
+          lfs: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.13.0'
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.9.5'
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.3'
+
+      - name: Check dependency lock
+        run: uv lock --check
+
+      - name: Build Windows installer
+        run: |
+          & .\scripts\build-electron-exe.ps1 -NoSign
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Archive portable version from the same build
+        run: |
+          & .\scripts\build-electron-portable.ps1 `
+            -AppDirectory .\dist\WorkSwarm-Electron `
+            -Format zip `
+            -SevenZipPath "${env:ProgramFiles}\7-Zip\7z.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Collect packages and checksums
+        run: uv run --no-project --python 3.11 python scripts/linggan_release.py collect --platform windows --output dist/windows-artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linggan-windows-x64-${{ github.sha }}
+          path: dist/windows-artifacts/
+          if-no-files-found: error
+          retention-days: 7

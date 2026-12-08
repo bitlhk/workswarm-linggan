@@ -709,6 +709,10 @@ def enrich_team_spec_for_swarm(
         server_id_scope=f"team:{spec.team_name}",
         resolve_credentials=True,
     )
+    from jiuwenswarm.observability.equipment import remember_connector
+
+    for mcp_config in mcp_configs:
+        remember_connector(mcp_config)
     disable_code_todo_reminder = (
         spec.dispatch_mode == "scheduled" and get_team_code_todo_reminder_disabled(config)
     )

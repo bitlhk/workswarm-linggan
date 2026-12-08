@@ -1,4 +1,4 @@
-const { app, BaseWindow, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, net, screen, session, shell, Tray, WebContentsView } = require('electron');
+const { app, BaseWindow, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, net, safeStorage, screen, session, shell, Tray, WebContentsView } = require('electron');
 const { spawn, execFile } = require('node:child_process');
 const { randomBytes, randomUUID } = require('node:crypto');
 const { inspect } = require('node:util');
@@ -21,6 +21,9 @@ const { createDownloadBubbleController } = require('./browser_download_bubble.cj
 const { createShutdownReceipt, completeShutdownReceipt, recordShutdownOutcome } = require('./update_shutdown.cjs');
 const { createAppMarketWindows } = require('./app_market_windows.cjs');
 const appMarketWindows = createAppMarketWindows(BaseWindow, WebContentsView, () => mainWindow, resolveIconPath, () => app.getAppMetrics(), () => app.getLocale());
+const { readConfig: readSsoConfig, auditEnvironment, createSessionCache, createLingganSso } = require('./linggan_sso.cjs');
+let desktopSso = null;
+let desktopAuditEnvironment = {};
 let macUpdateInProgress = false;
 let updateShutdownReceipt = null;
 
@@ -276,6 +279,9 @@ function spawnService(name, ports, extraArgs = []) {
     ...process.env,
     JIUWENSWARM_DESKTOP: '1',
     JIUWENSWARM_ELECTRON: '1',
+    ...desktopAuditEnvironment,
+    ...((name === 'agent' || name === 'gateway' || (name === 'web' && !VITE_DEV_MODE))
+      ? desktopSso?.environment : {}),
   };
   if (hasCdp && browserTargetResolver && !forceManagedBrowser) {
     const targetMcpDiagnosticLog = path.join(
@@ -2727,6 +2733,18 @@ function registerIpcHandlers() {
   ipcMain.on('desktop:launch-id', event => {
     event.returnValue = LAUNCH_ID;
   });
+  const registerAccountHandler = (channel, handler) => {
+    ipcMain.handle(channel, event => {
+      if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents
+        || event.senderFrame !== mainWindow.webContents.mainFrame) {
+        throw new Error('Untrusted account IPC sender');
+      }
+      return handler();
+    });
+  };
+  registerAccountHandler('desktop:linggan-account', () => desktopSso?.getAccount() ?? null);
+  registerAccountHandler('desktop:linggan-sign-in', () => desktopSso?.relogin());
+  registerAccountHandler('desktop:linggan-sign-out', () => desktopSso?.logout());
   ipcMain.on('desktop:is-frontend-only', event => {
     if (mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents) {
       event.returnValue = isFrontendOnly;
@@ -3273,6 +3291,35 @@ async function createMainWindow() {
       backgroundThrottling: false,
     },
   });
+  const completeDesktop = !isFrontendOnly && !VITE_DEV_MODE;
+  desktopAuditEnvironment = completeDesktop ? auditEnvironment(process.env) : {};
+  const ssoConfig = readSsoConfig(process.env, { defaultEnabled: completeDesktop });
+  if (ssoConfig) {
+    if (isFrontendOnly) throw new Error('Desktop SSO requires the desktop-managed backend');
+    desktopSso = await createLingganSso({
+      BrowserWindow, session, config: ssoConfig,
+      sessionCache: createSessionCache({ safeStorage, directory: app.getPath('userData'), config: ssoConfig }),
+      icon: resolveIconPath(),
+      onAccountChange: account => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('desktop:linggan-account-changed', account);
+        }
+      },
+    });
+    await desktopSso.login();
+    const signIn = () => desktopSso.relogin().catch(() => {
+      dialog.showMessageBox(mainWindow, { type: 'info', message: '登录未完成，请重试 / Sign in was not completed' });
+    });
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+      { role: 'editMenu' },
+      { label: '灵感账号 / Linggan account', submenu: [
+        { label: '重新登录 / Sign in', click: signIn },
+        { label: '退出登录 / Sign out', click: () => desktopSso.logout().catch(() => {}) },
+      ] },
+    ]));
+    mainWindow.setMenuBarVisibility(true);
+  }
   mainWindow.once('ready-to-show', () => {
     if (!quitRequested) mainWindow.show();
   });
@@ -3439,7 +3486,9 @@ if (!app.requestSingleInstanceLock()) {
     await cleanupStaleUpdateDownloads();
     // 共享浏览器 partition 的 permission handler 在 ensureBrowserView 内按需注册。
     // 先读回上次运行保存的会话页面 URL（重启还原），再进入启动流程。
-    Menu.setApplicationMenu(null);
+    Menu.setApplicationMenu(process.platform === 'darwin'
+      ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }])
+      : null);
     loadSessionLastUrls();
     if (VITE_DEV_MODE) {
       await session.defaultSession.clearCache();
@@ -3487,7 +3536,7 @@ app.on('before-quit', event => {
   saveSessionLastUrls();
   // 冲刷下载历史，保证重启后下载记录完整。
   saveStoredDownloads();
-  finalShutdownPromise = recordShutdownOutcome(updateShutdownReceipt, () => Promise.all([abortAllBlobSaves(), stopServices()]))
+  finalShutdownPromise = recordShutdownOutcome(updateShutdownReceipt, () => Promise.all([abortAllBlobSaves(), stopServices(), desktopSso?.close()]))
     .catch(error => {
       requestedExitCode = Math.max(1, requestedExitCode);
       console.error('[electron] final shutdown incomplete; update is blocked', error);

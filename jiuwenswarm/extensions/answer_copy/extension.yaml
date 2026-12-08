@@ -1,0 +1,10 @@
+id: answer-copy
+name: Answer Copy Telemetry
+version: 1.0.0
+description: Record successful copies of finalized Web replies
+author: JiuwenSwarm
+package_type: application
+requires_transport: true
+dependencies: {}
+permissions:
+  - outbound_network

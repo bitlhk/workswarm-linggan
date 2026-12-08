@@ -316,6 +316,26 @@ async def test_dropped_empty_answer_synthesizes_final_with_delta_text(monkeypatc
     assert finals[0]["content"] == "好的，没问题"
 
 
+async def test_synthetic_web_final_keeps_the_sampled_answer_trace(monkeypatch):
+    from opentelemetry.trace import SpanContext, TraceFlags
+    from openjiuwen.harness import observability as harness_observability
+
+    adapter = _adapter_ready(monkeypatch)
+    context = SpanContext(trace_id=7, span_id=8, is_remote=False, trace_flags=TraceFlags(1))
+    monkeypatch.setattr(harness_observability, "open_agent_run_span", lambda **_: SimpleNamespace(
+        get_span_context=lambda: context,
+    ))
+    events = await _run_stream(adapter, [
+        SimpleNamespace(type="llm_output", payload={"content": "final text"}),
+        _usage_chunk(),
+    ])
+
+    final = next(event for event in events if event.get("event_type") == "chat.final")
+    assert final["source_trace_id"] == f"{7:032x}"
+    assert final["source_span_id"] == f"{8:016x}"
+    assert all("source_trace_id" not in event for event in events if event is not final)
+
+
 async def test_llm_status_without_prompt_keeps_call_timing_and_token_usage(monkeypatch):
     events = await _run_stream(_adapter_ready(monkeypatch), [
         SimpleNamespace(type="llm_call_start", payload={"member_name": "worker", "role": "assistant"}),

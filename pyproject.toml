@@ -75,6 +75,7 @@ dependencies = [
     "pyyaml>=6.0,<7",
     "httpx[http2,socks]>=0.27,<1.0",
     "certifi>=2024.8.30,<2027",
+    "truststore==0.10.5; sys_platform == 'darwin'",
     "json-repair>=0.30.0,<0.60",
     "jsonschema>=4.20,<5",
     "gitcode-api>=1.2.20,<2",
@@ -173,7 +174,7 @@ jiuwenswarm = "jiuwenswarm.channels.cli.main:main"
 jiuwenswarm-process = "jiuwenswarm.channels.process_cli.main:main"
 jiuwenswarm-app = "jiuwenswarm.app:main"
 jiuwenswarm-agentserver = "jiuwenswarm.server.app_agentserver:main"
-jiuwenswarm-gateway = "agent_gateway.app_gateway:main"
+jiuwenswarm-gateway = "jiuwenswarm.server.gateway_entry:main"
 jiuwenswarm-web = "jiuwenswarm.channels.web.app_web:main"
 jiuwenswarm-start = "jiuwenswarm.start_services:main"
 jiuwenswarm-stop = "jiuwenswarm.debug_launcher:main"
@@ -281,3 +282,10 @@ lint = [
     "httpx[socks]>=0.28.1",
 ]
 dev = [{ include-group = "test" }, { include-group = "lint" }]
+
+[tool.jiuwenswarm.release]
+edition = "linggan"
+version = "0.0.2"
+provider = "gitcode"
+repo_owner = "hw_finance_cicd"
+repo_name = "WorkSwarm-linggan"

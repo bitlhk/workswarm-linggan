@@ -43,6 +43,14 @@ const desktopApi = Object.freeze({
     },
   }),
   launchId,
+  getLingganAccount: () => invoke('desktop:linggan-account'),
+  signInLinggan: () => invoke('desktop:linggan-sign-in'),
+  signOutLinggan: () => invoke('desktop:linggan-sign-out'),
+  onLingganAccountChange: callback => {
+    const listener = (_event, account) => callback(account);
+    ipcRenderer.on('desktop:linggan-account-changed', listener);
+    return () => ipcRenderer.removeListener('desktop:linggan-account-changed', listener);
+  },
   apiBase: frontendOnly ? 'http://127.0.0.1:19000' : '',
   wsBase: frontendOnly ? 'ws://127.0.0.1:19000' : '',
   minimizeWindow: () => invoke('desktop:minimize-window'),

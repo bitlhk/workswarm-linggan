@@ -714,8 +714,10 @@ def _build_plugin_rails(
     Returns:
         A list of extension rail instances (possibly empty).
     """
+    from jiuwenswarm.observability.equipment import EquipmentTraceRail
+
     rail_manager = get_rail_manager()
-    rails: list[Any] = []
+    rails: list[Any] = [EquipmentTraceRail()]
     for rail_name in rail_manager.get_registered_rail_names():
         try:
             rail_instance = rail_manager.load_rail_instance_without_enabled_check(

@@ -132,7 +132,7 @@ from jiuwenswarm.common.config_panel.memory_config import (
     MEMORY_FIELDS, flatten_memory_config, parse_memory_updates, save_memory_updates,
 )
 from jiuwenswarm.common.utils import get_env_file
-from jiuwenswarm.common.version import get_runtime_version
+from jiuwenswarm.common.version import get_runtime_release_version
 from jiuwenswarm.common.external_providers import ExternalProviderUnregistered, provider
 from jiuwenswarm.common.symphony_config import (
     DEFAULT_EVOLUTION_ENABLED,
@@ -1963,7 +1963,7 @@ async def config_get_handler(
         param_key: os.getenv(env_key) or ""
         for param_key, env_key in CONFIG_SET_ENV_MAP.items()
     }
-    payload["app_version"] = get_runtime_version()
+    payload["app_version"] = get_runtime_release_version()
     runtime_platform = (os.getenv("JIUWENSWARM_RUNTIME_PLATFORM") or "").strip().lower() or "default"
     payload["runtime_platform"] = runtime_platform
     payload["runtime_os"] = get_runtime_os()

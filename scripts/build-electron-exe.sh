@@ -240,6 +240,18 @@ if [ "$FRONTEND_ONLY" = false ]; then
     fi
     check_arch "$BACKEND_DIST/$BUILD_EXECUTABLE_NAME"
 
+    # Skills execute local Python scripts through the Shell tool.  macOS no
+    # longer guarantees a system Python, so expose the frozen backend through
+    # app-local aliases; its directory is already prepended to PATH.
+    ln -sf "$BUILD_EXECUTABLE_NAME" "$BACKEND_DIST/python3"
+    ln -sf "$BUILD_EXECUTABLE_NAME" "$BACKEND_DIST/python"
+
+    if [ "$(uname -s)" = "Darwin" ]; then
+        "$BACKEND_DIST/$BUILD_EXECUTABLE_NAME" "$PROJECT_ROOT/scripts/verify_desktop_tls_bundle.py"
+        echo "  Verifying frozen POSIX shell execution..."
+        "$BACKEND_DIST/$BUILD_EXECUTABLE_NAME" "$PROJECT_ROOT/scripts/verify_frozen_shell.py"
+    fi
+
     # Verify the actual frozen runtime, not only the source configuration
     # (same self-check as the Python packaging build in build-macos.sh).
     uv run --no-sync python "$PROJECT_ROOT/scripts/verify_memory_bundle.py" \
@@ -287,6 +299,7 @@ mkdir -p "$APP_DIR"
 # Copy the mature Electron desktop shell (main.cjs, preload.cjs, target_mcp_wrapper.cjs)
 echo "  Copying Electron desktop shell..."
 cp "$DESKTOP_DIR/main.cjs" "$APP_DIR/"
+cp "$DESKTOP_DIR/linggan_sso.cjs" "$APP_DIR/"
 cp "$DESKTOP_DIR/update_shutdown.cjs" "$APP_DIR/"
 cp "$DESKTOP_DIR/cdp_port.cjs" "$APP_DIR/"
 cp "$DESKTOP_DIR/browser_panels.cjs" "$APP_DIR/"
@@ -380,7 +393,7 @@ if [ ! -d "$APP_DIR/node_modules/@playwright/mcp" ]; then
     exit 1
 fi
 
-REQUIRED_FILES=(main.cjs update_shutdown.cjs cdp_port.cjs preload.cjs application_presentation.cjs application_presentation_children.cjs application_transition.cjs presentation_preload.cjs browser_panels.cjs
+REQUIRED_FILES=(main.cjs linggan_sso.cjs update_shutdown.cjs cdp_port.cjs preload.cjs application_presentation.cjs application_presentation_children.cjs application_transition.cjs presentation_preload.cjs browser_panels.cjs
     app_market_windows.cjs app_market_resources.cjs share_image_export.cjs display_media_picker.cjs target_mcp_wrapper.cjs
     media_device_permissions.cjs browser_downloads.cjs browser_download_bubble.cjs dist/bubble.html
     macos_update.cjs install_macos_update.sh package.json dist/index.html

@@ -100,6 +100,7 @@ from jiuwenswarm.common.observability_config import (
 )
 from jiuwenswarm.common.reasoning_injector import build_reasoning_model_request_kwargs
 from jiuwenswarm.observability.config import load_trajectory_store_settings
+from jiuwenswarm.observability.linggan_trace import install_linggan_root_processor
 from jiuwenswarm.observability.runtime import (
     shutdown_trajectory_runtime,
     sync_trajectory_runtime,
@@ -303,6 +304,7 @@ def sync_team_observability() -> None:
             traces_dir=traces_dir,
         )
         provider_existed = team_observability.acquire_observability(obs_cfg)
+        install_linggan_root_processor()
         was_active = _observability_active
         _observability_active = True
         if not was_active and not provider_existed:

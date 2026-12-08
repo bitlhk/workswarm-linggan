@@ -190,6 +190,8 @@ class TestForkSessionChannelMetadata:
                 "agent_template_name": "expert-a",
                 "plugin_names": ["plugin-a"],
                 "mcp": ["connector-a"],
+                "components": [{"kind": "plugin", "id": "plugin-a", "name": "Plugin A", "version": "1.0.0"}],
+                "equipment_snapshot_id": "source-snapshot",
             },
         })
 

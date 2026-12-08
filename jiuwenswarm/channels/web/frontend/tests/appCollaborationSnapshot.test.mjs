@@ -7,11 +7,12 @@ import { build } from 'esbuild';
 const appSource = fs.readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
 const startMarker = 'const fetchConfig = useCallback(';
 const start = appSource.indexOf(startMarker) + startMarker.length;
-const end = appSource.indexOf('}, [request, t, setAvailableModelGroups, setAvailableModels]);', start);
+const end = appSource.indexOf('}, [request, t, setAvailableModelGroups, setAvailableModels, isElectron]);', start);
 assert.ok(start >= startMarker.length && end > start, 'App configuration callback is present');
 const callback = appSource.slice(start, end + 1);
 
 const dependencyNames = [
+  'isElectron', 'readDesktopStartupConfig',
   'request', 'browserClientCapabilities', 'applyMemorySnapshot', 'getMemoryRevision',
   'setREAFeatureEnabled', 'normalizeREAEnabled', 'setA2UIFeatureEnabled', 'normalizeA2UIEnabled', 'setRSIFeatureEnabled',
   'normalizeRSIEnabled',
@@ -59,6 +60,7 @@ function appFixture(reads, { enterprise = false, preview = false, guideEvaluated
   const dependencies = Object.fromEntries(dependencyNames.map((name) => [name, noop]));
   let index = 0;
   Object.assign(dependencies, {
+    isElectron: false,
     browserClientCapabilities: { getEpoch: () => 1 },
     request: async (method) => {
       if (method === 'config.get') return reads[index++].promise;

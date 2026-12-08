@@ -29,12 +29,15 @@ This patch is applied once at process startup (from
      (i.e. ``/mcp add ... --timeout_s N``) is stamped onto the client instance
      as ``_jws_call_timeout`` and honored by (A) and by connect. Falls back to
      ``DEFAULT_CALL_TIMEOUT`` when unset.
+  C. Bound HTTP/SSE disconnect and Streamable HTTP session termination, stop
+     the SDK owner when shutdown is cancelled, and release clients concurrently.
 
-Both transforms are idempotent: a module-level ``_PATCHED`` guard makes the
+These transforms are idempotent: a module-level ``_PATCHED`` guard makes the
 whole function a no-op on repeat calls.
 """
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 import anyio
 
@@ -47,8 +50,17 @@ _PATCHED = False
 _wrapped_methods: set[tuple[type, str]] = set()
 #: Fallback per-call timeout (seconds) when ``--timeout_s`` is not supplied.
 DEFAULT_CALL_TIMEOUT = 30.0
+#: Bounded teardown timeout (seconds) for HTTP/SSE MCP client disconnect().
+DEFAULT_DISCONNECT_TIMEOUT = 2.5
+#: Bounded best-effort HTTP DELETE session termination timeout (seconds).
+DEFAULT_TERMINATE_SESSION_TIMEOUT = 1.5
 
-__all__ = ["apply_mcp_call_timeout_patch", "DEFAULT_CALL_TIMEOUT"]
+__all__ = [
+    "apply_mcp_call_timeout_patch",
+    "DEFAULT_CALL_TIMEOUT",
+    "DEFAULT_DISCONNECT_TIMEOUT",
+    "DEFAULT_TERMINATE_SESSION_TIMEOUT",
+]
 
 
 def apply_mcp_call_timeout_patch(default_timeout: float = DEFAULT_CALL_TIMEOUT) -> None:
@@ -75,6 +87,9 @@ def apply_mcp_call_timeout_patch(default_timeout: float = DEFAULT_CALL_TIMEOUT) 
             return float(stamped)
         return default_timeout
 
+    methods = {"list_tools": "tools/list", "call_tool": "tools/call",
+               "list_resources": "resources/list", "read_resource": "resources/read"}
+
     def _wrap_with_timeout(cls: type, name: str) -> None:
         if (cls, name) in _wrapped_methods:
             return
@@ -82,6 +97,11 @@ def apply_mcp_call_timeout_patch(default_timeout: float = DEFAULT_CALL_TIMEOUT) 
         orig = getattr(cls, name)
 
         async def wrapped(self, *args, **kwargs):
+            from jiuwenswarm.common.uag_session_recovery import governed, run_on_session
+
+            managed = cls is StreamableHttpClient and governed(self)
+            if name in ("read_resource", "list_resources") and not managed:
+                return await orig(self, *args, **kwargs)
             timeout = _resolve_timeout(self, kwargs.get("timeout"))
             # SSE re-defaults a missing timeout to 60s; forward ours.
             call_kwargs = {**kwargs, "timeout": timeout}
@@ -91,8 +111,20 @@ def apply_mcp_call_timeout_patch(default_timeout: float = DEFAULT_CALL_TIMEOUT) 
                 # breaks anyio's cancel-scope invariants inside the MCP SDK
                 # transport and corrupts the session on healthy calls.
                 with anyio.fail_after(timeout):
+                    if managed:
+                        # Bypass the SDK's broad retry decorator, retaining its result conversion.
+                        once = orig.__wrapped__
+                        tool = args[0] if args else kwargs.get("tool_name")
+                        return await run_on_session(
+                            self, lambda session: once(self, *args, **call_kwargs),
+                            method=methods[name], timeout=timeout,
+                            tool_name=tool if name == "call_tool" else None,
+                        )
                     return await orig(self, *args, **call_kwargs)
             except TimeoutError:
+                if managed:
+                    # A late waiter cannot tear down another caller's recovery.
+                    raise
                 logger.warning(
                     "[mcp-timeout] %s.%s timed out after %.1fs, releasing client: %s",
                     cls.__name__,
@@ -160,6 +192,91 @@ def apply_mcp_call_timeout_patch(default_timeout: float = DEFAULT_CALL_TIMEOUT) 
 
         setattr(cls, "connect", wrapped)
 
+    def _wrap_disconnect_with_timeout(cls: type) -> None:
+        """Bound disconnect() teardown and ensure owner tasks never leak on cancel."""
+        key = (cls, "disconnect")
+        if key in _wrapped_methods:
+            return
+        _wrapped_methods.add(key)
+        orig = getattr(cls, "disconnect")
+
+        async def wrapped(self, *args, **kwargs):
+            explicit = kwargs.get("timeout")
+            if not isinstance(explicit, (int, float)) or explicit <= 0:
+                kwargs["timeout"] = DEFAULT_DISCONNECT_TIMEOUT
+            try:
+                return await orig(self, *args, **kwargs)
+            except asyncio.CancelledError:
+                # If an outer shutdown timeout cancels disconnect() while waiting
+                # on the owner task, still stop the owner task so it cannot leak
+                # into asyncio.run() teardown and stall loop shutdown.
+                if hasattr(self, "_lazy_reconnect"):
+                    setattr(self, "_lazy_reconnect", False)
+                if hasattr(self, "_stopping"):
+                    setattr(self, "_stopping", True)
+                owner_task = getattr(self, "_owner_task", None)
+                if owner_task is not None and not owner_task.done():
+                    owner_task.cancel()
+                    setattr(self, "_owner_task", None)
+                raise
+
+        setattr(cls, "disconnect", wrapped)
+
+    def _wrap_terminate_session_with_timeout() -> None:
+        """Bound StreamableHTTP best-effort DELETE session termination on close."""
+        try:
+            from mcp.client.streamable_http import StreamableHTTPTransport
+        except ImportError:
+            return
+        key = (StreamableHTTPTransport, "terminate_session")
+        if key in _wrapped_methods:
+            return
+        _wrapped_methods.add(key)
+        orig = getattr(StreamableHTTPTransport, "terminate_session")
+
+        async def wrapped(self, client, *args, **kwargs):
+            limit = DEFAULT_TERMINATE_SESSION_TIMEOUT
+            result = None
+            with anyio.move_on_after(limit) as cancel_scope:
+                result = await orig(self, client, *args, **kwargs)
+            if cancel_scope.cancelled_caught:
+                logger.warning(
+                    "[mcp-timeout] StreamableHTTPTransport.terminate_session "
+                    "timed out after %.1fs (skipping): %s",
+                    limit,
+                    getattr(self, "url", "?"),
+                )
+                return None
+            return result
+
+        setattr(StreamableHTTPTransport, "terminate_session", wrapped)
+
+    def _wrap_tool_mgr_release(tool_mgr_cls: type) -> None:
+        """Disconnect registered MCP clients concurrently on Runner.stop()."""
+        key = (tool_mgr_cls, "release")
+        if key in _wrapped_methods:
+            return
+        _wrapped_methods.add(key)
+
+        async def wrapped_release(self) -> None:
+            resources = list(getattr(self, "_mcp_server_resources", {}).values())
+            if not resources:
+                return
+
+            async def _disconnect_one(res: Any) -> None:
+                try:
+                    await res.client.disconnect()
+                except Exception as exc:
+                    logger.debug(
+                        "[mcp-timeout] ToolMgr.release ignored disconnect error for %s: %r",
+                        getattr(getattr(res, "config", None), "server_name", "?"),
+                        exc,
+                    )
+
+            await asyncio.gather(*(_disconnect_one(res) for res in resources))
+
+        setattr(tool_mgr_cls, "release", wrapped_release)
+
     # (A) HTTP long-poll transports — same failure mode when the server dies.
     # call_tool / list_tools are the hot path. They enter and exit the MCP SDK's
     # anyio task-group scope within the same call, so anyio.fail_after's cancel
@@ -171,6 +288,14 @@ def apply_mcp_call_timeout_patch(default_timeout: float = DEFAULT_CALL_TIMEOUT) 
         _wrap_with_timeout(cls, "call_tool")
         _wrap_with_timeout(cls, "list_tools")
         _wrap_connect_with_config_timeout(cls)
+        _wrap_disconnect_with_timeout(cls)
+
+    _wrap_terminate_session_with_timeout()
+    _wrap_tool_mgr_release(ToolMgr)
+
+    for method in ("list_resources", "read_resource"):
+        if hasattr(StreamableHttpClient, method):
+            _wrap_with_timeout(StreamableHttpClient, method)
 
     # (B) Thread config.params["timeout_s"] (--timeout_s) onto each client so
     # (A) can pick it up. NOTE: if the browser-move client patch is applied
@@ -180,7 +305,10 @@ def apply_mcp_call_timeout_patch(default_timeout: float = DEFAULT_CALL_TIMEOUT) 
 
     def _create_client_with_timeout(config):
         client = _orig_create_client(config)
-        timeout_s = (getattr(config, "params", None) or {}).get("timeout_s")
+        params = getattr(config, "params", None) or {}
+        if isinstance(client, StreamableHttpClient):
+            setattr(client, "_jws_expiry_recovery", params.get("recover_expired_session", True) is True)
+        timeout_s = params.get("timeout_s")
         if isinstance(timeout_s, (int, float)) and timeout_s > 0:
             try:
                 # setattr (not attribute assignment): McpClient has no

@@ -700,6 +700,9 @@ def fork_session(
                 equipment[key] = value.strip()
             elif key in ("plugin_names", "mcp"):
                 equipment[key] = _normalize_session_equipment_names(value)
+        if session_equipment_override:
+            equipment.pop("components", None)
+            equipment.pop("equipment_snapshot_id", None)
         metadata["session_equipment"] = equipment
     source_app = conversation_app(source_meta)
     if source_app is not None:

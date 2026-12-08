@@ -6,6 +6,7 @@ import {
   CUSTOM_VENDOR_SELECTION,
   OPENAI_ACCOUNT_DEFAULT_API_BASE,
   OPENAI_ACCOUNT_SELECTION,
+  SEMANTIC_GATEWAY_VENDOR,
   applyModelProtocol,
   applyVendorSelection,
   createModelDraft,
@@ -37,6 +38,25 @@ const reasoning = {
   },
   model_fallbacks: [],
 };
+
+test('semantic gateway selects fixed OpenAI settings and restores its identity after saving', () => {
+  const catalog = parseVendorCatalog({ token_plan: [], coding_plan: [], custom_api: [preset({
+    vendor_key: 'semantic-gateway', display_name: 'Semantic Gateway', plan: 'custom_api',
+    api_base: 'https://sr.linggan.top/auto-sr/volcengine/v1', endpoint_profile: null,
+    default_model: 'Auto-sr', model_options: ['Auto-sr'], icon_key: 'openai',
+    models_endpoint: null, supports_anthropic: false, anthropic_base: null,
+  })], reasoning });
+  const selection = vendorSelectionKey('custom_api', SEMANTIC_GATEWAY_VENDOR);
+  const draft = applyVendorSelection(createModelDraft(undefined, catalog), selection, catalog);
+  const entry = modelDraftToEntry({ ...draft, alias: 'Auto-sr', api_key: 'test-only-key', context_window_tokens: '256K' }, undefined, catalog, true);
+  assert.equal(entry.model_provider, 'OpenAI');
+  assert.equal(entry.api_base, 'https://sr.linggan.top/auto-sr/volcengine/v1');
+  assert.equal(entry.model_name, 'Auto-sr');
+  assert.equal(entry.context_window_tokens, 256 * 1024);
+  assert.equal(entry.vendor_key, 'semantic-gateway');
+  assert.equal(createModelDraft(entry, catalog).vendor_selection, selection);
+  assert.deepEqual(validateModelDraft({ ...draft, alias: 'Auto-sr', api_key: 'test-only-key' }, [], undefined, catalog, t), {});
+});
 
 function preset(overrides = {}) {
   return {

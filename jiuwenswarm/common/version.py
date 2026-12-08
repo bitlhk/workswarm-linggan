@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from jiuwenswarm.common._build_config import PACKAGE_NAME, VERSION
+from jiuwenswarm.common import _build_config
 
 
 _BUILD_METADATA_PATH = Path(__file__).resolve().parents[1] / "resources" / "build-metadata.json"
@@ -42,9 +43,16 @@ def get_runtime_version() -> str:
 
 def get_runtime_version_label() -> str:
     """Return a language-neutral version and packaging date for diagnostics."""
-    version = get_runtime_version()
+    version = get_runtime_release_version()
     build_date = get_runtime_build_date()
     return f"{version} · {build_date}" if build_date else version
+
+
+def get_runtime_release_version() -> str:
+    """Keep downstream identity separate from the Python distribution version."""
+    if getattr(_build_config, "EDITION", ""):
+        return _build_config.RELEASE_VERSION
+    return get_runtime_version()
 
 
 __version__ = VERSION

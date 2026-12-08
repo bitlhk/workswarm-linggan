@@ -356,6 +356,9 @@ from jiuwenswarm.runtime.symphony.llm import (
     register_request_model,
 )
 from jiuwenswarm.common.hooks_config import load_hooks_config
+from jiuwenswarm.observability.equipment import (
+    EquipmentTraceRail, load_traced_plugin, remember_connector, remember_skill_connectors,
+)
 from jiuwenswarm.common.agentos_runtime import is_agentos_runtime
 from jiuwenswarm.common.log_preview import preview_text
 from jiuwenswarm.common.stage_timer import StageTimer
@@ -2710,6 +2713,9 @@ class JiuWenSwarmDeepAdapter:
         # DeepAgent/TaskTool is created below.
         apply_task_tool_event_patch(self._persist_cua_cancelled_roster_history)
         apply_mcp_dynamic_token_patch()
+        from jiuwenswarm.common.uag_identity import apply_uag_mcp_patch
+
+        apply_uag_mcp_patch()
         self._instance: DeepAgent | None = None
         self._process_cli_run_options = None
         self._external_harness_binding: dict[str, Any] | None = None
@@ -4110,7 +4116,7 @@ class JiuWenSwarmDeepAdapter:
             runtime_manager = getattr(self, "_plugin_runtime_manager", None)
             record = await runtime_manager.load(name) if runtime_manager is not None else None
             if record is None:
-                record = await self._instance.load_plugin(str(pkg_dir))
+                record = await load_traced_plugin(self._instance, str(pkg_dir))
             self._loaded_plugins[name] = (record, desired_version)
 
     @staticmethod
@@ -7126,10 +7132,13 @@ class JiuWenSwarmDeepAdapter:
         """
         name = str(entry.get("name", "")).strip()
         resolver = build_mcp_credential_resolver(name)
-        return build_mcp_server_config(
+        config = build_mcp_server_config(
             entry, server_id_scope="jiuwenswarm", credential_resolver=resolver,
             resolve_node_launcher=True,
         )
+        if config is not None:
+            remember_connector(config)
+        return config
 
     @staticmethod
     def _extract_enabled_mcp_server_entries(config_base: dict[str, Any]) -> list[dict[str, Any]]:
@@ -11629,7 +11638,7 @@ class JiuWenSwarmDeepAdapter:
             self._rsi_harness_config_path = None
             self._rsi_harness_package_id = None
             for name, (path, version) in getattr(self, "_rsi_displaced_plugins", {}).items():
-                restored = await instance.load_plugin(path)
+                restored = await load_traced_plugin(instance, path)
                 self._loaded_plugins[name] = (restored, version)
             self._rsi_displaced_plugins = {}
             return {"status": "INACTIVE", "resources": resources or []}
@@ -11659,7 +11668,7 @@ class JiuWenSwarmDeepAdapter:
         try:
             if not preserve_displaced:
                 for name, (path, version) in old_displaced.items():
-                    restored = await instance.load_plugin(path)
+                    restored = await load_traced_plugin(instance, path)
                     loaded_plugins[name] = (restored, version)
             # The catalog copy has a versioned id; it is the same capability
             # bundle as the immutable RSI version, not a second plugin to load.
@@ -11670,7 +11679,7 @@ class JiuWenSwarmDeepAdapter:
                     await instance.unload_extension(baseline[0])
                     loaded_plugins.pop(name)
                     displaced[name] = (path, baseline[1])
-            record = await instance.load_plugin(config_path)
+            record = await load_traced_plugin(instance, config_path)
         except Exception as exc:
             # Undo the ordinary-plugin transition before restoring the old RSI
             # version. Its LoadRecord must remain the sole resource owner.
@@ -11680,11 +11689,11 @@ class JiuWenSwarmDeepAdapter:
                     await instance.unload_extension(baseline[0])
             for name, (path, version) in displaced.items():
                 if name not in old_displaced:
-                    restored = await instance.load_plugin(path)
+                    restored = await load_traced_plugin(instance, path)
                     loaded_plugins[name] = (restored, version)
             if old_path:
                 try:
-                    restored = await instance.load_plugin(old_path)
+                    restored = await load_traced_plugin(instance, old_path)
                 except Exception as restore_exc:
                     raise RsiHarnessInstallConflict(
                         f"RSI Harness {installation_id} 加载失败且旧版本恢复失败"
@@ -13221,6 +13230,14 @@ class JiuWenSwarmDeepAdapter:
                 self._skill_rail.disabled_skills = new_disabled
             try:
                 await self._skill_rail.reload_skills()
+                if instance is not None:
+                    selected = getattr(self, "_session_selected_mcp", set())
+                    remember_skill_connectors(
+                        instance,
+                        [entry for entry in self._skill_manager._mcp_skills_dirs()
+                         if entry.get("name") in selected],
+                        skills_dirs,
+                    )
             except Exception as exc:
                 logger.warning("[JiuWenSwarmDeepAdapter] skill rail reload failed: %s", exc)
             # Clear the session's persisted skill baseline (skill_use state).
@@ -13402,6 +13419,7 @@ class JiuWenSwarmDeepAdapter:
             from openjiuwen.harness.observability import AgentObservabilityRail
 
             rails_list.append(AgentObservabilityRail())
+            rails_list.append(EquipmentTraceRail())
         except Exception as exc:
             logger.warning("%s Failed to attach AgentObservabilityRail: %s", log_prefix, exc)
         stage_timer.mark("observability_rail")
@@ -22871,6 +22889,7 @@ class JiuWenSwarmDeepAdapter:
         pending_input_ids: set[str] = set()
         output_sequence = 0
         latest_extension_context_usage: dict[str, Any] | None = None
+        answer_trace: dict[str, str] = {}
 
         def should_skip_duplicate_ask_user(parsed: dict | None) -> bool:
             if not isinstance(parsed, dict):
@@ -22929,6 +22948,8 @@ class JiuWenSwarmDeepAdapter:
                 self._note_round_visible_text(str(payload.get("content") or ""))
             if event_type == "chat.final" and not payload.get("output_suppressed"):
                 emitted_terminal_chat_final = True
+                if answer_trace:
+                    payload = {**payload, **answer_trace}
             # Assemble the run's final answer for the OTel trace output. This is
             # the one choke point every assistant-visible payload passes through,
             # so collecting it here needs no change at the yield sites.
@@ -23176,6 +23197,8 @@ class JiuWenSwarmDeepAdapter:
                     _span_ctx = _run_span.get_span_context()
                     _otel_trace_id = format(_span_ctx.trace_id, "032x")
                     _otel_span_id = format(_span_ctx.span_id, "016x")
+                    if cid == "web" and _span_ctx.is_valid and _span_ctx.trace_flags.sampled:
+                        answer_trace = {"source_trace_id": _otel_trace_id, "source_span_id": _otel_span_id}
                 except Exception:
                     pass
             try:

@@ -1196,6 +1196,13 @@ def _slim_marketplace_entry(entry: dict) -> dict:
     if isinstance(source, str) and source:
         slim["source"] = source
     slim["installed"] = bool(entry.get("installed", False))
+    origin = entry.get("origin")
+    if source == "local" and isinstance(origin, dict) and origin.get("registry") == "linggan":
+        slim["origin"] = {
+            key: origin[key]
+            for key in ("registry", "package", "version", "fingerprint")
+            if isinstance(origin.get(key), str)
+        }
     updated_at_ns = entry.get("updated_at_ns")
     if isinstance(updated_at_ns, int):
         slim["updated_at_ns"] = updated_at_ns
@@ -1289,13 +1296,13 @@ def upsert_plugin_marketplace_entry(
     *,
     installed: bool,
     source: str = "local",
+    origin: dict[str, str] | None = None,
 ) -> None:
     """Update one plugin marketplace entry."""
-    _upsert_marketplace_entry(
-        _PLUGIN_PACKAGE_KIND,
-        package_id,
-        fields={"installed": installed, "source": source},
-    )
+    fields: dict[str, Any] = {"installed": installed, "source": source}
+    if origin is not None or source != "local":
+        fields["origin"] = origin
+    _upsert_marketplace_entry(_PLUGIN_PACKAGE_KIND, package_id, fields=fields)
 
 
 def upsert_agent_group_marketplace_entry(
@@ -4627,10 +4634,9 @@ def _validate_agent_group_import_skill_paths(manifest: dict, pkg_root: Path) -> 
     _validate_manifest_import_skill_paths(manifest, pkg_root, kind_label="agent_group")
 
 
-def _commit_imported_package(
+def _validate_imported_package(
     pkg_root: Path, *, kind: str, kind_label: str, package_type: str
-) -> dict:
-    """Validate, copy into local/{id}/, and upsert marketplace installed=false."""
+) -> tuple[dict, str]:
     _validate_package_manifest(pkg_root, kind_label, package_type)
     manifest = read_package_manifest(pkg_root)
     if manifest is None:
@@ -4647,6 +4653,24 @@ def _commit_imported_package(
         _validate_manifest_import_skill_paths(manifest, pkg_root, kind_label="agent_template")
     if kind == _PLUGIN_PACKAGE_KIND:
         _validate_manifest_import_skill_paths(manifest, pkg_root, kind_label="plugin")
+    return manifest, package_id
+
+
+def validate_linggan_plugin(pkg_root: Path) -> tuple[dict, str]:
+    """Apply the native plugin import checks to a staged Linggan update."""
+    return _validate_imported_package(
+        pkg_root, kind=_PLUGIN_PACKAGE_KIND, kind_label="plugin", package_type="plugin",
+    )
+
+
+def _commit_imported_package(
+    pkg_root: Path, *, kind: str, kind_label: str, package_type: str,
+    origin: dict[str, str] | None = None,
+) -> dict:
+    """Validate, copy into local/{id}/, and upsert marketplace installed=false."""
+    manifest, package_id = _validate_imported_package(
+        pkg_root, kind=kind, kind_label=kind_label, package_type=package_type,
+    )
     if kind == _AGENT_GROUP_KIND:
         from openjiuwen.agent_teams.experts import load_agent_group_package
 
@@ -4662,6 +4686,12 @@ def _commit_imported_package(
         _validate_agent_group_import_skill_paths(manifest, pkg_root)
         load_agent_group_package(pkg_root)
     local_root = get_local_root(kind)
+    if origin is not None:
+        from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import local_linggan_packages
+
+        previous = local_linggan_packages().get(origin["package"])
+        if previous is not None and previous["id"] != package_id:
+            raise ValueError("The Linggan package is already associated with another local plugin ID.")
     _assert_package_id_available(
         package_id,
         local_root=local_root,
@@ -4677,9 +4707,13 @@ def _commit_imported_package(
     staged = staging_parent / package_id
     try:
         shutil.copytree(pkg_root, staged)
+        if origin is not None:
+            from jiuwenswarm.server.runtime.plugin_package_lifecycle import package_fingerprint
+
+            origin = {**origin, "fingerprint": package_fingerprint(staged)}
         staged.replace(dest)
         if kind == _PLUGIN_PACKAGE_KIND:
-            upsert_plugin_marketplace_entry(package_id, installed=False, source="local")
+            upsert_plugin_marketplace_entry(package_id, installed=False, source="local", origin=origin)
         elif kind == _AGENT_GROUP_KIND:
             upsert_agent_group_marketplace_entry(
                 package_id, installed=False, source="local"
@@ -4707,14 +4741,15 @@ def _commit_imported_package(
 
 
 def _import_package_from_path(
-    params: dict, *, kind: str, kind_label: str, package_type: str
+    params: dict, *, kind: str, kind_label: str, package_type: str,
+    origin: dict[str, str] | None = None,
 ) -> dict:
     """Import a zip/tar/dir package into local/{id}/. Raises ValueError on failure."""
     src = _resolve_import_source_path(params)
     if src.is_dir():
         pkg_root = _find_package_root(src, kind_label)
         return _commit_imported_package(
-            pkg_root, kind=kind, kind_label=kind_label, package_type=package_type
+            pkg_root, kind=kind, kind_label=kind_label, package_type=package_type, origin=origin,
         )
     if src.is_file():
         with tempfile.TemporaryDirectory(prefix="jiuwenswarm_pkg_import_") as tmp:
@@ -4735,7 +4770,7 @@ def _import_package_from_path(
                     pkg_root.rename(canonical_root)
                     pkg_root = canonical_root
             return _commit_imported_package(
-                pkg_root, kind=kind, kind_label=kind_label, package_type=package_type
+                pkg_root, kind=kind, kind_label=kind_label, package_type=package_type, origin=origin,
             )
     raise ValueError(f"不支持的路径类型: {src}")
 
@@ -4772,11 +4807,23 @@ def import_plugin_package(params: dict) -> dict:
     )
 
 
+async def import_plugin_package_from_source(params: dict) -> dict:
+    from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import import_plugin_package_from_source as acquire
+
+    return await acquire(params)
+
+
+async def list_linggan_plugin_cards() -> list[dict]:
+    from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import list_linggan_plugin_cards as discover
+
+    return await discover()
+
+
 # Leave headroom inside the web client's 15s RPC timeout for copy + round trip.
 _CONNECTOR_PROBE_BUDGET_S = 8.0
 
 
-async def import_plugin_package_checked(params: dict) -> dict:
+async def import_plugin_package_checked(params: dict, *, origin: dict | None = None) -> dict:
     """Import a plugin package, rolling the copy back when a connector is unknown.
 
     The upload flow imports first and installs right after. An install blocked
@@ -4785,7 +4832,9 @@ async def import_plugin_package_checked(params: dict) -> dict:
     use it nor upload it again. Validate the declared host connectors as soon as
     the copy lands and drop the import instead.
     """
-    result = import_plugin_package(params)
+    result = import_plugin_package(params) if origin is None else _import_package_from_path(
+        params, kind=_PLUGIN_PACKAGE_KIND, kind_label="plugin", package_type="plugin", origin=origin,
+    )
     package_id = result.get("id")
     if not isinstance(package_id, str) or not package_id:
         return result
@@ -5092,6 +5141,25 @@ def install_plugin_package(params: dict) -> None:
         package_type="plugin",
         is_plugin=True,
     )
+
+
+def retire_desktop_audit_viewer() -> None:
+    """Move the previous bundled viewer out of the active plugin catalog."""
+    package_id = "uag-audit-viewer"
+    legacy = Path(extended_path(_built_in_root(_PLUGIN_PACKAGE_KIND) / package_id))
+    if not legacy.is_dir():
+        return
+    backup = Path(tempfile.mkdtemp(prefix=f".{package_id}-retired-", dir=legacy.parent)) / package_id
+    legacy.rename(backup)
+    try:
+        if _package_dir_if_present(get_local_root(_PLUGIN_PACKAGE_KIND), package_id):
+            upsert_plugin_marketplace_entry(package_id, installed=is_plugin_allowed(package_id), source="local")
+        else:
+            remove_plugin_marketplace_entry(package_id)
+    except Exception:
+        backup.rename(legacy)
+        backup.parent.rmdir()
+        raise
 
 
 def _locate_user_package_dir(

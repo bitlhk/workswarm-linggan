@@ -4267,6 +4267,9 @@ def migrate_config_from_template(
     template_data = load_yaml_round_trip(template_path)
     if not isinstance(template_data, dict):
         return False
+    from jiuwenswarm.common.linggan_config import edition_template_defaults
+
+    template_data = edition_template_defaults(template_path, template_data)
 
     with config_write_lock(config_path=user_config_path):
         if not user_config_path.exists():

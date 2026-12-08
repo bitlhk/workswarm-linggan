@@ -1,0 +1,107 @@
+# 桌面灵感 SSO（第一版）
+
+内置后端的完整 Electron 桌面版默认启用灵感 SSO。登录成功后才启动应用服务。
+将 `JIUWENSWARM_SSO_ENABLED` 设为 `0` 可关闭登录。前端开发模式默认不启用 SSO，
+纯 WebUI 和 FrontendOnly 桌面包不支持桌面 SSO。
+
+macOS 使用原有命令 `bash scripts/build-macos.sh`，默认调用已有的 Electron 构建以包含灵感 SSO；产品名与产物命名配置保持原样。需要旧 pywebview 流程时，可显式设置 `JIUWENSWARM_MACOS_LEGACY_PYWEBVIEW=1`，该流程不包含桌面 SSO。
+
+| 环境变量 | 完整桌面默认值 |
+| --- | --- |
+| `JIUWENSWARM_SSO_ENABLED` | `1` |
+| `JIUWENSWARM_SSO_LOGIN_URL` | `https://www.linggan.top/login` |
+| `JIUWENSWARM_SSO_CHECK_URL` | `https://www.linggan.top/api/embed/auth-check` |
+| `JIUWENSWARM_UAG_ORIGINS` | `https://gateway.linggan.top` |
+| `JIUWENSWARM_UAG_AUDIT_ORIGIN` | `https://gateway.linggan.top` |
+| `JIUWENSWARM_UAG_AUDIT_TENANT` | `linggan` |
+| `JIUWENSWARM_UAG_AGENT_ID` | `WorkSwarm-Finance` |
+
+身份许可名单使用逗号分隔的精确 HTTPS 地址。空值关闭身份注入。
+审计配置不会切换灵感登录，也不会决定业务请求能否发出。
+审计网关地址设为空值时，右侧不显示审计入口。改用其他审计网关时，
+需把该网关的精确地址加入身份许可名单。
+
+「网关审计」是内置右侧面板，随 WorkSwarm 桌面升级。登录后由宿主向 UAG
+读取当前对话的回执。桌面启动时会备份旧的随包 Viewer。用户原先手动安装的旧包
+仍可通过扩展列表卸载。
+
+正常调用以紧凑卡片显示；源端授权拒绝、网关策略拒绝和普通失败显示实际原因与发生时间，调用详情保留原始原因码及调用标识。切换会话不会显示上一会话的回执。
+
+登录窗口使用独立内存会话。桌面主进程读取 `app_session_id` Cookie，
+每次取凭据都会请求固定校验地址并要求返回 204；不跟随校验地址的重定向。
+主进程使用系统加密保存登录会话，不保存密码。正常关闭应用后保留缓存，下次启动先在线校验，有效则直接进入，无需重新输入密码。缓存最长保留 7 天，并受原凭证有效期和服务端撤销约束；过期或失效后重新登录。主动“退出登录”或“重新登录”会清除旧缓存。加密缓存保存在 Electron 用户数据目录下的 `linggan-sso` 子目录，不进入源码或前端存储。系统加密不可用时回退到每次登录，Linux 不接受 basic_text 存储后端。
+登录窗口使用 WorkSwarm 图标，标题显示为“登录灵感 · WorkSwarm”。
+账号菜单支持重新登录和退出登录。凭据失效时 UAG 请求失败，需要重新登录。
+启用桌面 SSO 后，左侧导航栏底部提供灵感账号入口，可重新登录和退出登录。
+使用灵感官方登录和校验地址时，桌面主进程在登录成功后通过同一次资料查询读取账号显示名和 ID。
+姓名未返回时显示“灵感账号”；可用的账号 ID 显示在姓名下方，长 ID 悬停可查看完整内容。退出时清除姓名和 ID，未返回 ID 时不显示空占位。
+
+桌面用户发起的单 Agent 和 Team 问答已开启追踪时，根 Span 以字符串形式记录官方
+`auth.me` 返回的 `id`，字段为 `user.id`。本机鉴权桥接读取账号 ID，退出或换号时清除。
+模型、工具和回复复制子 Span 通过 Trace ID 关联问答。账号资料不可用时，问答照常运行。
+
+MCP 的 SSE、Streamable HTTP、预检请求及使用共享客户端的自定义工具发往允许的
+UAG 地址时会携带 `X-UAG-USER-IDENTITY`、`X-UAG-TENANT-ID` 和 `X-UAG-AGENT-ID`。
+前者使用 `app_session_id` 原值。后者使用 `JIUWENSWARM_UAG_AUDIT_TENANT` 的有效组织短代码，
+完整桌面版默认是 `linggan`。现有 Authorization 保持原值。
+`X-UAG-AGENT-ID` 默认是 `WorkSwarm-Finance`，可在后端环境或加载的 `.env` 中设置
+`JIUWENSWARM_UAG_AGENT_ID=你的标识` 后重启桌面版。未设置或空值使用默认值；自定义值支持
+最多 128 个可打印 ASCII 字符。每次发送读取当前配置，不接受工具传入的旧值覆盖。
+重定向到非允许地址时移除这三个头。审计查询使用同一个租户值，并在 JSON 请求体保留 `tenantId`。
+本地桥接的随机认证密钥仅用于桌面进程间通信，不是新增的 UAG 业务 Token。
+
+自定义 Python 工具必须显式使用受保护客户端，普通 requests、fetch、外部脚本不会自动注入：
+
+```python
+from jiuwenswarm.common.uag_identity import create_uag_http_client
+
+async def call_gateway_api():
+    async with create_uag_http_client() as client:
+        response = await client.get("https://gateway.linggan.top/your-api")
+        response.raise_for_status()
+        return response.json()
+```
+
+凭据不进入前端存储或模型工具参数。后端为发送请求会短暂持有凭据；同一桌面账号下
+的本地进程和自定义工具属于可信执行环境，此机制不提供恶意本地代码隔离。
+UAG 必须自行验证凭据及授权；本仓没有修改 UAG，不能仅凭身份头存在就放行。
+已建立长连接的有效期与撤销仍需 UAG 实施。
+
+目前通过模拟登录、真实本地桥接 HTTP 和 MCP 目标匹配测试；真实账号登录、
+生产 UAG 和跨平台图形桌面联调尚待验证。虚拟桌面未搭建。
+
+
+## 团队工作台接入 UAG
+
+团队的整套 WorkSwarm 在 UAG 中登记为一个工作台。同一工作台的插件共用 ID，成员仍以自己的灵感账号登录。当前特殊版使用 `X-UAG-AGENT-ID: WorkSwarm-Finance` 和 `X-UAG-TENANT-ID: linggan`。工作台 ID 保留大小写，不能自动改成旧的 `workswarm_linggan`。
+
+业务请求和审计查询共用 `configured_uag_agent_id()`。保留特殊版现有的 `JIUWENSWARM_UAG_AGENT_ID` 配置与默认值。调用号按租户、工作台及对话 Session 隔离保存，UAG 仍检查真实员工、成员身份和当前审计权限。未携带工作台头的请求仍由 UAG 拒绝，客户端默认值不代表自动授权。
+
+右栏通过当前工具调用的会话上下文关联可信网关响应中的 `X-UAG-Call-Id`，不内置业务工具地址，也不维护工具路径清单。来源必须符合 `JIUWENSWARM_UAG_ORIGINS` 的 HTTPS 主机及端口精确匹配；工具入口与审计入口不同时，两者都必须显式列为可信来源。审计查询固定使用所配置审计来源的 `/v1/audit/receipts`，仍由 UAG 按当前员工、工作台和调用号检查权限。普通 HTTP 调用按当前工具上下文关联；Streamable HTTP 仅关联 `tools/call`，初始化、发现及事件流不进入右栏。
+
+本地审计数据库按审计接口地址、租户和工作台 ID 分区，同一配置下的对话按 Session 分开。它不提供切换员工后的完整本地数据隔离；这需要与历史对话、附件和运行状态统一建设。开发阶段改变分区配置会新建数据库，不迁移旧缓存。
+本地只保存对话与调用号的关联，不再在 30 分钟后删除。历史回执仍由 UAG 按当前审计权限及服务端证据保留情况决定；旧版已删除的关联无法自动恢复。
+
+上线时应在 `linggan` 下核对 `WorkSwarm-Finance` 的成员、资源及调用/审计权限，不根据字符串相似度自动合并旧工作台或复制授权。
+
+启动连接配置期间，工作台框架会先显示，覆盖半透明等待提示。服务就绪前暂不能操作，也不会提前加载广场等业务页面；配置读取成功后自动进入实际页面。
+
+未启用的飞书、钉钉、企业微信等外部消息渠道不会加载 SDK，也不进行后台预加载。只有主动开启相应渠道才按需加载；插件、连接器和 MCP 保持正常使用。
+
+灵感版新配置的实验功能默认关闭 RSI 和逆向工程；需要时可在设置中手动开启。升级时保留用户已经保存的开关选择。
+
+## MCP 会话过期
+
+桌面端对 `JIUWENSWARM_UAG_ORIGINS` 中的 Streamable HTTP 服务默认启用会话恢复。新增服务不需要登记工具名或设置会话寿命。在单个 `mcp.servers` 条目设置布尔值 `recover_expired_session: false` 可关闭恢复。`timeout_s` 覆盖每次调用的等待、重新连接和重试。
+
+网关须在转发前返回 HTTP 404、`MCP_SESSION_EXPIRED` 和 `forwarded: false`，并在响应头和正文提供一致的调用号。桌面端核对原会话、请求和本人凭据后最多重试一次。登录失效、权限不足、普通 404、响应丢失和旧版 `MCP_SESSION_INVALID` 不触发自动重试。提交结果不明时请先查询记录，避免重复提交。
+
+退出时，后端并行关闭已注册的 MCP 连接。HTTP/SSE 断开阶段默认向 SDK 提供 2.5 秒预算，Streamable HTTP 的结束会话 DELETE 最多等待 1.5 秒；关闭被取消时停止 SDK 连接管理任务。这些是连接清理时限，工具调用继续使用原有的单次超时预算及过期恢复规则。
+
+## 0.2.10 灵感配置与采集
+
+灵感默认值单独保存在 `jiuwenswarm/resources/editions/linggan.yaml`，通用配置模板保持上游原样。全新初始化使用灵感默认值；升级仅补充缺失配置，不覆盖用户保存的上报地址、开关、正文策略和长度限制。非灵感版与 AgentOS 部署不应用该默认配置。
+
+Trace、插件/连接器版本和工具归属继续采集。复制回复也保留上报，并关联原回复的 Trace，只发送标识信息，不上传复制正文。Gateway 配置拆分后，复制反馈仍读取对话使用的采集配置；需要关闭复制反馈时，可在用户配置的 `observability` 下设置 `record_answer_copies: false`。
+
+语义网关由后端厂商目录提供，位于“其他”；保持 `Auto-sr` 和默认接口，只需填写 API Key、选择上下文窗口。桌面启动的能力声明和服务就绪重试共用 30 秒预算，切换连接后停止旧重试。冻结 macOS 后端在业务启动前初始化系统 TLS，证书配置错误会中止启动。

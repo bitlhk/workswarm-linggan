@@ -174,7 +174,13 @@
     "appMarket": "Apps",
     "workspace": "Workspace",
     "approvals": "Requests",
-    "memory": "Memory"
+    "memory": "Memory",
+    "lingganAccount": "Linggan account",
+    "lingganAccountId": "ID: {{id}}",
+    "lingganSignIn": "Sign in to Linggan",
+    "lingganRelogin": "Sign in again",
+    "lingganSignOut": "Sign out",
+    "lingganAccountActionFailed": "Action incomplete. Please try again."
   },
   "appMarket": {
     "resourceMemory": "RAM",
@@ -1180,7 +1186,8 @@
         "vllm-omni": "vLLM-Omni",
         "volcengine": "Volcengine",
         "zhipu": "Zhipu GLM",
-        "unrecognized": "Unrecognized provider ({{vendor}})"
+        "unrecognized": "Unrecognized provider ({{vendor}})",
+        "semanticGateway": "Semantic Gateway"
       },
       "apiBasePlaceholders": {
         "opencode-go": "e.g. https://opencode.ai/zen/go/v1"
@@ -5586,7 +5593,14 @@
     "fields": {
       "releaseApiType": "Update source",
       "releaseApiUrl": "Release API URL"
-    }
+    },
+    "openGitcodeFailed": "Could not open GitCode. Visit the release page in your browser.",
+    "lingganSource": "Update source: Linggan releases (GitCode)",
+    "gitcodeDownloadHint": "View release notes and download the installer on GitCode, then install it manually.",
+    "lingganVersion": "{{upstream}} · Linggan {{edition}}",
+    "gitcodeLatestUnknown": "View on GitCode",
+    "gitcodeUnavailableHint": "Update information cannot be retrieved automatically right now. Sign in to GitCode to view the latest release and download the installer.",
+    "openGitcode": "Sign in to GitCode to view downloads"
   },
   "version": "Version {{version}}",
   "app": {
@@ -5608,7 +5622,11 @@
     "restartWaiting": "Waiting for backend to restart and reconnect...",
     "configAppliedDesc": "Config hot-reloaded, this dialog will close in 5 seconds.",
     "a2uiRefreshDesc": "The page will refresh in 5 seconds.",
-    "restartSuccessDesc": "Backend started successfully, this dialog will close in 5 seconds."
+    "restartSuccessDesc": "Backend started successfully, this dialog will close in 5 seconds.",
+    "desktopConfigLoading": "Connecting to the local service and loading settings…",
+    "desktopStartupTimeout": "Timed out waiting for the local service to start",
+    "desktopStartupFailed": "The local service is not ready. Startup may have failed or the connection was interrupted. Retry the connection.",
+    "desktopConfigError": "Could not load settings from the local service. Default settings are in use. Reload the window to retry."
   },
   "ownerScopes": {
     "title": "Avatar Permission",
@@ -6039,7 +6057,8 @@
       "agentPlugin": "Agent plugins",
       "systemPlugin": "System plugins",
       "mcpMarket": "Connector Marketplace",
-      "my": "My Extensions"
+      "my": "My Extensions",
+      "lingganMarket": "Linggan Square"
     },
     "categories": {
       "all": "All",
@@ -6065,7 +6084,8 @@
     "search": {
       "plugin": "Search plugins",
       "mcp": "Search connectors",
-      "my": "Search my extensions"
+      "my": "Search my extensions",
+      "linggan": "Search Linggan plugins"
     },
     "sources": {
       "tabsLabel": "Connector catalogue sources",
@@ -6081,7 +6101,7 @@
       "menuLabel": "Create",
       "manual": "Create manually",
       "withSkill": "Create via chat",
-      "withUpload": "Create from file",
+      "withUpload": "Import plugin",
       "registerMcp": "Configure connector",
       "basicInfo": "Basic info",
       "uploadHint": "Supports png, jpeg, gif, jpg, up to 200Kb",
@@ -6099,7 +6119,8 @@
       "pickMcpTitle": "Select connector",
       "submitError": "Creation failed. Please check your input and try again.",
       "fieldRequired": "This field is required",
-      "withSkillNotWired": "This entry point isn't wired to the chat panel yet"
+      "withSkillNotWired": "This entry point isn't wired to the chat panel yet",
+      "fromLinggan": "Install from Linggan npm registry"
     },
     "picker": {
       "searchPlaceholder": "Search by keyword",
@@ -6281,7 +6302,11 @@
       "missingManifest": "The plugin package is missing manifest.json, or the file is corrupt.",
       "missingReadme": "The plugin package is missing README.md.",
       "skillPathNotRelative": "Skill paths in the package must be relative to the package root (e.g. ./skills/xxx), not absolute host paths.",
-      "alreadyInstalled": "This package (same ID and version) is already installed; upload a different version."
+      "alreadyInstalled": "This package (same ID and version) is already installed; upload a different version.",
+      "npmPackage": "Or enter the npm package name and version",
+      "lingganPackage": "npm package name and exact version",
+      "lingganHint": "Enter a package name and an exact version, for example @scope/plugin@1.0.0.",
+      "invalidLingganReference": "Enter a complete package name and an exact version, for example @scope/plugin@1.0.0."
     },
     "systemPlugin": {
       "badge": "System plugin",
@@ -6359,6 +6384,33 @@
       "noResult": "No matches found",
       "noDescription": "No description",
       "loadFailed": "Failed to load details. Please try again."
+    },
+    "linggan": {
+      "refresh": "Refresh",
+      "loading": "Loading Linggan Square…",
+      "loadFailed": "Unable to load Linggan Square. Refresh to retry.",
+      "installFailed": "Installation did not complete. Please retry.",
+      "noDescription": "No description available",
+      "install": "Install",
+      "installing": "Installing…",
+      "installed": "Installed",
+      "latestVersion": "Latest {{version}}",
+      "viewDetails": "View details for {{name}}",
+      "installedVersion": "Installed {{version}}",
+      "versionChange": "{{current}} → {{target}}",
+      "update": "Update",
+      "updating": "Updating…",
+      "updateFailed": "The update did not finish. Please try again.",
+      "localModified": "This plugin has local changes. The update stopped to preserve them.",
+      "connectionRequired": "Connection required",
+      "connect": "Complete connection",
+      "filterLabel": "Filter Linggan plugins",
+      "filter": {
+        "all": "All",
+        "installed": "Installed",
+        "updatable": "Updates available"
+      },
+      "empty": "No matching WorkSwarm plugins found."
     }
   },
   "auth": {
@@ -8345,5 +8397,48 @@
     "summary": {
       "quotaExpand": "Requested quota {{size}}"
     }
+  },
+  "uagAudit": {
+    "stages": {
+      "request": "Request phase",
+      "response": "Response phase",
+      "upstreamResponse": "Receiving upstream response"
+    },
+    "title": "Gateway audit",
+    "back": "Task details",
+    "filter": "Filter by application",
+    "all": "All",
+    "loading": "Loading audit receipts…",
+    "empty": "No gateway calls to display.",
+    "unavailable": "Audit receipts are unavailable. Check the gateway configuration and Linggan sign-in.",
+    "count": {
+      "released": "{{count}} released",
+      "denied": "{{count}} denied",
+      "failed": "{{count}} failed"
+    },
+    "outcome": {
+      "released": "Released",
+      "denied": "Denied",
+      "failed": "Failed"
+    },
+    "duration": "{{duration}} ms",
+    "details": "Call details",
+    "toolName": "Tool identifier",
+    "reasons": {
+      "upstreamMcpFailed": "The upstream MCP service returned a failure",
+      "upstreamHttpFailed": "The upstream HTTP service returned a failure",
+      "denied": "Current authorization does not permit this tool",
+      "responseDenied": "Response release was not authorized",
+      "legacySourceDenied": "The upstream service denied access",
+      "responseRejected": "Response did not pass protection checks; no data released",
+      "upstreamTimeout": "Upstream service timed out",
+      "approvalRequired": "Approval required",
+      "failed": "The call did not complete; see call details"
+    },
+    "callId": "Call ID",
+    "traceId": "Trace ID",
+    "appId": "Application ID",
+    "phase": "Phase",
+    "reason": "Reason code"
   }
 }

@@ -18,6 +18,7 @@ from typing import Any, Callable
 from agent_gateway.common.mode_matrix import resolve_request_mode
 from jiuwenswarm.extensions.sdk.plugin_runtime import PluginRuntimeServices
 from jiuwenswarm.runtime.request import resolve_agent_request_mode
+from jiuwenswarm.observability.equipment import load_traced_plugin
 
 logger = logging.getLogger(__name__)
 _SERVICES = {"trajectory", "main_model", "agent_data_workspace", "embedding_factory", "memory_context"}
@@ -139,7 +140,7 @@ class _PluginSlot:
             extras={"plugin_runtime": binding.runtime},
         )
         try:
-            binding.record = await instance.load_plugin(binding.snapshot.name, context=context)
+            binding.record = await load_traced_plugin(instance, binding.snapshot.name, context=context)
             if not binding.runtime.resources:
                 raise RuntimeError("Runtime plugin did not register any constructed resources")
             for rail in binding.runtime.resources:
