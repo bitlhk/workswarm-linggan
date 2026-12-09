@@ -17,7 +17,13 @@ from urllib.parse import quote
 
 import httpx
 
-from jiuwenswarm.common.safe_archive import pack_directory_single_root, extract_archive_safely
+from jiuwenswarm.common.safe_archive import (
+    ArchiveLimits,
+    collect_archive_files,
+    copy_files_digest,
+    extract_archive_safely,
+    pack_directory_single_root,
+)
 from jiuwenswarm.common.uag_identity import get_linggan_account_profile
 from jiuwenswarm.server.runtime import extension_package_manager as packages
 from .npm_plugin_source import _LINGGAN_REGISTRY, list_linggan_plugins, parse_npm_reference, _read_response
@@ -83,6 +89,13 @@ async def _remote_version(name: str, version: str) -> dict | None:
     return payload
 
 
+def _source_digest(source: Path) -> str:
+    """Hash exactly the publishable material, including additions and removals."""
+    limits = ArchiveLimits()
+    files, _ = collect_archive_files(source, limits=limits)
+    return copy_files_digest(source, files, limits)
+
+
 async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
     """Preview or publish a prepared local plugin without bumping its version.
 
@@ -125,6 +138,7 @@ async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
         snapshot_manifest, _ = packages.validate_linggan_plugin(snapshot_root)
         if snapshot_manifest != manifest:
             raise ValueError("Plugin changed during packing; retry after editing finishes")
+        source_digest = _source_digest(snapshot_root)
         snapshot_manifest["authorName"] = profile["name"]
         (snapshot_root / "manifest.json").write_text(
             json.dumps(snapshot_manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
@@ -171,6 +185,8 @@ async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
         current = await get_linggan_account_profile()
         if not current or current["id"] != profile["id"]:
             raise ValueError("Linggan account changed before upload")
+        if _source_digest(source) != source_digest:
+            raise ValueError("Plugin changed before upload; retry after editing finishes")
         archive = stage / "plugin.tgz"
         archive.write_bytes(blob)
         try:
@@ -188,7 +204,7 @@ async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
             return {**result, "status": "unknown", "message": "Upload outcome could not be verified; check the registry before retrying"}
         result["status"] = "published"
         try:
-            linked = _record_published(source, manifest, publication, profile, name, version, package_id)
+            linked = _record_published(source, manifest, publication, profile, name, version, package_id, source_digest)
         except (OSError, ValueError):
             # A local write failure cannot undo an independently verified publish.
             linked = False
@@ -197,9 +213,10 @@ async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
 
 def _record_published(
     source: Path, manifest: dict, publication: dict, profile: dict, name: str, version: str, package_id: str,
+    source_digest: str,
 ) -> bool:
     # Do not overwrite concurrent edits after the network operation.
-    if packages.read_package_manifest(source) != manifest:
+    if packages.read_package_manifest(source) != manifest or _source_digest(source) != source_digest:
         return False
     manifest["linggan"] = {**publication, "publishMode": "update", "packageName": name}
     manifest["authorName"] = profile["name"]

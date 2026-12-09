@@ -1196,6 +1196,7 @@ generated: true
 | [F_20261209_1441_linggan-plugin-uploader](features/F_20261209_1441_linggan-plugin-uploader.md) | F | 内置总 Skill 增加灵感广场插件上传 | EagleZhou | 无独立 D：用户明确要求新增上传 Skill，与现有创建能力放在同一总 Skill 下；明确上传意图不再重复确认，尽量复用登录状态。 |
 | [B_20261116_2059_hub-package-root](bugfix/jiuwenswarm/server/runtime/B_20261116_2059_hub-package-root.md) | B | Hub 安装把包内子资产 manifest 误判为多个包根 | openjiuwen_ai | 无独立 D：仅修正包根识别的深度判定，不改变 Hub 包格式、安装状态机与 marketplace 契约；无独立设计。 |
 | [B_20261130_1519_app-publish-version-authority](bugfix/jiuwenswarm/extensions/app_market/B_20261130_1519_app-publish-version-authority.md) | B | 应用发布版本与入口声明的归属 | kdgmpw | 无独立 D：沿用 S_03 的应用分发与安装契约，补充 #7389 的版本归属规则。 |
+| [B_20261209_1609_publish-content-guard](bugfix/jiuwenswarm/server/runtime/marketplace/B_20261209_1609_publish-content-guard.md) | B | 上传期间能力文件变更不能标记为已发布基线 | EagleZhou | 无独立 D：PR |
 | [S_03_app-hub-distribution](specs/jiuwenswarm/extensions/app_market/S_03_app-hub-distribution.md) | S | Hub 应用分发与本地安装契约 | kdgmpw | — |
 
 <a id="module-jiuwenswarm-server-runtime-mcp"></a>

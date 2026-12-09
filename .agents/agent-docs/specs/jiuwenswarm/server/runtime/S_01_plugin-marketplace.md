@@ -80,4 +80,5 @@ files:
 - create 使用 `@lg-<ID>/<plugin-id>`，存在则停止；update 使用元数据中的完整包名并从实时目录复核作者。准确版本存在则停止，不自动 bump 或覆盖。
 - 复用安全归档，产物为 npm tgz 内的 `package/workswarm.zip`，ZIP 内仅一个插件根目录；npm 生命周期关闭，凭据及 npm 原始输出不回传。
 - 远端准确版本的 sha512 integrity 匹配才为 published；失联或摘要不匹配为 unknown，不自动重试发布。成功后回写 manifest 发布身份及 marketplace origin，保留安装状态；并发修改不覆盖。
+- 并发保护比较未改作者名的上传快照和当前可发布文件集合、内容摘要，复用安全归档的排除规则；发送前变化则停止发送，已发送并确认成功后变化则保留远端 published 事实并返回 localMetadataUpdated=false，不把未上传的能力文件修改标记为发布基线。此检查不替代外部编辑器的跨进程文件锁。
 - 验证入口：`tests/unit_tests/server/marketplace/test_linggan_plugin_publish.py`。真实平台发布与授权仍需单独联调，单元测试不代表真实包已上架。

@@ -213,6 +213,48 @@ async def test_concurrent_edit_after_publish_is_not_overwritten(setup, monkeypat
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mutation", ["edit", "add", "remove"])
+async def test_capability_changes_during_upload_are_not_marked_as_published(setup, monkeypatch, mutation):
+    source, manifest, state, saved, profile = setup
+    original = publishing._npm
+    before = (source / "manifest.json").read_bytes()
+
+    async def change_capability(arguments):
+        result = await original(arguments)
+        if arguments[0] == "publish":
+            skill = source / "skills/probe/SKILL.md"
+            if mutation == "edit":
+                skill.write_text("Changed during upload", encoding="utf-8")
+            elif mutation == "add":
+                (source / "skills/probe/notes.md").write_text("New local file", encoding="utf-8")
+            else:
+                skill.unlink()
+        return result
+
+    monkeypatch.setattr(publishing, "_npm", change_capability)
+    result = await publishing.upload_plugin("wealth-test", publish=True)
+    assert result["status"] == "published" and not result["localMetadataUpdated"]
+    assert (source / "manifest.json").read_bytes() == before and not saved
+
+
+@pytest.mark.asyncio
+async def test_capability_edit_during_preflight_stops_before_remote_mutation(setup, monkeypatch):
+    source, manifest, state, saved, profile = setup
+    original = publishing._npm
+
+    async def edit_during_auth(arguments):
+        result = await original(arguments)
+        if arguments == ["whoami"]:
+            (source / "skills/probe/SKILL.md").write_text("Changed before upload", encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(publishing, "_npm", edit_during_auth)
+    with pytest.raises(ValueError, match="changed before upload"):
+        await publishing.upload_plugin("wealth-test", publish=True)
+    assert state["calls"] == [["whoami"]] and not saved
+
+
+@pytest.mark.asyncio
 async def test_publishing_credential_for_other_account_is_rejected(setup, monkeypatch):
     source, manifest, state, saved, profile = setup
     command = AsyncMock(return_value="studio_999")
