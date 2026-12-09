@@ -1,0 +1,222 @@
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+
+"""Publish native plugin snapshots through the official npm registry protocol."""
+
+import asyncio
+from base64 import b64encode
+import gzip
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import shutil
+import tarfile
+import tempfile
+from urllib.parse import quote
+
+import httpx
+
+from jiuwenswarm.common.safe_archive import pack_directory_single_root, extract_archive_safely
+from jiuwenswarm.common.uag_identity import get_linggan_account_profile
+from jiuwenswarm.server.runtime import extension_package_manager as packages
+from .npm_plugin_source import _LINGGAN_REGISTRY, list_linggan_plugins, parse_npm_reference, _read_response
+
+
+async def _npm(arguments: list[str]) -> str:
+    executable = shutil.which("npm")
+    if not executable:
+        raise ValueError("Node.js and npm are required for Linggan publication")
+    config = Path.home() / ".config" / "linggan-registry" / "npmrc"
+    if not config.is_file():
+        raise ValueError("Linggan publishing login is required; follow registry-access login instructions")
+    # Arguments contain no credential, command string, or user-provided registry.
+    command = [executable]
+    if Path(executable).suffix.lower() == ".cmd":
+        node = shutil.which("node")
+        cli = Path(executable).parent / "node_modules/npm/bin/npm-cli.js"
+        if not node or not cli.is_file():
+            raise ValueError("Could not locate the Node.js npm CLI")
+        command = [node, str(cli)]
+    process = await asyncio.create_subprocess_exec(
+        *command, *arguments, "--userconfig", str(config), "--registry", _LINGGAN_REGISTRY,
+        "--fetch-retries=0", "--fetch-timeout=30000",
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=90)
+    except (TimeoutError, asyncio.CancelledError):
+        process.kill()
+        await process.communicate()
+        raise
+    if process.returncode:
+        # npm output may contain credentials or server bodies; never echo it.
+        raise ValueError("Registry command failed; check publishing login, permissions and exact version")
+    return stdout.decode("utf-8", errors="replace").strip()
+
+
+def _tarball(metadata: dict, archive: bytes, readme: bytes) -> bytes:
+    result = io.BytesIO()
+    with gzip.GzipFile(fileobj=result, mode="wb", mtime=0) as compressed:
+        with tarfile.open(fileobj=compressed, mode="w") as tar:
+            for name, body in (
+                ("package/package.json", json.dumps(metadata, ensure_ascii=False, sort_keys=True).encode()),
+                ("package/workswarm.zip", archive), ("package/README.md", readme),
+            ):
+                info = tarfile.TarInfo(name)
+                info.size, info.mode = len(body), 0o644
+                tar.addfile(info, io.BytesIO(body))
+    return result.getvalue()
+
+
+async def _remote_version(name: str, version: str) -> dict | None:
+    async with httpx.AsyncClient(timeout=15, follow_redirects=False, trust_env=False) as client:
+        try:
+            body = await _read_response(client, f"{_LINGGAN_REGISTRY}/{quote(name, safe='')}/{version}", 1024 * 1024)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                return None
+            raise ValueError(f"Registry metadata returned HTTP {exc.response.status_code}") from None
+    payload = json.loads(body)
+    if not isinstance(payload, dict) or payload.get("name") != name or payload.get("version") != version:
+        raise ValueError("Registry metadata does not match the target")
+    return payload
+
+
+async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
+    """Preview or publish a prepared local plugin without bumping its version.
+
+    Publishing requires explicit upload intent from the caller. A preview does
+    not require a second confirmation when the user has already requested upload.
+    """
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*[a-z0-9]", package_id):
+        raise ValueError("Expected a kebab-case plugin ID")
+    root = packages.get_local_root(packages._PLUGIN_PACKAGE_KIND).resolve()
+    source = root / package_id
+    if source.is_symlink() or source.resolve().parent != root:
+        raise ValueError("Only local plugin packages can be uploaded")
+    manifest, native_id = packages.validate_linggan_plugin(source)
+    if native_id != package_id:
+        raise ValueError("Plugin ID does not match its directory")
+    profile = await get_linggan_account_profile()
+    if not profile or manifest.get("authorAccountId") != profile["id"]:
+        raise ValueError("Sign in as the prepared plugin author; prepare a copy for another author")
+    publication = manifest.get("linggan")
+    if not isinstance(publication, dict) or publication.get("publishMode") not in {"create", "update"}:
+        raise ValueError("Run the plugin creator's preparation step before uploading")
+    mode = publication["publishMode"]
+    name = publication.get("packageName")
+    if mode == "create":
+        if name:
+            raise ValueError("New plugins must not reuse an existing platform package identity")
+        name = f"@lg-{profile['id']}/{package_id}"
+    if not isinstance(name, str):
+        raise ValueError("Missing platform package name")
+    version = manifest.get("version")
+    name, version = parse_npm_reference(f"{name}@{version}")
+    with tempfile.TemporaryDirectory(prefix="linggan-publish-") as temp:
+        stage = Path(temp)
+        packed = pack_directory_single_root(source, stage / "workswarm.zip", root_name=package_id)
+        # Validate the exact snapshot being sent, rather than the mutable source.
+        snapshot = stage / "snapshot"
+        snapshot.mkdir()
+        extract_archive_safely(stage / "workswarm.zip", snapshot)
+        snapshot_root = snapshot / package_id
+        snapshot_manifest, _ = packages.validate_linggan_plugin(snapshot_root)
+        if snapshot_manifest != manifest:
+            raise ValueError("Plugin changed during packing; retry after editing finishes")
+        snapshot_manifest["authorName"] = profile["name"]
+        (snapshot_root / "manifest.json").write_text(
+            json.dumps(snapshot_manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+        )
+        pack_directory_single_root(snapshot_root, stage / "workswarm.zip", root_name=package_id)
+        metadata = {
+            "name": name, "version": version,
+            "description": _text(manifest.get("display_description")),
+            "displayName": _text(manifest.get("display_name")),
+            "author": profile["name"], "authorName": profile["name"], "authorAccountId": profile["id"],
+            "keywords": ["workswarm"],
+        }
+        blob = _tarball(metadata, (stage / "workswarm.zip").read_bytes(), (snapshot_root / "README.md").read_bytes())
+        if len(blob) > 32 * 1024 * 1024:
+            raise ValueError("npm plugin archive exceeds the 32 MiB download limit")
+        integrity = "sha512-" + b64encode(hashlib.sha512(blob).digest()).decode("ascii")
+        result = {
+            "status": "preview", "packageName": name, "version": version, "publishMode": mode,
+            "authorAccountId": profile["id"], "authorName": profile["name"],
+            "sha256": hashlib.sha256(blob).hexdigest(), "sizeBytes": len(blob),
+            "files": list(packed.files), "excluded": list(packed.excluded),
+        }
+        if not publish:
+            return result
+        username = await _npm(["whoami"])
+        if username != f"studio_{profile['id']}":
+            raise ValueError("Publishing account differs from the current Linggan desktop account")
+        catalog = await list_linggan_plugins()
+        record = next((item for item in catalog if item.get("name") == name), None)
+        if mode == "update" and (not record or record.get("authorAccountId") != profile["id"]):
+            raise ValueError("Could not verify ownership of the target package")
+        if mode == "create" and record:
+            raise ValueError("Target package already exists; do not silently change create to update")
+        # The full npm document also detects package names outside the WorkSwarm catalog.
+        async with httpx.AsyncClient(timeout=15, follow_redirects=False, trust_env=False) as client:
+            async with client.stream("GET", f"{_LINGGAN_REGISTRY}/{quote(name, safe='')}") as response:
+                if response.status_code != 404:
+                    if response.status_code != 200:
+                        raise ValueError(f"Registry lookup returned HTTP {response.status_code}")
+                    if mode == "create":
+                        raise ValueError("Target package already exists")
+        if await _remote_version(name, version) is not None:
+            raise ValueError("This version is already published; create a new local version first")
+        current = await get_linggan_account_profile()
+        if not current or current["id"] != profile["id"]:
+            raise ValueError("Linggan account changed before upload")
+        archive = stage / "plugin.tgz"
+        archive.write_bytes(blob)
+        try:
+            await _npm(["publish", str(archive), "--ignore-scripts", "--access", "public"])
+        except (ValueError, TimeoutError):
+            # The registry may have committed before a response was lost. Verify
+            # once by immutable content and never retry the mutation automatically.
+            pass
+        try:
+            remote = await _remote_version(name, version)
+        except (ValueError, httpx.HTTPError):
+            remote = None
+        dist = remote.get("dist") if remote else None
+        if not isinstance(dist, dict) or dist.get("integrity") != integrity:
+            return {**result, "status": "unknown", "message": "Upload outcome could not be verified; check the registry before retrying"}
+        result["status"] = "published"
+        try:
+            linked = _record_published(source, manifest, publication, profile, name, version, package_id)
+        except (OSError, ValueError):
+            # A local write failure cannot undo an independently verified publish.
+            linked = False
+        return {**result, "localMetadataUpdated": linked}
+
+
+def _record_published(
+    source: Path, manifest: dict, publication: dict, profile: dict, name: str, version: str, package_id: str,
+) -> bool:
+    # Do not overwrite concurrent edits after the network operation.
+    if packages.read_package_manifest(source) != manifest:
+        return False
+    manifest["linggan"] = {**publication, "publishMode": "update", "packageName": name}
+    manifest["authorName"] = profile["name"]
+    (source / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    from jiuwenswarm.server.runtime.plugin_package_lifecycle import package_fingerprint
+
+    existing = next((item for item in packages.read_plugin_marketplace_entries() if item.get("id") == package_id), {})
+    packages.upsert_plugin_marketplace_entry(
+        package_id, installed=bool(existing.get("installed")), source="local",
+        origin={"registry": "linggan", "package": name, "version": version, "fingerprint": package_fingerprint(source)},
+    )
+    return True
+
+
+def _text(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return str(value.get("zh") or value.get("en") or "")
+    return ""

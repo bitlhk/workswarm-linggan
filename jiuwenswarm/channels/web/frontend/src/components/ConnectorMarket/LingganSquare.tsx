@@ -4,16 +4,20 @@ import { pluginPackagesApi, type LingganPlugin } from '../../services/pluginPack
 import { PageCard } from '../ui/PageCard/PageCard';
 import { Dialog } from '../ui/Dialog/Dialog';
 import { usePluginPackageStore } from '../../stores/pluginPackageStore';
+import './LingganSquare.css';
 
 interface LingganSquareProps {
   query: string;
+  course?: LingganCourse;
   onOpenPluginDetail: (id: string) => void;
 }
+
+export type LingganCourse = 'all' | 'course-baseline' | 'course-development' | 'other';
 
 const filters = ['all', 'installed', 'updatable'] as const;
 type LingganFilter = (typeof filters)[number];
 
-export function LingganSquare({ query, onOpenPluginDetail }: LingganSquareProps) {
+export function LingganSquare({ query, course = 'course-baseline', onOpenPluginDetail }: LingganSquareProps) {
   const { t } = useTranslation();
   const [packages, setPackages] = useState<LingganPlugin[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,7 +100,10 @@ export function LingganSquare({ query, onOpenPluginDetail }: LingganSquareProps)
   }
 
   const search = query.trim().toLowerCase();
-  const visible = packages.filter((pkg) => `${pkg.name} ${pkg.description}`.toLowerCase().includes(search)
+  const visible = packages.filter((pkg) => `${pkg.name} ${pkg.displayName ?? ''} ${pkg.description}`.toLowerCase().includes(search)
+    && (course === 'all' || (course === 'other'
+      ? !pkg.catalogLabels?.some((label) => label === 'course-baseline' || label === 'course-development')
+      : pkg.catalogLabels?.includes(course)))
     && (filter === 'all' || (filter === 'installed' ? isInstalled(pkg) : pkg.local?.update_available)));
   const waiting = packages.some((pkg) => {
     const id = pkg.local?.id ?? imported[`${pkg.name}@${pkg.version}`];
@@ -123,7 +130,8 @@ export function LingganSquare({ query, onOpenPluginDetail }: LingganSquareProps)
         <div className="card-grid-auto" data-testid="connector-market-linggan-list">
           {visible.map((pkg) => {
             const scopedName = /^(@[^/]+)\/(.+)$/.exec(pkg.name);
-            const title = scopedName?.[2] ?? pkg.name;
+            const title = pkg.displayName?.trim() || scopedName?.[2] || pkg.name;
+            const author = [pkg.authorName?.trim(), pkg.authorAccountId?.trim()].filter(Boolean).join('-');
             const reference = `${pkg.name}@${pkg.version}`;
             const id = pkg.local?.id ?? imported[reference];
             const complete = isInstalled(pkg);
@@ -139,13 +147,13 @@ export function LingganSquare({ query, onOpenPluginDetail }: LingganSquareProps)
               labels.push(t('connectorMarket.linggan.installedVersion', { version: labelVersion }));
             }
             if (needsConnection) labels.push(t('connectorMarket.linggan.connectionRequired'));
-            if (scopedName) labels.push(scopedName[1]);
             const action = active
               ? (updateAvailable ? 'updating' : 'installing')
               : updateAvailable ? 'update' : complete ? 'installed' : 'install';
             return (
               <div key={pkg.name} data-testid="connector-market-linggan-card" data-variant={pkg.name}>
                 <PageCard
+                  className="linggan-package-card"
                   avatar={{ name: title, testId: 'connector-market-linggan-avatar' }}
                   title={title}
                   interactive
@@ -153,6 +161,11 @@ export function LingganSquare({ query, onOpenPluginDetail }: LingganSquareProps)
                   onClick={() => id ? onOpenPluginDetail(id) : setPreview(pkg)}
                   label={labels}
                   description={pkg.description || t('connectorMarket.linggan.noDescription')}
+                  metaExtra={author ? (
+                    <span className="linggan-package-card__author" data-testid="connector-market-linggan-author">
+                      {t('connectorMarket.linggan.author', { author })}
+                    </span>
+                  ) : undefined}
                   testId="connector-market-linggan-package"
                   variant={pkg.name}
                   headerTestId="connector-market-linggan-header"

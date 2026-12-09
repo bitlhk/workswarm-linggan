@@ -27,6 +27,8 @@ manifest 是整个 plugin 插件包的总清单，声明包的元信息、组件
 
 > **至少声明一类能力**：`skills` / `tools` / `rails` 中至少有一类非空且路径真实存在。
 
+灵感版可另含后台生成的 `authorAccountId`、`authorName` 和 `linggan` 发布元数据，规则见 [编辑目标准备](linggan-editing.md)。这些字段不由用户填写，也不替代原有 id/version/source 或组件声明。
+
 > 没生成对应文件就**整段省略**，不要留空数组 `[]`，也不要声明指向不存在的路径。
 
 

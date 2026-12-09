@@ -155,6 +155,7 @@ export interface EntityHeaderProps {
   titleEnd?: ReactNode;
   /** 标签行：字符串或结构化条目（icon/testId/variant/tooltip），统一走溢出测量结构 */
   tags?: EntityHeaderTag[];
+  metaExtra?: ReactNode;
   actions?: ReactNode;
   className?: string;
   testId?: string;
@@ -168,13 +169,14 @@ export function EntityHeader({
   titleTestId,
   titleEnd,
   tags,
+  metaExtra,
   actions,
   className,
   testId,
 }: EntityHeaderProps) {
   const hasTags = Array.isArray(tags) && tags.length > 0;
   const classes = ['entity-header', `entity-header--${variant}`];
-  if (!hasTags) classes.push('entity-header--center');
+  if (!hasTags && !metaExtra) classes.push('entity-header--center');
   if (className) classes.push(className);
   // Native tooltip for truncated titles (e.g. long skill card names on hover).
   const titleText = typeof title === 'string' ? title : undefined;
@@ -193,9 +195,10 @@ export function EntityHeader({
               </div>
             ) : null}
           </div>
-          {hasTags ? (
+          {hasTags || metaExtra ? (
             <div className="entity-header__meta">
-              <EntityTagList tags={tags} />
+              {hasTags ? <EntityTagList tags={tags} /> : null}
+              {metaExtra}
             </div>
           ) : null}
         </div>

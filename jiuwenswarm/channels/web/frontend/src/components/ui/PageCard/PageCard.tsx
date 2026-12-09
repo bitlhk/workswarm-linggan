@@ -34,6 +34,7 @@ export interface PageCardProps {
   actionSlot?: ReactNode;
   defaultButton?: PageCardDefaultButton;
   description?: string;
+  metaExtra?: ReactNode;
   onClick?: () => void;
   interactive?: boolean;
   selected?: boolean;
@@ -55,6 +56,7 @@ export function PageCard({
   actionSlot,
   defaultButton,
   description,
+  metaExtra,
   onClick,
   interactive = false,
   selected,
@@ -139,6 +141,7 @@ export function PageCard({
         title={title}
         titleEnd={titleEnd}
         tags={hasLabel ? label : undefined}
+        metaExtra={metaExtra}
         actions={actionsHover ? <div className="page-card-actions-hover">{actionNode}</div> : actionNode}
       />
       {description ? <div className="page-card__body">{description}</div> : null}

@@ -116,6 +116,16 @@ def _slim_marketplace_entry(entry: dict[str, Any]) -> dict[str, Any]:
     if isinstance(source, str) and source:
         slim["source"] = source
     slim["installed"] = bool(entry.get("installed", False))
+    origin = entry.get("origin")
+    if source == "local" and isinstance(origin, dict) and origin.get("registry") == "linggan":
+        slim["origin"] = {
+            key: origin[key]
+            for key in ("registry", "package", "version", "fingerprint")
+            if isinstance(origin.get(key), str)
+        }
+    updated_at_ns = entry.get("updated_at_ns")
+    if isinstance(updated_at_ns, int):
+        slim["updated_at_ns"] = updated_at_ns
     return slim
 
 
@@ -143,7 +153,8 @@ def _upsert_plugin_entry(
     for index, existing in enumerate(plugins):
         if existing.get("id") != package_id:
             continue
-        merged = _slim_marketplace_entry(entry)
+        merged = _slim_marketplace_entry(existing)
+        merged.update(_slim_marketplace_entry(entry))
         if existing.get("installed") is True:
             merged["installed"] = True
         plugins[index] = merged

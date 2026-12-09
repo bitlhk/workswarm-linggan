@@ -136,7 +136,7 @@ test('real loopback bridge authenticates callers, validates issuer every time, a
   }
 });
 
-test('official issuer exposes only the account ID on the protected identity bridge', async () => {
+test('official issuer exposes the account ID and displayed name on the protected identity bridge', async () => {
   const f = await fixture({
     config: readConfig({ JIUWENSWARM_SSO_ENABLED: '1' }),
     profile: { ok: true, json: async () => ({ result: { data: { json: {
@@ -151,12 +151,12 @@ test('official issuer exposes only the account ID on the protected identity brid
     await f.controller.login();
     const identity = await f.getIdentity();
     assert.equal(identity.headers.get('cache-control'), 'no-store');
-    assert.deepEqual(await identity.json(), { user_id: '42' });
+    assert.deepEqual(await identity.json(), { user_id: '42', user_name: '张三' });
     assert.deepEqual(f.controller.getAccount(), { signedIn: true, displayName: '张三', id: '42' });
     f.setCookies([{ ...goodCookie, value: 'different-session' }]);
     assert.equal((await f.getIdentity()).status, 401);
     f.setCookies([goodCookie]);
-    assert.deepEqual(await (await f.getIdentity()).json(), { user_id: '42' });
+    assert.deepEqual(await (await f.getIdentity()).json(), { user_id: '42', user_name: '张三' });
     assert.equal(f.profileReads(), 1);
     await f.controller.logout();
     assert.equal((await f.getIdentity()).status, 401);
@@ -348,7 +348,7 @@ test('official account ID is available without a display name and clears on issu
   try {
     f.setCookies([goodCookie]);
     await f.controller.login();
-    assert.deepEqual(await (await f.getIdentity()).json(), { user_id: '42' });
+    assert.deepEqual(await (await f.getIdentity()).json(), { user_id: '42', user_name: null });
     assert.deepEqual(f.controller.getAccount(), { signedIn: true, displayName: null, id: '42' });
     assert.equal(f.profileReads(), 1);
     f.revoke();

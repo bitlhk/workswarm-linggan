@@ -54,6 +54,7 @@ generated: true
 | [jiuwenswarm/channels/web/frontend/src/components/InteractionSlot](#module-jiuwenswarm-channels-web-frontend-src-components-InteractionSlot) |
 | [jiuwenswarm/channels/web/frontend/src/components/SkillPanel](#module-jiuwenswarm-channels-web-frontend-src-components-SkillPanel) |
 | [jiuwenswarm/channels/web/frontend/src/components/UpdatePanel](#module-jiuwenswarm-channels-web-frontend-src-components-UpdatePanel) |
+| [jiuwenswarm/channels/web/frontend/src/components/ui](#module-jiuwenswarm-channels-web-frontend-src-components-ui) |
 | [jiuwenswarm/channels/web/frontend/src/components/ui/EntityHeader](#module-jiuwenswarm-channels-web-frontend-src-components-ui-EntityHeader) |
 | [jiuwenswarm/channels/web/frontend/src/features/reaSetup](#module-jiuwenswarm-channels-web-frontend-src-features-reaSetup) |
 | [jiuwenswarm/channels/web/frontend/src/features/rsi](#module-jiuwenswarm-channels-web-frontend-src-features-rsi) |
@@ -82,6 +83,7 @@ generated: true
 | [jiuwenswarm/resources/agent/workspace/skills](#module-jiuwenswarm-resources-agent-workspace-skills) |
 | [jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin](#module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin) |
 | [jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/advanced-daily-report](#module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-advanced-daily-report) |
+| [jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-creator](#module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-plugin-creator) |
 | [jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/workswarm-app-builder](#module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-workswarm-app-builder) |
 | [jiuwenswarm/resources/plugins/ttse](#module-jiuwenswarm-resources-plugins-ttse) |
 | [jiuwenswarm/resources/rea](#module-jiuwenswarm-resources-rea) |
@@ -410,6 +412,7 @@ generated: true
 |---|---|---|---|---|
 | [F_20261119_1624_beta3-extensions-develop-port](features/F_20261119_1624_beta3-extensions-develop-port.md) | F | beta3 扩展能力线性迁入 develop | lizhiyuan | 无独立 D：按用户明确确认的逐笔迁移、保留 develop 行为和 Gateway 跨仓边界执行；本次没有另立设计，原扩展契约沿用模块内规约。 |
 | [F_20261208_1907_linggan-0210-migration](features/F_20261208_1907_linggan-0210-migration.md) | F | 灵感能力迁移到 WorkSwarm 0.2.10 | EagleZhou | 无独立 D：用户在本次会话确认从指定上游提交建立独立分支，逐模块迁移、复用上游能力和测试；不建立额外审批门槛。 |
+| [F_20261209_1424_creator-edit-target](features/F_20261209_1424_creator-edit-target.md) | F | 插件创建 Skill 的作者归属和编辑目标准备 | EagleZhou | 无独立 D：用户在会话明确确认保留 create/update、由后台对其他作者准备副本，并要求作者 ID 和作者姓名取当前灵感登录信息；按最后确认方案实施。 |
 | [B_20261119_1416_builtin-extension-discovery](bugfix/jiuwenswarm/extensions/app_market/B_20261119_1416_builtin-extension-discovery.md) | B | 本地默认启动未加载 Swarm 内置扩展导致 app_market RPC 不可用 | kdgmpw | 无独立 D：本次为本地启动装配缺陷修复，依据现有应用市场扩展契约与 Gateway 扩展加载实现，无独立设计。 |
 | [S_01_linggan-sso](specs/jiuwenswarm/channels/desktop/S_01_linggan-sso.md) | S | 桌面灵感 SSO 与 UAG 身份透传 | EagleZhou | — |
 
@@ -571,7 +574,7 @@ generated: true
 
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
-| [F_20261209_0929_linggan-card-labels](features/F_20261209_0929_linggan-card-labels.md) | F | 灵感广场包名拆分与版本标签优先 | EagleZhou | 无独立 D：用户明确要求将作用域移到版本标签行，最终要求版本优先并保留原有单行省略方式，无独立设计。 |
+| [F_20261209_0929_linggan-card-labels](features/F_20261209_0929_linggan-card-labels.md) | F | 灵感广场标题、分类与导航展示 | EagleZhou | 无独立 D：用户明确要求干净标题、版本优先的作用域标签、灵感默认入口及展示名和课程分类切换，最终分类顺序为全部、课程基线、课程开发、其他；无独立设计。 |
 
 <a id="module-jiuwenswarm-channels-web-frontend-src-components-InteractionSlot"></a>
 
@@ -596,6 +599,14 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [S_02_linggan-release](specs/jiuwenswarm/common/S_02_linggan-release.md) | S | 灵感版发行身份与手动更新契约 | EagleZhou | — |
+
+<a id="module-jiuwenswarm-channels-web-frontend-src-components-ui"></a>
+
+## jiuwenswarm/channels/web/frontend/src/components/ui
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261209_0929_linggan-card-labels](features/F_20261209_0929_linggan-card-labels.md) | F | 灵感广场标题、分类与导航展示 | EagleZhou | 无独立 D：用户明确要求干净标题、版本优先的作用域标签、灵感默认入口及展示名和课程分类切换，最终分类顺序为全部、课程基线、课程开发、其他；无独立设计。 |
 
 <a id="module-jiuwenswarm-channels-web-frontend-src-components-ui-EntityHeader"></a>
 
@@ -693,6 +704,7 @@ generated: true
 | [F_20261203_1735_macos-hopper-manual-configuration](features/F_20261203_1735_macos-hopper-manual-configuration.md) | F | macOS Hopper 改为手动下载与配置 | xiaotian077 | 无独立 D：这是 REA 安装页局部行为调整，目标是移除 macOS 上不可控的 Hopper 自动下载，不引入跨模块架构变更。 |
 | [F_20261205_0004_session-model-mode](features/F_20261205_0004_session-model-mode.md) | F | 会话 Auto/Manual 选模模式持久化 | slichengsong | 无独立 D：依据 spec-home 的 specs/2026-12-02/01-auto-model-routing.md 实施，该跨仓设计未分配 D 标识。 |
 | [F_20261208_1907_linggan-0210-migration](features/F_20261208_1907_linggan-0210-migration.md) | F | 灵感能力迁移到 WorkSwarm 0.2.10 | EagleZhou | 无独立 D：用户在本次会话确认从指定上游提交建立独立分支，逐模块迁移、复用上游能力和测试；不建立额外审批门槛。 |
+| [F_20261209_1424_creator-edit-target](features/F_20261209_1424_creator-edit-target.md) | F | 插件创建 Skill 的作者归属和编辑目标准备 | EagleZhou | 无独立 D：用户在会话明确确认保留 create/update、由后台对其他作者准备副本，并要求作者 ID 和作者姓名取当前灵感登录信息；按最后确认方案实施。 |
 | [B_20261103_1636_builtin-catalog-upgrade](bugfix/jiuwenswarm/server/runtime/skill/builtin-catalog-upgrade.md) | B | 旧内置技能未归一与应用市场入口不明显 | kdgmpw | [D-20261103-1123-builtin-skill-catalog](designs/active/D-20261103-1123-builtin-skill-catalog/design.md) |
 | [B_20261112_1716_affinity-status-read](bugfix/jiuwenswarm/server/control/B_20261112_1716_affinity-status-read.md) | B | 控制面遗漏亲和状态导致开关与说明不一致 | MengHan18 | 无独立 D：修复 F_20261110_2026_affinity-settings 的读入口遗漏及用户反馈的开启交互。 |
 | [B_20261112_2025_permission-profile-refresh](bugfix/jiuwenswarm/server/B_20261112_2025_permission-profile-refresh.md) | B | 刷新后智能审批档位错误回显为默认权限 | nypdmax | 无独立 D：补齐既有 config.get/config.set 权限档位回显契约，无独立设计；审批决策与持久化格式不变。 |
@@ -917,6 +929,7 @@ generated: true
 | [D-20261103-1444-app-role-session](designs/active/D-20261103-1444-app-role-session/design.md) | D | 应用角色会话的最小提示词运行配置 | kdgmpw | — |
 | [F_20261103_1501_app-role-session](features/app-role-session.md) | F | 保留基础系统提示的轻量 NPC 会话 | kdgmpw | [D-20261103-1444-app-role-session](designs/active/D-20261103-1444-app-role-session/design.md) |
 | [F_20261104_1225_npc-team-member-sessions](features/F_20261104_1225_npc-team-member-sessions.md) | F | NPC 主从会话与成员咨询 | kdgmpw | [D-20261104-1141-npc-team-member-sessions](designs/active/D-20261104-1141-npc-team-member-sessions/design.md) |
+| [F_20261209_1441_linggan-plugin-uploader](features/F_20261209_1441_linggan-plugin-uploader.md) | F | 内置总 Skill 增加灵感广场插件上传 | EagleZhou | 无独立 D：用户明确要求新增上传 Skill，与现有创建能力放在同一总 Skill 下；明确上传意图不再重复确认，尽量复用登录状态。 |
 | [B_20261103_1433_npc-session-project](bugfix/jiuwenswarm/extensions/app_market/npc-session-project.md) | B | 微缩生活岛 NPC 会话归属错误 | kdgmpw | 无独立 D：根据明确的故障修复要求落实既有项目绑定接口，无独立设计。 |
 | [S_01_app-session-project](specs/jiuwenswarm/extensions/app_market/app-session-project.md) | S | 应用角色会话的项目归属 | kdgmpw | — |
 
@@ -927,6 +940,14 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [B_20261119_1547_daily-report-todo-collection](bugfix/jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/advanced-daily-report/B_20261119_1547_daily-report-todo-collection.md) | B | 日报技能的待办采集始终为空 | liujiayu75 | 无独立 D：采集路径与现行存储契约不一致导致的实现缺陷；按 workspace todo.json 契约修复，无独立设计。 |
+
+<a id="module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-plugin-creator"></a>
+
+## jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-creator
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261209_1424_creator-edit-target](features/F_20261209_1424_creator-edit-target.md) | F | 插件创建 Skill 的作者归属和编辑目标准备 | EagleZhou | 无独立 D：用户在会话明确确认保留 create/update、由后台对其他作者准备副本，并要求作者 ID 和作者姓名取当前灵感登录信息；按最后确认方案实施。 |
 
 <a id="module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-workswarm-app-builder"></a>
 
@@ -1163,6 +1184,10 @@ generated: true
 |---|---|---|---|---|
 | [F_20261119_1039_app-hub](features/F_20261119_1039_app-hub.md) | F | Hub 应用分发与本地安装实施 | kdgmpw | 无独立 D：设计输入为仓库外部的《App Hub 应用资产方案设计》与《App Hub 双仓实施方案》，未在 .agents/agent-docs/designs 建立 D 记录。 |
 | [F_20261124_1556_app-market-ai-roles](features/F_20261124_1556_app-market-ai-roles.md) | F | 应用市场 AI 角色清单与接入指引 | kdgmpw | 无独立 D：依据对话中确认的 Skill 优化、角色清单及已安装应用详情范围实施，沿用现有发布和应用会话契约。 |
+| [F_20261209_0929_linggan-card-labels](features/F_20261209_0929_linggan-card-labels.md) | F | 灵感广场标题、分类与导航展示 | EagleZhou | 无独立 D：用户明确要求干净标题、版本优先的作用域标签、灵感默认入口及展示名和课程分类切换，最终分类顺序为全部、课程基线、课程开发、其他；无独立设计。 |
+| [F_20261209_1202_linggan-catalog-identity](features/F_20261209_1202_linggan-catalog-identity.md) | F | 灵感广场目录请求传递桌面登录身份 | EagleZhou | 无独立 D：用户明确要求在 feat/linggan-0.2.10 为灵感广场接口附加 X-UAG-USER-IDENTITY，复用已有桌面凭据桥，无独立设计。 |
+| [F_20261209_1424_creator-edit-target](features/F_20261209_1424_creator-edit-target.md) | F | 插件创建 Skill 的作者归属和编辑目标准备 | EagleZhou | 无独立 D：用户在会话明确确认保留 create/update、由后台对其他作者准备副本，并要求作者 ID 和作者姓名取当前灵感登录信息；按最后确认方案实施。 |
+| [F_20261209_1441_linggan-plugin-uploader](features/F_20261209_1441_linggan-plugin-uploader.md) | F | 内置总 Skill 增加灵感广场插件上传 | EagleZhou | 无独立 D：用户明确要求新增上传 Skill，与现有创建能力放在同一总 Skill 下；明确上传意图不再重复确认，尽量复用登录状态。 |
 | [B_20261116_2059_hub-package-root](bugfix/jiuwenswarm/server/runtime/B_20261116_2059_hub-package-root.md) | B | Hub 安装把包内子资产 manifest 误判为多个包根 | openjiuwen_ai | 无独立 D：仅修正包根识别的深度判定，不改变 Hub 包格式、安装状态机与 marketplace 契约；无独立设计。 |
 | [B_20261130_1519_app-publish-version-authority](bugfix/jiuwenswarm/extensions/app_market/B_20261130_1519_app-publish-version-authority.md) | B | 应用发布版本与入口声明的归属 | kdgmpw | 无独立 D：沿用 S_03 的应用分发与安装契约，补充 #7389 的版本归属规则。 |
 | [S_03_app-hub-distribution](specs/jiuwenswarm/extensions/app_market/S_03_app-hub-distribution.md) | S | Hub 应用分发与本地安装契约 | kdgmpw | — |

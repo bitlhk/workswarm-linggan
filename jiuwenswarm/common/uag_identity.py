@@ -111,8 +111,8 @@ async def _credential() -> str:
         raise RuntimeError("Desktop SSO credential unavailable; sign in again") from None
 
 
-async def get_linggan_account_id() -> str | None:
-    """Read the verified desktop account ID without requesting its credential."""
+async def get_linggan_account_profile() -> dict[str, str] | None:
+    """Read the verified account ID and the desktop's displayed name together."""
     if os.environ.get("JIUWENSWARM_SSO_ENABLED") == "0":
         return None
     try:
@@ -120,12 +120,20 @@ async def get_linggan_account_id() -> str | None:
         async with httpx.AsyncClient(timeout=1.0, trust_env=False, follow_redirects=False) as client:
             response = await client.get(endpoint, headers={"Authorization": f"Bearer {secret}"})
             response.raise_for_status()
-            user_id = response.json()["user_id"]
+            profile = response.json()
+            user_id = profile["user_id"]
     except (RuntimeError, ValueError, TypeError, KeyError, httpx.HTTPError):
         return None
     if isinstance(user_id, str) and re.fullmatch(r"[1-9][0-9]{0,15}", user_id):
-        return user_id
+        name = profile.get("user_name")
+        return {"id": user_id, "name": name.strip()[:120] if isinstance(name, str) else ""}
     return None
+
+
+async def get_linggan_account_id() -> str | None:
+    """Read the verified desktop account ID without requesting its credential."""
+    profile = await get_linggan_account_profile()
+    return profile["id"] if profile else None
 
 
 async def inject_uag_identity(request: httpx.Request) -> None:

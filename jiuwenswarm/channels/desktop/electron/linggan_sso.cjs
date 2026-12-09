@@ -174,6 +174,12 @@ async function createLingganSso({ BrowserWindow, session, config, icon, sessionC
     return identity.id;
   }
 
+  async function currentAccountProfile() {
+    const id = await currentAccountId();
+    if (account.id !== id) throw new Error('SSO session changed');
+    return { user_id: id, user_name: account.displayName };
+  }
+
   async function credential() {
     if (!enabled || closed) throw new Error('Sign in required');
     const revision = accountRevision;
@@ -300,7 +306,7 @@ async function createLingganSso({ BrowserWindow, session, config, icon, sessionC
     }
     try {
       const body = req.url === '/identity'
-        ? { user_id: await currentAccountId() }
+        ? await currentAccountProfile()
         : { credential: await credential() };
       res.end(JSON.stringify(body));
     } catch {

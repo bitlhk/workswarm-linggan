@@ -6383,6 +6383,13 @@
       "loadFailed": "详情加载失败，请重试"
     },
     "linggan": {
+      "author": "作者：{{author}}",
+      "courses": {
+        "all": "全部",
+        "baseline": "课程基线",
+        "development": "课程开发",
+        "other": "其他"
+      },
       "refresh": "刷新",
       "loading": "正在加载灵感广场…",
       "loadFailed": "暂时无法加载灵感广场，请点击刷新重试。",

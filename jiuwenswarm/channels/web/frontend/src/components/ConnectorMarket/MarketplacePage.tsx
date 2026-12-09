@@ -17,7 +17,7 @@ import type { SystemPluginSummary } from '../../types/systemPlugin';
 import { connectorApi, type ConnectorSourceProvider } from '../../services/connectorApi';
 import { pluginPackagesApi } from '../../services/pluginPackagesApi';
 import { localizedText, type PluginPackageSummary } from '../../types/pluginPackage';
-import { LingganSquare } from './LingganSquare';
+import { LingganSquare, type LingganCourse } from './LingganSquare';
 import { MarketCard } from './MarketCard';
 import { MyMarketCard } from './MyMarketCard';
 import { SystemPluginSwitch } from './SystemPluginSwitch';
@@ -158,6 +158,7 @@ export function MarketplacePage({
 
   const [category, setCategory] = useState<string>('all');
   const [pluginCategory, setPluginCategory] = useState<string>('all');
+  const [lingganCourse, setLingganCourse] = useState<LingganCourse>('course-baseline');
   const [query, setQuery] = useState('');
   const [marketConnectorResults, setMarketConnectorResults] = useState<ConnectorSummary[] | null>(null);
   const [marketPluginResults, setMarketPluginResults] = useState<PluginPackageSummary[] | null>(null);
@@ -693,10 +694,10 @@ export function MarketplacePage({
               value={topTab}
               onChange={onTopTabChange}
               items={[
-                // Enterprise hides the plugin plaza; personal keeps plugin / mcp / my.
+                // Enterprise hides plugin plazas; personal puts Linggan first.
                 ...(enterpriseEdition
                   ? (['mcp', 'my'] as const)
-                  : (['plugin', 'linggan', 'mcp', 'my'] as const)
+                  : (['linggan', 'plugin', 'mcp', 'my'] as const)
                 ).map((tab) => ({
                   value: tab,
                   label: t(tab === 'my' ? 'connectorMarket.tabs.my' : `connectorMarket.tabs.${tab}Market`),
@@ -846,6 +847,23 @@ export function MarketplacePage({
         </div>
       )}
 
+      {topTab === 'linggan' && (
+        <div className="page-shell">
+          <CategoryTabs<LingganCourse>
+            items={[
+              { value: 'all', label: t('connectorMarket.linggan.courses.all') },
+              { value: 'course-baseline', label: t('connectorMarket.linggan.courses.baseline') },
+              { value: 'course-development', label: t('connectorMarket.linggan.courses.development') },
+              { value: 'other', label: t('connectorMarket.linggan.courses.other') },
+            ]}
+            value={lingganCourse}
+            onChange={setLingganCourse}
+            wrapperTestId="connector-market-linggan-course-tabs"
+            itemTestId="connector-market-linggan-course-tab"
+          />
+        </div>
+      )}
+
       {topTab === 'plugin' && (
         <div className="page-shell">
           <CategoryTabs<PluginKind>
@@ -893,7 +911,7 @@ export function MarketplacePage({
         </div>
       )}
 
-          {topTab === 'linggan' ? <LingganSquare query={query} onOpenPluginDetail={onOpenPluginDetail} /> : <>
+          {topTab === 'linggan' ? <LingganSquare query={query} course={lingganCourse} onOpenPluginDetail={onOpenPluginDetail} /> : <>
           <CatalogCacheNotice cache={catalogCacheOf(topTab === 'my' ? (myKind === 'mcp' ? myConnectors : localPackages) : topTab === 'mcp' ? builtinConnectors : packages)} />
           <div ref={scrollRef} className="page-scroll min-h-0 flex-1 overflow-y-auto" onScroll={handleListScroll}>
             <div className="card-grid-auto" data-testid="connector-market-card-list">

@@ -11,10 +11,17 @@ import httpx
 import pytest
 
 from jiuwenswarm.server.runtime.marketplace import npm_plugin_source
+from jiuwenswarm.common import uag_identity
 
 
 SPEC = "@test/wealth-plugin@1.0.0"
 TARBALL_URL = f"{npm_plugin_source.REGISTRY}/@test/wealth-plugin/-/wealth-plugin-1.0.0.tgz"
+
+
+@pytest.fixture(autouse=True)
+def isolated_desktop_sso(monkeypatch):
+    for name in ("JIUWENSWARM_SSO_ENABLED", "JIUWENSWARM_SSO_BRIDGE_URL", "JIUWENSWARM_SSO_BRIDGE_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
 
 
 def tarball_with_plugin(member_name="package/workswarm.zip"):
@@ -42,6 +49,7 @@ def tarball_with_plugin(member_name="package/workswarm.zip"):
 )
 @pytest.mark.asyncio
 async def test_registry_import(monkeypatch, tmp_path, failure, message):
+    monkeypatch.setenv("JIUWENSWARM_SSO_ENABLED", "1")
     tarball = tarball_with_plugin(
         "package/other.zip" if failure == "missing_zip" else "package/workswarm.zip"
     )
@@ -57,6 +65,7 @@ async def test_registry_import(monkeypatch, tmp_path, failure, message):
     requests = []
 
     def registry(request):
+        assert uag_identity.IDENTITY_HEADER not in request.headers
         requests.append(str(request.url))
         if len(requests) == 1:
             assert request.url.raw_path == b"/%40test%2Fwealth-plugin/1.0.0"
@@ -101,12 +110,14 @@ async def test_registry_import_requires_an_exact_version(tmp_path, spec):
 )
 @pytest.mark.asyncio
 async def test_linggan_registry(monkeypatch, tmp_path, name, linggan):
+    monkeypatch.setenv("JIUWENSWARM_SSO_ENABLED", "1")
     registry = "https://registry.linggan.top"
     tarball_url = f"{registry}/{name}/-/workswarm-wealth-assistant-1.0.0.tgz"
     tarball = tarball_with_plugin()
     integrity = "sha512-" + base64.b64encode(hashlib.sha512(tarball).digest()).decode("ascii")
 
     def fetch(request):
+        assert uag_identity.IDENTITY_HEADER not in request.headers
         assert request.url.host == "registry.linggan.top"
         if str(request.url) == tarball_url:
             return httpx.Response(200, content=tarball)
@@ -150,10 +161,13 @@ async def test_linggan_catalog_reads_platform_cursor_pages(monkeypatch):
     pages = [
         {"packages": [
             {"name": "workswarm-other-platform", "version": "1.0.0", "platforms": ["dsh"]},
-            {"name": "@studio/first", "version": "1.2.0", "description": "First", "platforms": ["workswarm"]},
+            {"name": "@studio/first", "version": "1.2.0", "description": "First", "platforms": ["workswarm"],
+             "displayName": " First title ", "catalogLabels": ["course-baseline", None, 42],
+             "authorName": " Course Studio ", "authorAccountId": " 28 "},
         ], "total": 4, "hasMore": True, "nextCursor": "snapshot:2/+"},
         {"packages": [
-            {"name": "second", "version": "2.0.0", "platforms": ["dsh", "workswarm"]},
+            {"name": "second", "version": "2.0.0", "platforms": ["dsh", "workswarm"],
+             "displayName": None, "catalogLabels": "invalid", "authorName": None, "authorAccountId": None},
             {"name": "workswarm-invalid", "version": "latest", "platforms": ["workswarm"]},
         ], "total": 4, "hasMore": False, "nextCursor": None},
     ]
@@ -174,8 +188,11 @@ async def test_linggan_catalog_reads_platform_cursor_pages(monkeypatch):
     result = await npm_plugin_source.list_linggan_plugins()
     assert offsets == [None, "snapshot:2/+"]
     assert result == [
-        {"name": "@studio/first", "version": "1.2.0", "description": "First"},
-        {"name": "second", "version": "2.0.0", "description": ""},
+        {"name": "@studio/first", "version": "1.2.0", "description": "First",
+         "displayName": "First title", "catalogLabels": ["course-baseline"],
+         "authorName": "Course Studio", "authorAccountId": "28"},
+        {"name": "second", "version": "2.0.0", "description": "", "displayName": "", "catalogLabels": [],
+         "authorName": "", "authorAccountId": ""},
     ]
 
 
@@ -205,3 +222,107 @@ async def test_linggan_catalog_propagates_registry_failure(monkeypatch):
     ))
     with pytest.raises(httpx.HTTPStatusError):
         await npm_plugin_source.list_linggan_plugins()
+
+
+@pytest.mark.asyncio
+async def test_linggan_catalog_reads_current_desktop_credential_for_each_page(monkeypatch):
+    monkeypatch.setenv("JIUWENSWARM_SSO_BRIDGE_URL", "http://127.0.0.1:19007/credential")
+    monkeypatch.setenv("JIUWENSWARM_SSO_BRIDGE_TOKEN", "synthetic-secret")
+    monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://gateway.linggan.top")
+    credentials = iter(["first-session", "second-session"])
+    identities = []
+    bridge_calls = []
+
+    def receive(request):
+        if request.url.host == "127.0.0.1":
+            assert str(request.url) == "http://127.0.0.1:19007/credential"
+            assert request.headers["authorization"] == "Bearer synthetic-secret"
+            assert uag_identity.IDENTITY_HEADER not in request.headers
+            bridge_calls.append(request)
+            return httpx.Response(200, json={"credential": next(credentials)})
+        identities.append(request.headers[uag_identity.IDENTITY_HEADER])
+        assert "authorization" not in request.headers
+        assert "cookie" not in request.headers
+        if len(identities) == 1:
+            return httpx.Response(200, json={
+                "packages": [{"name": "first", "version": "1.0.0", "platforms": ["workswarm"]}],
+                "total": 2, "hasMore": True, "nextCursor": "next",
+            })
+        assert request.url.params["cursor"] == "next"
+        return httpx.Response(200, json={
+            "packages": [{"name": "second", "version": "1.0.0", "platforms": ["workswarm"]}],
+            "total": 2, "hasMore": False,
+        })
+
+    factory = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **options: factory(
+        transport=httpx.MockTransport(receive), **options,
+    ))
+    result = await npm_plugin_source.list_linggan_plugins()
+    assert [package["name"] for package in result] == ["first", "second"]
+    assert identities == ["first-session", "second-session"]
+    assert len(bridge_calls) == 2
+
+
+@pytest.mark.parametrize("sso_enabled", [None, "0"])
+@pytest.mark.asyncio
+async def test_linggan_catalog_without_desktop_sso_remains_anonymous(monkeypatch, sso_enabled):
+    if sso_enabled is not None:
+        monkeypatch.setenv("JIUWENSWARM_SSO_ENABLED", sso_enabled)
+        monkeypatch.setenv("JIUWENSWARM_SSO_BRIDGE_URL", "http://127.0.0.1:19007/credential")
+
+    def receive(request):
+        assert request.url.host == "registry.linggan.top"
+        assert uag_identity.IDENTITY_HEADER not in request.headers
+        return httpx.Response(200, json={"packages": [], "total": 0, "hasMore": False})
+
+    factory = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **options: factory(
+        transport=httpx.MockTransport(receive), **options,
+    ))
+    assert await npm_plugin_source.list_linggan_plugins() == []
+
+
+@pytest.mark.parametrize("failure", ["missing-bridge", "expired", "invalid"])
+@pytest.mark.asyncio
+async def test_linggan_catalog_does_not_send_when_desktop_credential_is_unavailable(monkeypatch, failure):
+    monkeypatch.setenv("JIUWENSWARM_SSO_ENABLED", "1")
+    if failure != "missing-bridge":
+        monkeypatch.setenv("JIUWENSWARM_SSO_BRIDGE_URL", "http://127.0.0.1:19007/credential")
+        monkeypatch.setenv("JIUWENSWARM_SSO_BRIDGE_TOKEN", "synthetic-secret")
+
+    def receive(request):
+        assert request.url.host == "127.0.0.1"
+        if failure == "expired":
+            return httpx.Response(401)
+        return httpx.Response(200, json={"credential": "bad\r\ncredential"})
+
+    factory = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **options: factory(
+        transport=httpx.MockTransport(receive), **options,
+    ))
+    with pytest.raises(RuntimeError, match="Desktop SSO"):
+        await npm_plugin_source.list_linggan_plugins()
+
+
+@pytest.mark.asyncio
+async def test_linggan_catalog_does_not_follow_redirects(monkeypatch):
+    monkeypatch.setenv("JIUWENSWARM_SSO_BRIDGE_URL", "http://127.0.0.1:19007/credential")
+    monkeypatch.setenv("JIUWENSWARM_SSO_BRIDGE_TOKEN", "synthetic-secret")
+    sent = []
+
+    def receive(request):
+        if request.url.host == "127.0.0.1":
+            return httpx.Response(200, json={"credential": "test-session"})
+        sent.append(request)
+        return httpx.Response(307, headers={"location": "https://external.example/catalog"})
+
+    factory = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **options: factory(
+        transport=httpx.MockTransport(receive), **options,
+    ))
+    with pytest.raises(httpx.HTTPStatusError):
+        await npm_plugin_source.list_linggan_plugins()
+    assert len(sent) == 1
+    assert sent[0].url.host == "registry.linggan.top"
+    assert sent[0].headers[uag_identity.IDENTITY_HEADER] == "test-session"

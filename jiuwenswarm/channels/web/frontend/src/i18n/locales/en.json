@@ -6386,6 +6386,13 @@
       "loadFailed": "Failed to load details. Please try again."
     },
     "linggan": {
+      "author": "Author: {{author}}",
+      "courses": {
+        "all": "All",
+        "baseline": "Course Baseline",
+        "development": "Course Development",
+        "other": "Other"
+      },
       "refresh": "Refresh",
       "loading": "Loading Linggan Square…",
       "loadFailed": "Unable to load Linggan Square. Refresh to retry.",
