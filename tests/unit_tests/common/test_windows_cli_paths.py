@@ -2,10 +2,12 @@
 
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -15,6 +17,22 @@ from jiuwenswarm.common import windows_cli_paths as paths
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts" / "preserve-windows-cli.ps1"
+
+
+def _append_probed_executable(path: Path, content: bytes) -> None:
+    """Wait for a temporary Windows image lock before mutating a test fixture."""
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            stream = path.open("ab")
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
+        else:
+            with stream:
+                stream.write(content)
+            return
 
 
 def _inno_setup_compiler() -> Path | None:
@@ -204,10 +222,11 @@ $script:registry | Add-Member ScriptMethod Dispose { }
     script = tmp_path / "preserve.ps1"
     script.write_text(text, encoding="utf-8")
     data = tmp_path / "user data 测试"
-    report = tmp_path / "report.json"
     path_result = tmp_path / "user-path.txt"
 
-    def run(app, *, mode="Preserve", original_path="%USERPROFILE%\\tools;;C:\\existing;C:\\existing", data_dir=None, progress_path=None):
+    def run(app, *, mode="Preserve", original_path="%USERPROFILE%\\tools;;C:\\existing;C:\\existing",
+            data_dir=None, progress_path=None, report_name="report.json"):
+        report = tmp_path / report_name
         env = os.environ.copy()
         env.pop("PSModulePath", None)
         env["JIUWENSWARM_DATA_DIR"] = str(data_dir or data)
@@ -311,6 +330,35 @@ def test_upgrade_snapshot_rejects_invalid_ciphertext():
     assert error.value.winerror != 0
 
 
+def _run_frozen_restore(data):
+    entry = ROOT / "scripts" / "jiuwenswarm_exe_entry.py"
+    # Run in a fresh interpreter so the config import cannot reuse an initialized logger.
+    probe = """
+import runpy, sys
+import pywintypes  # The source interpreter uses the venv layout before emulating frozen mode.
+from pathlib import Path
+entry = sys.argv[1]
+sys.argv = [entry, "--desktop-restore-upgrade-config"]
+sys.frozen = True
+def guard(event, args):
+    if event == "import" and args[0] == "jiuwenswarm.common.windows_cli_paths":
+        raise AssertionError("restore initialized the npm runtime")
+    if event == "os.mkdir" and Path(args[0]).name in {".logs", "logs"}:
+        raise OSError(448, "restore touched an application log directory", args[0])
+sys.addaudithook(guard)
+runpy.run_path(entry, run_name="__main__")
+"""
+    env = {**os.environ, "JIUWENSWARM_DATA_DIR": str(data), "PYTHONPATH": str(ROOT)}
+    result = subprocess.run([sys.executable, "-c", probe, str(entry)], cwd=ROOT, env=env,
+                            capture_output=True, text=True, errors="replace", timeout=60)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Setup child process")
+def test_frozen_restore_skips_app_bootstrap_and_log_directories(tmp_path):
+    _run_frozen_restore(tmp_path)
+
+
 @pytest.mark.parametrize("concurrent_change", [False, True])
 def test_legacy_uninstaller_config_reset_is_recovered_without_overwriting_changes(tmp_path, preservation_runner, monkeypatch, concurrent_change):
     from jiuwenswarm.common import config, utils, windows_upgrade_config
@@ -343,7 +391,7 @@ def test_legacy_uninstaller_config_reset_is_recovered_without_overwriting_change
         assert config_file.read_bytes() == before
         assert pending.is_file()
     else:
-        windows_upgrade_config.restore_legacy_upgrade_config()
+        _run_frozen_restore(data)
         assert config.load_yaml_round_trip(config_file) == original
         assert "# preserve user comments" in config_file.read_text(encoding="utf-8")
         assert not pending.exists()
@@ -400,6 +448,9 @@ def test_settings_detect_and_enable_a_migrated_explicit_cli(windows_environment,
         probes.append(executable_path)
         return "2.1.999 (Claude Code)", ""
 
+    # SDK 门控桩：结果不依赖运行环境是否装了 claude_agent_sdk（!10678 检视）。
+    monkeypatch.setattr(handlers, "external_cli_reference_version", lambda _: "0.1.0")
+    monkeypatch.setattr(handlers, "missing_external_cli_sdk_modules", lambda _agent: [])
     monkeypatch.setattr(handlers, "run_external_cli_version_command", version)
     flat = handlers.flatten_external_cli_agents_for_config_panel(raw)
     assert flat["external_cli_agent_claude_cli_path"] == requested
@@ -944,6 +995,9 @@ def test_inno_compiles_preservation_hooks(tmp_path, monkeypatch, name):
     scripts.mkdir(parents=True)
     for filename in (name, "windows-cli-preservation.iss", "preserve-windows-cli.ps1"):
         shutil.copyfile(ROOT / "scripts" / filename, scripts / filename)
+    license_dir = ROOT / "scripts" / "license"
+    if license_dir.is_dir():
+        shutil.copytree(license_dir, scripts / "license")
     icon = project / "jiuwenswarm/channels/web/frontend/public/logo.ico"
     icon.parent.mkdir(parents=True)
     shutil.copyfile(ROOT / "jiuwenswarm/channels/web/frontend/public/logo.ico", icon)
@@ -951,8 +1005,23 @@ def test_inno_compiles_preservation_hooks(tmp_path, monkeypatch, name):
         payload = project / "dist" / dist
         payload.mkdir(parents=True)
         (payload / "fixture.txt").write_text("compile-only fixture; never installed")
+    command = [str(compiler), "/Qp", f"/O{tmp_path / 'compiled'}", "/DBuildDisplayName=WorkSwarm",
+        "/DBuildVersion=0.0.0", "/DBuildExecutableNameWindows=workswarm.exe",
+        "/DBuildDistDirName=workswarm", "/DBuildSetupBaseName=issue5338-test"]
+    if name == "installer-electron.iss":
+        version = subprocess.run([str(compiler), "--version"], capture_output=True, text=True, errors="replace", timeout=15)
+        banner = version.stdout + "\n" + version.stderr
+        major = re.search(r"^\s*(\d+)\.|Inno Setup\s+(\d+)\b", banner, re.MULTILINE)
+        assert major, banner
+        if int(major.group(1) or major.group(2)) < 7:
+            missing = subprocess.run(
+                [*command, str(scripts / name)], cwd=scripts, capture_output=True, text=True, errors="replace", timeout=60,
+            )
+            assert missing.returncode != 0
+            assert "MaxPayloadRelativePath is required for Inno Setup 6" in missing.stdout + missing.stderr
+            command.append(f"/DMaxPayloadRelativePath={len('fixture.txt')}")
     result = subprocess.run(
-        [str(compiler), "/Qp", f"/O{tmp_path / 'compiled'}", "/DBuildDisplayName=WorkSwarm", "/DBuildVersion=0.0.0", "/DBuildExecutableNameWindows=workswarm.exe", "/DBuildDistDirName=workswarm", "/DBuildSetupBaseName=issue5338-test", str(scripts / name)],
+        [*command, str(scripts / name)],
         cwd=scripts, capture_output=True, text=True, errors="replace", timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
@@ -963,7 +1032,7 @@ def test_inno_compiles_preservation_hooks(tmp_path, monkeypatch, name):
 def test_absent_runtime_skips_file_inventory(tmp_path, preservation_runner, mode):
     script = preservation_runner.script
     script.write_text(script.read_text(encoding="utf-8").replace(
-        "function Inventory([string]$Root) {", "function Inventory([string]$Root) { throw 'unexpected inventory'"
+        "function Inventory([string]$Root, [switch]$Verify) {", "function Inventory([string]$Root, [switch]$Verify) { throw 'unexpected inventory'"
     ), encoding="utf-8")
     result, report, _, path_result = preservation_runner(tmp_path / "empty-app", mode=mode)
     assert result.returncode == 0, result.stderr + report.read_text()
@@ -979,8 +1048,8 @@ def test_bundled_node_only_initialization_uses_verified_digest(tmp_path, preserv
     script = preservation_runner.script
     trace = tmp_path / "inventory.txt"
     script.write_text(script.read_text(encoding="utf-8").replace(
-        "function Inventory([string]$Root) {",
-        "function Inventory([string]$Root) {\n[IO.File]::AppendAllText('" + str(trace) + "',$Root+[Environment]::NewLine)"
+        "function Inventory([string]$Root, [switch]$Verify) {",
+        "function Inventory([string]$Root, [switch]$Verify) {\n[IO.File]::AppendAllText('" + str(trace) + "',$Root+[Environment]::NewLine)"
     ), encoding="utf-8")
     result, report, root, _ = preservation_runner(app, mode="Initialize")
     assert result.returncode == 0, result.stderr + report.read_text()
@@ -1038,8 +1107,8 @@ def test_stock_upgrade_skips_recovery_copies_and_reuses_user_environment(tmp_pat
     # inventory any independently mutable user runtime or recovery directory.
     script = preservation_runner.script
     script.write_text(script.read_text(encoding="utf-8").replace(
-        "function Inventory([string]$Root) {",
-        "function Inventory([string]$Root) {\nif ($Root -ne '" + str(source) + "') { throw 'unexpected user environment inventory' }"
+        "function Inventory([string]$Root, [switch]$Verify) {",
+        "function Inventory([string]$Root, [switch]$Verify) {\nif ($Root -ne '" + str(source) + "') { throw 'unexpected user environment inventory' }"
     ), encoding="utf-8")
     result, report, _, _ = preservation_runner(app)
     assert result.returncode == 0, report.read_text(encoding="utf-8")
@@ -1049,7 +1118,7 @@ def test_stock_upgrade_skips_recovery_copies_and_reuses_user_environment(tmp_pat
     assert not (root / "installed").exists()
     # Existing managed npm initialization must not scan any file tree at all.
     script.write_text(script.read_text(encoding="utf-8").replace(
-        "function Inventory([string]$Root) {", "function Inventory([string]$Root) { throw 'unexpected initialization inventory'"
+        "function Inventory([string]$Root, [switch]$Verify) {", "function Inventory([string]$Root, [switch]$Verify) { throw 'unexpected initialization inventory'"
     ), encoding="utf-8")
     result, report, _, _ = preservation_runner(app, mode="Initialize")
     assert result.returncode == 0, report.read_text(encoding="utf-8")
@@ -1154,8 +1223,7 @@ def test_runtime_bundle_build_emits_identity_for_only_distributed_files(tmp_path
     if mutate_payload:
         # Signing changes PE bytes after copying; no certificate is needed to
         # exercise the identity boundary with an equivalent byte mutation.
-        with (bundled / "node.exe").open("ab") as payload:
-            payload.write(b"post-copy-signature-fixture")
+        _append_probed_executable(bundled / "node.exe", b"post-copy-signature-fixture")
     command = "Import-Module '" + str(module) + "'; Write-NodeRuntimeManifest -DistDir '" + str(dist) + "'"
     result = subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command], capture_output=True, timeout=60)
     assert result.returncode == 0, result.stderr

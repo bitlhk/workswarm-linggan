@@ -286,7 +286,8 @@ def test_team_plan_mode_sets_spec_field_without_metadata_package():
     assert "team_plan" not in spec.metadata
 
 
-def test_team_mode_does_not_enable_team_plan():
+@pytest.mark.parametrize("mode", ["team", "code.team"])
+def test_non_plan_team_modes_do_not_enable_team_plan(mode):
     from openjiuwen.agent_teams.schema.blueprint import TeamAgentSpec
     from jiuwenswarm.agents.harness.team.team_manager import TeamManager
 
@@ -296,22 +297,7 @@ def test_team_mode_does_not_enable_team_plan():
         enable_team_plan=False,
     )
 
-    TeamManager.apply_team_plan_mode(spec, request_metadata={"mode": "team"})
-
-    assert spec.enable_team_plan is False
-
-
-def test_code_team_mode_does_not_enable_team_plan():
-    from openjiuwen.agent_teams.schema.blueprint import TeamAgentSpec
-    from jiuwenswarm.agents.harness.team.team_manager import TeamManager
-
-    spec = TeamAgentSpec.model_construct(
-        team_name="demo_team",
-        agents={},
-        enable_team_plan=False,
-    )
-
-    TeamManager.apply_team_plan_mode(spec, request_metadata={"mode": "code.team"})
+    TeamManager.apply_team_plan_mode(spec, request_metadata={"mode": mode})
 
     assert spec.enable_team_plan is False
 
@@ -1038,8 +1024,9 @@ async def test_process_message_stream_routes_team_plan_confirm_interrupt_as_team
     assert fake_adapter.seen_inputs["query"].user_inputs == {"exit_plan_mode_call_1": expected_payload}
     assert request.params["mode"] == mode
     assert chunks[0].payload == {"event_type": "chat.done"}
-    assert chunks[0].is_complete is True
+    assert chunks[0].is_complete is False
     assert chunks[-1].is_complete is True
+    assert sum(chunk.is_complete for chunk in chunks) == 1
 
 
 def test_deliver_control_input_uses_existing_adapter_without_opening_work_turn(monkeypatch):
@@ -1177,144 +1164,104 @@ async def test_process_message_stream_persists_team_ask_user_answer_with_origina
     assert any(chunk.payload.get("event_type") == "chat.final" for chunk in chunks)
 
 
-@pytest.mark.asyncio
-async def test_process_message_stream_routes_web_evolution_interrupt_without_user_history(
-    monkeypatch,
-):
-    from openjiuwen.core.session.interaction.interactive_input import InteractiveInput
-    from jiuwenswarm.server.runtime.agent_adapter import interface as interface_module
-
-    class FakeSessionManager:
-        @staticmethod
-        def get_session_id(session_id=None):
-            return session_id or "default"
-
-        @staticmethod
-        async def submit_task(_session_id, task_factory):
-            await task_factory()
-
-    class FakeAdapter:
-        seen_inputs = None
-
-        @staticmethod
-        async def process_message_stream_impl(*_args, **_kwargs):
-            _request, inputs = _args
-            FakeAdapter.seen_inputs = inputs
-            yield AgentResponseChunk(
-                request_id="req-stream-answer",
-                channel_id="web",
-                payload={"event_type": "chat.done"},
-                is_complete=True,
-            )
-
-    history_records = []
-
-    monkeypatch.setattr(interface_module, "SessionManager", FakeSessionManager)
-    monkeypatch.setattr(interface_module, "get_config", lambda: {"preferred_language": "zh"})
-    monkeypatch.setattr(interface_module, "get_memory_mode", lambda _config: "disabled")
-    monkeypatch.setattr(
-        interface_module.JiuWenSwarm,
-        "_ensure_adapter",
-        lambda self, mode="agent": FakeAdapter(),
-    )
-    monkeypatch.setattr(
-        interface_module,
-        "append_history_record",
-        lambda **kwargs: history_records.append(kwargs),
-    )
-
-    request = AgentRequest(
-        request_id="req-stream-answer",
-        channel_id="web",
-        session_id="web-session",
-        params={
-            "query": "",
-            "mode": "agent.plan",
-            "request_id": "call_evolve_1",
-            "answers": [{"selected_options": ["allow_always"], "custom_input": ""}],
-            "source": "evolution_interrupt",
-            "approval_kind": "evolve",
-        },
-        is_stream=True,
-    )
-
-    async def collect_chunks():
-        return [chunk async for chunk in interface_module.JiuWenSwarm().process_message_stream(request)]
-
-    chunks = await collect_chunks()
-
-    assert isinstance(FakeAdapter.seen_inputs["query"], InteractiveInput)
-    assert FakeAdapter.seen_inputs["query"].user_inputs == {
-        "call_evolve_1": {"action": "allow_always"}
-    }
-    assert [record for record in history_records if record["role"] == "user"] == []
-    assert chunks[0].payload == {"event_type": "chat.done"}
-    assert chunks[-1].is_complete is True
-
-
-@pytest.mark.asyncio
-async def test_process_message_stream_keeps_passive_evolution_approval_as_user_history(
-    monkeypatch,
-):
-    from openjiuwen.core.session.interaction.interactive_input import InteractiveInput
-    from jiuwenswarm.server.runtime.agent_adapter import interface as interface_module
-
-    class FakeSessionManager:
-        @staticmethod
-        def get_session_id(session_id=None):
-            return session_id or "default"
-
-        @staticmethod
-        async def submit_task(_session_id, task_factory):
-            await task_factory()
-
-    class FakeAdapter:
-        seen_inputs = None
-
-        @staticmethod
-        async def process_message_stream_impl(*_args, **_kwargs):
-            _request, inputs = _args
-            FakeAdapter.seen_inputs = inputs
-            yield AgentResponseChunk(
-                request_id="req-stream-answer",
-                channel_id="web",
-                payload={"event_type": "chat.done"},
-                is_complete=True,
-            )
-
-    history_records = []
-
-    monkeypatch.setattr(interface_module, "SessionManager", FakeSessionManager)
-    monkeypatch.setattr(interface_module, "get_config", lambda: {"preferred_language": "zh"})
-    monkeypatch.setattr(interface_module, "get_memory_mode", lambda _config: "disabled")
-    monkeypatch.setattr(
-        interface_module.JiuWenSwarm,
-        "_ensure_adapter",
-        lambda self, mode="agent": FakeAdapter(),
-    )
-    monkeypatch.setattr(
-        interface_module,
-        "append_history_record",
-        lambda **kwargs: history_records.append(kwargs),
-    )
-
-    request = AgentRequest(
-        request_id="req-stream-answer",
-        channel_id="web",
-        session_id="web-session",
-        params={
-            "query": "",
-            "mode": "agent.plan",
-            "request_id": "regular_evolve_1",
-            "answers": [{"selected_options": ["allow_always"], "custom_input": ""}],
-            "source": "skill_evolution_approval",
-            "approval_schema": "openjiuwen.skill_evolution_approval.v1",
-            "evolution_meta": {
-                "event_kind": "approval",
-                "rail_kind": "regular",
+@pytest.mark.parametrize(
+    ("params", "expected_user_inputs", "expected_first_payload", "expects_user_history"),
+    [
+        pytest.param(
+            {
+                "query": "",
+                "mode": "agent.plan",
+                "request_id": "call_evolve_1",
+                "answers": [{"selected_options": ["allow_always"], "custom_input": ""}],
+                "source": "evolution_interrupt",
                 "approval_kind": "evolve",
             },
-        },
+            {"call_evolve_1": {"action": "allow_always"}},
+            {"event_type": "chat.done"},
+            False,
+            id="interrupt_resume",
+        ),
+        pytest.param(
+            {
+                "query": "",
+                "mode": "agent.plan",
+                "request_id": "regular_evolve_1",
+                "answers": [{"selected_options": ["allow_always"], "custom_input": ""}],
+                "source": "skill_evolution_approval",
+                "approval_schema": "openjiuwen.skill_evolution_approval.v1",
+                "evolution_meta": {
+                    "event_kind": "approval",
+                    "rail_kind": "regular",
+                    "approval_kind": "evolve",
+                },
+            },
+            None,
+            None,
+            True,
+            id="passive_approval",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_process_message_stream_routes_evolution_approval_answers_by_source(
+    monkeypatch,
+    params,
+    expected_user_inputs,
+    expected_first_payload,
+    expects_user_history,
+):
+    """Route evolution approval answers by source.
+
+    Interrupt-resume answers reach the adapter without user history, while
+    passive skill evolution approvals are persisted as user history.
+    """
+    from openjiuwen.core.session.interaction.interactive_input import InteractiveInput
+    from jiuwenswarm.server.runtime.agent_adapter import interface as interface_module
+
+    class FakeSessionManager:
+        @staticmethod
+        def get_session_id(session_id=None):
+            return session_id or "default"
+
+        @staticmethod
+        async def submit_task(_session_id, task_factory):
+            await task_factory()
+
+    class FakeAdapter:
+        seen_inputs = None
+
+        @staticmethod
+        async def process_message_stream_impl(*_args, **_kwargs):
+            _request, inputs = _args
+            FakeAdapter.seen_inputs = inputs
+            yield AgentResponseChunk(
+                request_id="req-stream-answer",
+                channel_id="web",
+                payload={"event_type": "chat.done"},
+                is_complete=True,
+            )
+
+    history_records = []
+
+    monkeypatch.setattr(interface_module, "SessionManager", FakeSessionManager)
+    monkeypatch.setattr(interface_module, "get_config", lambda: {"preferred_language": "zh"})
+    monkeypatch.setattr(interface_module, "get_memory_mode", lambda _config: "disabled")
+    monkeypatch.setattr(
+        interface_module.JiuWenSwarm,
+        "_ensure_adapter",
+        lambda self, mode="agent": FakeAdapter(),
+    )
+    monkeypatch.setattr(
+        interface_module,
+        "append_history_record",
+        lambda **kwargs: history_records.append(kwargs),
+    )
+
+    request = AgentRequest(
+        request_id="req-stream-answer",
+        channel_id="web",
+        session_id="web-session",
+        params=params,
         is_stream=True,
     )
 
@@ -1324,7 +1271,15 @@ async def test_process_message_stream_keeps_passive_evolution_approval_as_user_h
     chunks = await collect_chunks()
 
     assert isinstance(FakeAdapter.seen_inputs["query"], InteractiveInput)
-    assert [record for record in history_records if record["role"] == "user"]
+    if expected_user_inputs is not None:
+        assert FakeAdapter.seen_inputs["query"].user_inputs == expected_user_inputs
+    user_history = [record for record in history_records if record["role"] == "user"]
+    if expects_user_history:
+        assert user_history
+    else:
+        assert user_history == []
+    if expected_first_payload is not None:
+        assert chunks[0].payload == expected_first_payload
     assert chunks[-1].is_complete is True
 
 
@@ -1497,9 +1452,10 @@ async def test_process_message_stream_treats_team_plan_confirm_resume_as_team_fo
     assert FakeSessionManager.submit_task_calls == []
     assert len(FakeTeamManager.interact_calls) == 0
     assert chunks[0].payload == {"event_type": "chat.done"}
-    assert chunks[0].is_complete is True
+    assert chunks[0].is_complete is False
     assert chunks[-1].payload == {"is_complete": True}
     assert chunks[-1].is_complete is True
+    assert sum(chunk.is_complete for chunk in chunks) == 1
 
 
 @pytest.mark.asyncio
@@ -1762,7 +1718,7 @@ def test_deep_adapter_build_agent_rails_adds_ask_user_for_agent_modes(monkeypatc
     monkeypatch.setattr(adapter, "_build_subagent_rail", lambda **_kwargs: None)
     monkeypatch.setattr(adapter, "_build_skill_rail", lambda **_kwargs: None)
     monkeypatch.setattr(adapter, "_build_skill_retrieval_prompt_rail", lambda: None)
-    monkeypatch.setattr(adapter, "_build_symphony_orchestration_rail", lambda: orchestration_rail)
+    monkeypatch.setattr(adapter, "_build_symphony_orchestration_rail", lambda *, compact=False: orchestration_rail)
     monkeypatch.setattr(adapter, "_build_structured_ask_user_rail", lambda: ask_user_rail)
     monkeypatch.setattr(
         interface_deep_module,
@@ -3091,3 +3047,26 @@ def test_build_ttse_rail_wires_embedding_when_complete(monkeypatch, tmp_path):
         "base_url": "https://example.invalid/v1",
         "model": "m",
     }
+
+
+@pytest.mark.parametrize(("mode", "source", "card_id", "in_flight", "expired"), [
+    ("agent.work.normal", "permission_interrupt", "original", False, True),
+    ("agent.code.normal", "permission_interrupt", "original", False, True),
+    ("agent.code.normal", "permission_interrupt", "original", True, False),
+    ("agent.code.normal", "permission_interrupt", "different", False, False),
+    ("agent.code.normal", "ask_user_interrupt", "original", False, False),
+    ("team.code.normal", "permission_interrupt", "original", False, False),
+])
+def test_only_missing_native_web_permission_card_gets_expiry_receipt(mode, source, card_id, in_flight, expired):
+    from jiuwenswarm.common.schema.agent import AgentRequest
+    from jiuwenswarm.common.schema.message import ReqMethod
+    from jiuwenswarm.runtime.session.model import AnswerInFlightError, NoControlTargetError
+    from jiuwenswarm.server.agent_ws_server import AgentWebSocketServer
+
+    request = AgentRequest(
+        request_id="rpc", channel_id="web", session_id="session", req_method=ReqMethod.CHAT_SEND,
+        is_stream=True, params={"mode": mode, "source": source, "request_id": "original",
+                                "answers": [{"card_id": card_id}]},
+    )
+    error = AnswerInFlightError("waiting") if in_flight else NoControlTargetError("missing")
+    assert AgentWebSocketServer._is_expired_web_permission_answer(request, error) is expired

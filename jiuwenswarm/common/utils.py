@@ -41,7 +41,9 @@ import stat
 import threading
 import time
 import zipfile
+from collections.abc import Mapping
 from pathlib import Path
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import Any, Literal, Optional
 import logging
@@ -58,6 +60,7 @@ from e2a.logging_config import (
 from jiuwenswarm.common.agentos_runtime import is_agentos_runtime
 from jiuwenswarm.common.log_exception import format_log_exception
 from jiuwenswarm.common.runtime_log_filter import install_runtime_log_filter
+from jiuwenswarm.common.windows_upgrade_config import is_windows_installer_restore
 from jiuwenswarm.enterprise import is_enterprise
 
 _LOG_FILE_MAX_BYTES = 20 * 1024 * 1024
@@ -67,8 +70,10 @@ _JSONL_LOG_LOCK = threading.Lock()
 
 # gateway 支持独立的日志目录（与其余组件日志分离），轮转归档文件同样落在该目录下。
 # 默认不启用（gateway.log 与其它日志同目录），由环境变量 AGENTOS_GATEWAY_LOG_DIR 指定，
-# Linux 部署脚本（deploy/yuanrong/gateway_handler.sh）注入 /var/log/agentos。
+# Linux 部署脚本（AgentOS Gateway 部署脚本）注入 /var/log/agentos。
 _GATEWAY_LOG_DIR_ENV = "AGENTOS_GATEWAY_LOG_DIR"
+_GATEWAY_CONFIG_DIR_ENV = "JIUWENSWARM_GATEWAY_CONFIG_DIR"
+_STOCK_GATEWAY_EXTENSION_DIRS = "${EXTENSION_DIRS:-agent_gateway/extensions}"
 
 
 @dataclass
@@ -470,6 +475,15 @@ def get_user_workspace_dir() -> Path:
     return _workspace_base_dir
 
 
+def get_infra_data_dir() -> Path:
+    """System-data root for code restored with enterprise team mode.
+
+    Develop keeps one data root. Sockets, update files, and team-control
+    paths stay under the user workspace instead of an ``infra/`` partition.
+    """
+    return get_user_workspace_dir()
+
+
 
 
 # Cache for resolved paths
@@ -685,249 +699,59 @@ def _update_skills_state_for_builtin(
         logger.error(f"保存技能状态文件失败: {e}")
 
 
-def _repair_skill_creator_normal_frontmatter(normal_dir: Path) -> None:
-    """将 ``skill-creator-normal/SKILL.md`` 中残留的 ``name: skill-creator`` 改为目录名.
-
-    仅改目录、不改正文 name 时，skills.list 会扫出两个同名 ``skill-creator``，
-    前端 ``key={skill.name}`` 在切换「团队技能」等过滤时会叠出重复卡片。
-    """
-    skill_md = normal_dir / "SKILL.md"
-    if not skill_md.is_file():
-        return
-    try:
-        text = skill_md.read_text(encoding="utf-8")
-    except OSError:
-        return
-    if "name: skill-creator-normal" in text:
-        return
-    if "name: skill-creator" not in text:
-        return
-    # 新路由入口文案不应落在 normal 目录；若误判则跳过
-    router_markers = (
-        "Routes skill creation",
-        "Unified entry point",
-        "统一入口",
-    )
-    if any(marker in text for marker in router_markers):
-        return
-    updated = text.replace("name: skill-creator", "name: skill-creator-normal", 1)
-    if updated == text:
-        return
-    try:
-        skill_md.write_text(updated, encoding="utf-8")
-        logger.info("已修复 skill-creator-normal frontmatter name")
-    except OSError as exc:
-        logger.warning(f"修复 skill-creator-normal frontmatter 失败: {exc}")
-
-
-def _migrate_skill_creator_router_rename(user_skills_dir: Path) -> None:
-    """一次性迁移：skill-creator-router → skill-creator，旧 skill-creator → skill-creator-normal.
-
-    避免用户目录已有旧 ``skill-creator`` 时跳过安装，导致装不上新的路由入口。
-    迁移后删除旧 router 目录，由后续默认安装从内置资源拷贝新的 ``skill-creator``。
-    """
-    old_router = user_skills_dir / "skill-creator-router"
-    old_creator = user_skills_dir / "skill-creator"
-    normal = user_skills_dir / "skill-creator-normal"
-
-    def _looks_like_legacy_monadic_creator(skill_dir: Path) -> bool:
-        skill_md = skill_dir / "SKILL.md"
-        if not skill_md.is_file():
-            return False
-        try:
-            text = skill_md.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            return False
-        # 新路由 / 旧 router 文案
-        router_markers = (
-            "Routes skill creation",
-            "Unified entry point",
-            "统一入口",
-            "创建/修改的**路由**",
-            "创建/修改的**分发器**",
-        )
-        if any(marker in text for marker in router_markers):
-            return False
-        has_legacy_name = "name: skill-creator" in text
-        has_normal_name = "name: skill-creator-normal" in text
-        return has_legacy_name or has_normal_name
-
-    try:
-        if old_router.is_dir():
-            if old_creator.is_dir() and not normal.exists():
-                old_creator.rename(normal)
-                logger.info("已迁移默认技能: skill-creator -> skill-creator-normal")
-            elif old_creator.is_dir() and normal.exists():
-                shutil.rmtree(old_creator)
-                logger.info("已移除冲突的旧 skill-creator，将安装新的路由 skill-creator")
-            shutil.rmtree(old_router)
-            logger.info("已移除旧 skill-creator-router，将安装新的路由 skill-creator")
-        elif (
-            old_creator.is_dir()
-            and not normal.exists()
-            and _looks_like_legacy_monadic_creator(old_creator)
-        ):
-            # 仅有旧单体 skill-creator、尚无 skill-creator-normal
-            old_creator.rename(normal)
-            logger.info("已迁移默认技能: skill-creator -> skill-creator-normal（无 router 目录）")
-
-        # 无论本次是否刚改名：修复已存在的 normal 目录残留 name
-        if normal.is_dir():
-            _repair_skill_creator_normal_frontmatter(normal)
-    except OSError as exc:
-        logger.warning(f"skill-creator 重命名迁移失败，将尝试按默认列表安装: {exc}")
-
-
 def _install_default_builtin_skills(
     builtin_dir: Path,
     user_skills_dir: Path,
     overwrite: bool,
     cumulative_diff: CopyDiffResult,
 ) -> None:
-    """安装默认的内置技能到用户技能目录.
+    """Install the single catalog and migrate unchanged legacy builtin copies."""
+    from jiuwenswarm.common.builtin_skills import BUILTIN_CATALOG_NAME, migrate_builtin_catalog
 
-    默认安装的技能：
-    - skill-creator: 所有 Skill Creator 的统一入口（创建/修改路由）
-    - skill-creator-normal: 单体技能创建助手（由 skill-creator 路由选中）
-    - swarmskill-creator: Swarm技能创建助手（由 skill-creator 路由选中）
-    - skill-omni-creation: 链接/网页/视频技能创建助手（由 skill-creator 路由选中）
-    - huawei-cloud-maas-setup: 华为云MaaS购买与配置引导
-    - rsi-program-dataset-creator: 程序演进任务设计与评测编排
-    - agent-creator: Agent 模板包创建助手
-    - agent-group-creator: 专家团包创建助手
-    - plugin-creator: 插件能力扩展包创建助手
-    - baoyu-image-gen: AI 图像生成（多平台 API，文生图/参考图/批量生成）
-    - docx-pro: Word 富格式文档生成/Markdown 互转/目录水印
-    - local-doc-ocr: 本地离线 OCR（扫描件 PDF/图片提取文字）
-    - xlsx: 电子表格创建/读取/分析/编辑/修复（零格式损失，中文/CJK 友好）
-    - pdf-extraction: PDF 文本/表格/元数据提取
-    - pptx-generator: PowerPoint 演示文稿生成与编辑
-
-    Args:
-        builtin_dir: 内置技能目录路径
-        user_skills_dir: 用户技能目录路径
-        overwrite: 是否覆盖已存在的技能
-        cumulative_diff: 累积的文件变更追踪结果
-    """
-    # 定义默认安装的技能列表
-    default_skills = [
-        "skill-creator",
-        "skill-creator-normal",
-        "swarmskill-creator",
-        "skill-omni-creation",
-        "huawei-cloud-maas-setup",
-        "rsi-program-dataset-creator",
-        "agent-creator",
-        "agent-group-creator",
-        "plugin-creator",
-        "baoyu-image-gen",
-        "docx-pro",
-        "local-doc-ocr",
-        "xlsx",
-        "pdf-extraction",
-        "pptx-generator",
-    ]
-
-    if not builtin_dir.exists() or not builtin_dir.is_dir():
-        logger.warning(f"内置技能目录不存在，跳过默认技能安装: {builtin_dir}")
+    source = builtin_dir / BUILTIN_CATALOG_NAME
+    target = user_skills_dir / BUILTIN_CATALOG_NAME
+    if not source.is_dir():
+        logger.warning("Builtin catalog not found: %s", source)
         return
-
     user_skills_dir.mkdir(parents=True, exist_ok=True)
-    _migrate_skill_creator_router_rename(user_skills_dir)
-
-    # 记录成功安装的技能，用于后续更新状态文件
-    installed_skills = []
-
-    for skill_name in default_skills:
-        builtin_skill_path = builtin_dir / skill_name
-        user_skill_path = user_skills_dir / skill_name
-
-        # 检查内置技能是否存在
-        if not builtin_skill_path.exists() or not builtin_skill_path.is_dir():
-            logger.warning(f"内置技能不存在，跳过安装: {skill_name}")
-            continue
-
-        # 如果用户目录已存在该技能且不是覆盖模式，则跳过
-        if user_skill_path.exists() and not overwrite:
-            logger.info(f"技能已存在，跳过安装: {skill_name}")
-            continue
-
-        # 复制技能到用户目录
+    with portalocker.Lock(str(user_skills_dir / ".builtin-catalog.lock"), timeout=30):
+        installed = False
         try:
-            with TrackCopyDiff(
-                dest=user_skill_path,
-                cumulative=cumulative_diff,
-                overwrite=overwrite,
-            ):
-                if user_skill_path.exists() and overwrite:
-                    shutil.rmtree(user_skill_path)
-                shutil.copytree(builtin_skill_path, user_skill_path)
-            logger.info(f"已安装默认技能: {skill_name}")
-            installed_skills.append(skill_name)
-        except Exception as e:
-            logger.error(f"安装默认技能失败 {skill_name}: {e}")
-
-    # 更新 skills_state.json，记录已安装的技能
-    if installed_skills:
-        _update_skills_state_for_builtin(user_skills_dir, installed_skills)
+            with TrackCopyDiff(dest=target, cumulative=cumulative_diff, overwrite=overwrite):
+                if not target.exists():
+                    import tempfile
+                    with tempfile.TemporaryDirectory(prefix=".builtin-install-", dir=user_skills_dir) as directory:
+                        staged = Path(directory) / BUILTIN_CATALOG_NAME
+                        shutil.copytree(source, staged)
+                        staged.rename(target)
+                    installed = True
+                elif overwrite:
+                    # Preserve migration archives and preferences outside seed files.
+                    shutil.copytree(source, target, dirs_exist_ok=True)
+                    installed = True
+            if installed:
+                _update_skills_state_for_builtin(user_skills_dir, [BUILTIN_CATALOG_NAME])
+            state_file = user_skills_dir / "skills_state.json"
+            state = json.loads(state_file.read_text(encoding="utf-8")) if state_file.is_file() else {}
+            owned = any(
+                isinstance(item, dict) and item.get("name") == BUILTIN_CATALOG_NAME
+                and item.get("source", item.get("marketplace")) == "builtin"
+                for item in state.get("installed_plugins", [])
+            )
+            if owned:
+                migrate_builtin_catalog(builtin_dir, user_skills_dir)
+        except (OSError, ValueError) as exc:
+            logger.error("Builtin catalog installation/migration failed: %s", exc)
 
 
 def ensure_default_builtin_skills() -> None:
-    """确保所有默认内置技能已安装到用户技能目录（幂等）。
-
-    与 ``prepare_workspace`` 不同，本函数设计为每次启动都可安全调用：
-    仅复制用户目录中尚不存在的默认技能，已存在的技能不会被覆盖或修改，
-    从而让新增的默认技能在老用户工作区中也能自动补齐。
-    """
-    builtin_dir = get_builtin_skills_dir()
-    user_skills_dir = get_agent_skills_dir()
-
-    if not builtin_dir.exists() or not builtin_dir.is_dir():
-        logger.warning(f"内置技能目录不存在，跳过默认技能补齐: {builtin_dir}")
-        return
-
-    default_skills = [
-        "skill-creator",
-        "skill-creator-normal",
-        "swarmskill-creator",
-        "skill-omni-creation",
-        "huawei-cloud-maas-setup",
-        "rsi-program-dataset-creator",
-        "agent-creator",
-        "agent-group-creator",
-        "plugin-creator",
-        "baoyu-image-gen",
-        "docx-pro",
-        "local-doc-ocr",
-        "xlsx",
-        "pdf-extraction",
-        "pptx-generator",
-    ]
-
-    user_skills_dir.mkdir(parents=True, exist_ok=True)
-    _migrate_skill_creator_router_rename(user_skills_dir)
-
-    installed_skills = []
-    for skill_name in default_skills:
-        builtin_skill_path = builtin_dir / skill_name
-        user_skill_path = user_skills_dir / skill_name
-
-        if not builtin_skill_path.exists() or not builtin_skill_path.is_dir():
-            logger.warning(f"内置技能不存在，跳过补齐: {skill_name}")
-            continue
-
-        if user_skill_path.exists():
-            continue
-
-        try:
-            shutil.copytree(builtin_skill_path, user_skill_path)
-            logger.info(f"已补齐默认技能: {skill_name}")
-            installed_skills.append(skill_name)
-        except Exception as e:
-            logger.error(f"补齐默认技能失败 {skill_name}: {e}")
-
-    if installed_skills:
-        _update_skills_state_for_builtin(user_skills_dir, installed_skills)
+    """Install the builtin catalog on startup without replacing user edits."""
+    _install_default_builtin_skills(
+        builtin_dir=get_builtin_skills_dir(),
+        user_skills_dir=get_agent_skills_dir(),
+        overwrite=False,
+        cumulative_diff=CopyDiffResult([], [], []),
+    )
 
 
 def ensure_config_migrated_from_template(
@@ -1145,7 +969,6 @@ def _restore_previous_external_cli_state(config_path: Path, state: dict[str, Any
     默认值，不阻塞 init。
     """
     try:
-        from ruamel.yaml import YAML
         from jiuwenswarm.common.config import _allowed_external_cli_agents
 
         allowed = set(_allowed_external_cli_agents())
@@ -1206,18 +1029,16 @@ def external_cli_state_sidecar_path(workspace_dir: Path) -> Path:
     多工作区/多实例（JIUWENSWARM_DATA_DIR），旁路不能互相串台。
     """
     try:
-        from jiuwenswarm.common._build_config import DISPLAY_NAME
+        from jiuwenswarm.common._build_config import DISPLAY_NAME as display_name
     except Exception:  # noqa: BLE001
-        DISPLAY_NAME = "WorkSwarm"
-    if workspace_dir is None:
-        workspace_dir = get_user_workspace_dir()
+        display_name = "WorkSwarm"
     identity = hashlib.sha1(str(Path(workspace_dir).resolve()).encode("utf-8")).hexdigest()[:10]
     if os.name == "nt":
         local_app_data = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
-        return local_app_data / DISPLAY_NAME / f"external_cli_state-{identity}.json"
+        return local_app_data / display_name / f"external_cli_state-{identity}.json"
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / DISPLAY_NAME / f"external_cli_state-{identity}.json"
-    return Path.home() / ".config" / DISPLAY_NAME / f"external_cli_state-{identity}.json"
+        return Path.home() / "Library" / "Application Support" / display_name / f"external_cli_state-{identity}.json"
+    return Path.home() / ".config" / display_name / f"external_cli_state-{identity}.json"
 
 
 def refresh_external_cli_state_sidecar(config_path: Path, workspace_dir: Path) -> None:
@@ -1268,6 +1089,158 @@ def _read_external_cli_state_sidecar(workspace_dir: Path) -> Optional[dict[str, 
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"读取三方 agent 状态旁路文件失败: {exc}")
         return None
+
+
+def _load_yaml_mapping(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    data = YAML(typ="safe").load(path.read_text(encoding="utf-8"))
+    return data if isinstance(data, dict) else {}
+
+
+def _project_gateway_config(template: Any, legacy: Any) -> Any:
+    """Keep only Gateway template keys while preserving user values."""
+    if isinstance(template, dict):
+        if not isinstance(legacy, dict):
+            return deepcopy(template)
+        result: dict[str, Any] = {}
+        for key, default in template.items():
+            result[key] = _project_gateway_config(default, legacy.get(key))
+        return result
+    if isinstance(template, list):
+        return deepcopy(legacy if isinstance(legacy, list) else template)
+    return deepcopy(legacy if legacy is not None else template)
+
+
+def _merge_gateway_hooks(generated: dict[str, Any], legacy: dict[str, Any]) -> None:
+    """Preserve legacy hooks owned by Gateway, excluding AgentServer hooks."""
+    old_hooks = legacy.get("hooks")
+    if not isinstance(old_hooks, dict):
+        return
+    target = generated.setdefault("hooks", {})
+    if not isinstance(target, dict):
+        return
+
+    from agent_gateway.common.hooks_config import GATEWAY_HOOK_EVENTS
+
+    for event in GATEWAY_HOOK_EVENTS:
+        if event in old_hooks:
+            target[event] = deepcopy(old_hooks[event])
+
+
+_GATEWAY_OWNED_CONFIG_PATHS = (
+    ("extensions", "install_dir"),
+    ("extensions", "data_dir"),
+    ("extensions", "install_report"),
+    ("models", "login_model_settings"),
+    ("modes", "team", "jiuwen_team", "swarmflow_budget"),
+    ("modes", "team", "jiuwen_team", "external_cli_path_histories"),
+)
+
+
+def _copy_gateway_owned_config(generated: dict[str, Any], legacy: dict[str, Any]) -> None:
+    """Preserve Gateway-owned keys that are intentionally absent from the template."""
+    for path in _GATEWAY_OWNED_CONFIG_PATHS:
+        source: Any = legacy
+        for key in path:
+            if not isinstance(source, dict) or key not in source:
+                source = None
+                break
+            source = source[key]
+        if source is None:
+            continue
+
+        target = generated
+        for key in path[:-1]:
+            child = target.setdefault(key, {})
+            if not isinstance(child, dict):
+                child = {}
+                target[key] = child
+            target = child
+        target[path[-1]] = deepcopy(source)
+
+
+def _merge_existing_gateway_config(gateway_dest: Path, template_path: Path) -> None:
+    """Add missing template defaults to an existing Gateway config."""
+    from agent_gateway.common.config import migrate_config_from_template
+
+    migrate_config_from_template(template_path, gateway_dest, prune=False)
+
+
+def _include_swarm_gateway_extensions(config: Any) -> bool:
+    extensions = config.get("extensions") if isinstance(config, dict) else None
+    extension_dirs = extensions.get("extension_dirs") if isinstance(extensions, dict) else None
+    if extension_dirs == "${EXTENSION_DIRS:-jiuwenswarm/extensions}":
+        extensions["extension_dirs"] = "${EXTENSION_DIRS:-};jiuwenswarm/extensions"
+    elif extension_dirs in ("${EXTENSION_DIRS:-}", _STOCK_GATEWAY_EXTENSION_DIRS):
+        extensions["extension_dirs"] = f"{extension_dirs};jiuwenswarm/extensions"
+    else:
+        return False
+    return True
+
+
+def _install_gateway_config(
+    workspace_dir: Path,
+    legacy_config: Path | None,
+    *,
+    overwrite: bool,
+    cumulative_diff: CopyDiffResult,
+) -> None:
+    """Create the personal-edition Gateway config without touching AS config."""
+    if is_agentos_runtime():
+        return
+
+    gateway_dir = get_gateway_config_dir(workspace_dir)
+    gateway_dir.mkdir(parents=True, exist_ok=True)
+    gateway_dest = gateway_dir / "config.yaml"
+    template_path = get_gateway_config_template()
+    if gateway_dest.exists() and not overwrite:
+        _merge_existing_gateway_config(gateway_dest, template_path)
+        return
+
+    template = _load_yaml_mapping(template_path)
+    legacy = _load_yaml_mapping(legacy_config) if legacy_config is not None else {}
+    generated = _project_gateway_config(template, legacy)
+    _merge_gateway_hooks(generated, legacy)
+    _copy_gateway_owned_config(generated, legacy)
+    if not (os.getenv(_GATEWAY_CONFIG_DIR_ENV) or "").strip():
+        _include_swarm_gateway_extensions(generated)
+
+    with TrackCopyDiff(
+        dest=gateway_dest,
+        is_file=True,
+        cumulative=cumulative_diff,
+        overwrite=overwrite,
+    ):
+        yaml = YAML(typ="safe")
+        with gateway_dest.open("w", encoding="utf-8") as stream:
+            yaml.dump(generated, stream)
+
+
+def ensure_gateway_config(workspace_dir: Path | None = None) -> bool:
+    """Ensure the personal Gateway config exists and has current template keys."""
+    if is_agentos_runtime():
+        return False
+
+    workspace = Path(workspace_dir) if workspace_dir is not None else get_user_workspace_dir()
+    gateway_dest = get_gateway_config_dir(workspace) / "config.yaml"
+    try:
+        template_path = get_gateway_config_template()
+        if gateway_dest.exists():
+            _merge_existing_gateway_config(gateway_dest, template_path)
+            return True
+
+        legacy = workspace / "config" / "config.yaml"
+        _install_gateway_config(
+            workspace,
+            legacy if legacy.is_file() else None,
+            overwrite=False,
+            cumulative_diff=CopyDiffResult([], [], []),
+        )
+        return True
+    except Exception:  # noqa: BLE001
+        logger.warning("Gateway config ensure failed", exc_info=True)
+        return False
 
 
 def _filter_restorable_external_cli_state(state: dict[str, Any]) -> Optional[dict[str, Any]]:
@@ -1359,6 +1332,7 @@ def prepare_workspace(
     config_dest_dir = workspace_dir / "config"
     config_dest_dir.mkdir(parents=True, exist_ok=True)
     config_yaml_dest = config_dest_dir / "config.yaml"
+    had_as_config = config_yaml_dest.exists()
 
     config_initialized = overwrite or not config_yaml_dest.exists()
     if config_initialized:
@@ -1380,7 +1354,9 @@ def prepare_workspace(
             cumulative=cumulative_diff,
             overwrite=overwrite,
         ):
-            shutil.copy2(config_yaml_src, config_yaml_dest)
+            from jiuwenswarm.common.linggan_config import initialize_edition_config
+
+            initialize_edition_config(config_yaml_src, config_yaml_dest)
         if pre_restore_state is not None:
             _restore_previous_external_cli_state(config_yaml_dest, pre_restore_state)
 
@@ -1412,6 +1388,14 @@ def prepare_workspace(
             overwrite=overwrite,
         ):
             shutil.copy2(env_template_src, env_dest)
+
+    # ----- Gateway config: separate file, never reuse AS config -----
+    _install_gateway_config(
+        workspace_dir,
+        None if overwrite else (config_yaml_dest if had_as_config else None),
+        overwrite=overwrite,
+        cumulative_diff=cumulative_diff,
+    )
 
     # ----- copy runtime dirs (new layout) -----
     agent_root = workspace_dir / "agent"
@@ -1789,6 +1773,48 @@ def _ensure_mcp_builtins(
         pass  # 仅登记到 diff 摘要，文件已解压就位
 
 
+def _migrate_local_gateway_extension_dirs(config_path: Path) -> None:
+    """Add Swarm's built-ins to the old stock Gateway search path."""
+    from agent_gateway.common.config import config_write_lock, dump_yaml_round_trip, load_yaml_round_trip
+
+    try:
+        with config_write_lock(config_path=config_path):
+            config = load_yaml_round_trip(config_path)
+            if _include_swarm_gateway_extensions(config):
+                dump_yaml_round_trip(config_path, config)
+    except (OSError, YAMLError, portalocker.exceptions.LockException) as exc:
+        logger.warning("Could not migrate local Gateway extension directories in %s: %s", config_path, exc)
+
+
+def prepare_local_gateway_config(env: dict[str, str]) -> None:
+    """Prepare the effective Gateway config for a local Swarm launcher."""
+    key = _GATEWAY_CONFIG_DIR_ENV
+    gateway_dir = get_gateway_config_dir(env=env)
+    if env.get(key, "").strip():
+        env[key] = str(gateway_dir)
+        if not is_agentos_runtime():
+            gateway_config = gateway_dir / "config.yaml"
+            if gateway_config.is_file():
+                _migrate_local_gateway_extension_dirs(gateway_config)
+        return
+    if is_agentos_runtime():
+        return
+
+    gateway_config = gateway_dir / "config.yaml"
+    if gateway_config.is_file():
+        _migrate_local_gateway_extension_dirs(gateway_config)
+        env[key] = str(gateway_dir)
+        return
+    env[key] = str(get_config_dir())
+
+    # Gateway reads its own dotenv file even when using the instance's YAML.
+    from dotenv import dotenv_values
+
+    extension_dirs = dotenv_values(get_env_file()).get("EXTENSION_DIRS")
+    if extension_dirs is not None:
+        env["EXTENSION_DIRS"] = extension_dirs
+
+
 def prepare_runtime_workspace(
     *,
     cleanup_stale_descs: bool = True,
@@ -1827,6 +1853,8 @@ def prepare_runtime_workspace(
     )
     if workspace_preparation_needed:
         prepare_workspace(overwrite=False, workspace_dir=workspace_dir, migrate_config=False)
+        if config_missing and config_file.is_file():
+            reset_config_path_cache()
 
     if migrate_config:
         ensure_config_migrated_from_template(workspace_dir)
@@ -1969,6 +1997,15 @@ def init_user_workspace(
     return workspace_dir
 
 
+def reset_config_path_cache() -> None:
+    """Drop cached config paths so the next lookup sees a newly created workspace."""
+    global _initialized, _config_dir, _workspace_dir, _root_dir
+    _initialized = False
+    _config_dir = None
+    _workspace_dir = None
+    _root_dir = None
+
+
 def _resolve_paths() -> None:
     """Resolve and cache all paths."""
     global _initialized, _config_dir, _workspace_dir, _root_dir
@@ -2011,6 +2048,40 @@ def get_config_dir() -> Path:
     """Get the config directory path."""
     _resolve_paths()
     return _config_dir
+
+
+def get_gateway_config_dir(
+    workspace_dir: Path | None = None, *, env: Mapping[str, str] | None = None,
+) -> Path:
+    """Get the Gateway-only config directory, honoring the env override."""
+    base = Path(workspace_dir) if workspace_dir is not None else get_user_workspace_dir()
+    source = os.environ if env is None else env
+    override = source.get(_GATEWAY_CONFIG_DIR_ENV, "").strip()
+    if override:
+        path = Path(override).expanduser()
+        if not path.is_absolute():
+            path = base / "infra" / "config" / path
+        return path
+    return base / "infra" / "config"
+
+
+def get_gateway_config_file() -> Path:
+    """Get the Gateway-only config.yaml path."""
+    return get_gateway_config_dir() / "config.yaml"
+
+
+def get_gateway_config_template() -> Path:
+    """Return the installed agent-gateway config template."""
+    try:
+        import agent_gateway
+    except ImportError as exc:
+        raise RuntimeError(
+            "agent-gateway is not installed; cannot initialize the Gateway config"
+        ) from exc
+    template = Path(agent_gateway.__file__).resolve().parent / "resources" / "config.yaml"
+    if not template.is_file():
+        raise RuntimeError(f"agent-gateway config template not found: {template}")
+    return template
 
 
 def get_runtime_state_path(session_id: str | None = None) -> Path:
@@ -2095,6 +2166,17 @@ def get_default_project_session_workspace_dir(session_id: str | None = None) -> 
     return workspace
 
 
+def get_domain_data_dir() -> Path:
+    """Get the root directory that hosts user-owned business data.
+
+    Sessions, agent workspaces, tenant data and runtime-state snapshots are
+    derived from this root, so it is the parent of :func:`get_agent_root_dir`.
+    Personal edition resolves to the user workspace, enterprise edition to the
+    tenant workspace currently bound in ``TenantContext``.
+    """
+    return get_agent_root_dir().parent
+
+
 def get_agent_root_dir(tenant_key: str | None = None) -> Path:
     """Get the agent root directory path.
 
@@ -2148,6 +2230,36 @@ def get_agent_skills_dir() -> Path:
         Path to skills directory: ~/.jiuwenswarm/agent/workspace/skills
     """
     return get_agent_workspace_dir() / "skills"
+
+
+# Project-level Skill roots, relative to the project directory, in precedence
+# order. ``.agents/skills`` is the tool-neutral location, ``.claude/skills`` the
+# Claude Code one; both are scanned so a project set up for either tool works.
+PROJECT_SKILL_DIR_NAMES: tuple[tuple[str, str], ...] = (
+    (".agents", "skills"),
+    (".claude", "skills"),
+)
+
+
+def get_project_skills_dirs(project_dir: str | os.PathLike[str] | None) -> list[str]:
+    """Return the project-level Skill roots under *project_dir*.
+
+    The roots are returned whether or not they exist yet: the Skill rail skips
+    a missing root on every scan, so a directory created mid-session is picked
+    up by the next refresh without rebuilding the rail.
+
+    Args:
+        project_dir: The project directory selected from the frontend, or None.
+
+    Returns:
+        ``<project>/.agents/skills`` and ``<project>/.claude/skills`` as
+        absolute path strings, or an empty list when no project is set.
+    """
+    raw = str(project_dir or "").strip()
+    if not raw:
+        return []
+    root = Path(raw).expanduser().resolve(strict=False)
+    return [str(root.joinpath(*parts)) for parts in PROJECT_SKILL_DIR_NAMES]
 
 
 # Last directory handed to openJiuWen's ``configure_global_skills_dir``. Kept so
@@ -2765,6 +2877,75 @@ def append_jsonl_log(
             handler.close()
 
 
+def configure_openjiuwen_runtime_logging() -> None:
+    """Point openjiuwen_runtime file logs at the current log directory.
+
+    The SDK resolves its file handler relative to the process cwd. Call this
+    before the first ``get_logger()``. Failures are logged and swallowed.
+    """
+    try:
+        from openjiuwen_runtime.foundation.log import setup_logging
+
+        setup_logging(
+            log_file=str(get_logs_dir() / "runtime" / "openjiuwen_runtime.log")
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("openjiuwen runtime logging bootstrap failed: %s", exc)
+
+
+def configure_openjiuwen_core_logging(*, suppress_level: int | None = None) -> bool:
+    """Point openjiwen core logs at the current log directory.
+
+    When ``config/logging.yaml`` exists it is loaded as-is. Otherwise a
+    built-in config writes under :func:`get_logs_dir`. Failures are logged
+    and swallowed.
+
+    Args:
+        suppress_level: Level applied to every core logger when the user does
+            not manage ``logging.yaml``. ``None`` leaves the built-in level.
+
+    Returns:
+        True when the user's ``logging.yaml`` was applied.
+    """
+    user_managed = False
+    logging_yaml = get_config_dir() / "logging.yaml"
+    if logging_yaml.exists():
+        try:
+            from openjiuwen.core.common.logging.log_config import configure_log
+
+            configure_log(str(logging_yaml))
+            user_managed = True
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "openjiwen core logging: failed to load %s; using built-in config: %s",
+                logging_yaml,
+                exc,
+            )
+    if not user_managed:
+        try:
+            from openjiuwen.core.common.logging.log_config import configure_log_config
+
+            configure_log_config({
+                "backend": "default",
+                "level": "INFO",
+                "log_path": f"{get_logs_dir() / 'core'}/",
+                "log_file": "jiuwen.log",
+                "output": ["console", "file"],
+                "structured_output_format": "json",
+                "interface_log_file": "interface/jiuwen_interface.log",
+                "prompt_builder_interface_log_file": "interface/jiuwen_prompt_builder_interface.log",
+                "performance_log_file": "performance/jiuwen_performance.log",
+            })
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("openjiwen core logging bootstrap failed: %s", exc)
+        if suppress_level is not None:
+            from openjiuwen.core.common.logging import LogManager
+
+            for core_logger in LogManager.get_all_loggers().values():
+                core_logger.set_level(suppress_level)
+    return user_managed
+
+
 def get_gateway_log_dir() -> Optional[Path]:
     """获取 gateway 独立日志目录；未配置时返回 ``None``（与其它日志同目录）。
 
@@ -3241,7 +3422,7 @@ def install_source_record_masking() -> None:
     覆盖场景：
     - ``app_agentserver.py`` 用 ``logging.getLogger("openjiuwen.harness.security")``
       等 openjiuwen 命名空间 logger；
-    - clawee（yuanrong faas）拉起的 AgentServer 内 openjiuwen SDK 自有 logger；
+    - 平台启动的 AgentServer 内 openjiuwen SDK 自有 logger；
     - httpx/openai SDK 在 DEBUG 级别打印请求头（含 Authorization）。
 
     复用带指纹的 ``_sanitize_log_text``，与 handler 层 ``SensitiveDataFilter``
@@ -3617,4 +3798,7 @@ from jiuwenswarm.enterprise.tenant.tenant_paths import (  # noqa: E402
 )
 
 logger = logging.getLogger(__name__)
-setup_logger()
+# Setup reports restore failures itself. Application logs may live behind
+# a Windows junction that the installer process is not permitted to traverse.
+if not is_windows_installer_restore():
+    setup_logger()

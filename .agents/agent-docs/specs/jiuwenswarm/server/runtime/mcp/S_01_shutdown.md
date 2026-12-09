@@ -26,4 +26,4 @@ files:
 
 真实 SDK 配合进程内 HTTP 替身覆盖慢 DELETE、握手期间取消关闭和 owner 退出；资源管理器入口覆盖并行释放与单连接失败隔离，并覆盖 HTTP/SSE 显式超时。
 
-恢复背景与修复证据见 `B_20261207_2031_restore-mcp-shutdown-protection`。冻结 Windows/macOS 安装包退出仍需在对应平台验收。
+0.2.10 迁移与目标依赖验证记录见 `F_20261208_1907_linggan-0210-migration`。冻结 Windows/macOS 安装包退出仍需在对应平台验收。

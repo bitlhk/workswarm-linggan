@@ -14,6 +14,7 @@ from jiuwenswarm.common.desktop_tls import configure_macos_tls
 
 class DesktopTlsTests(unittest.TestCase):
     def setUp(self):
+        self.original_path = os.environ.get('PATH', '')
         self.inject = Mock()
         self.modules = patch.dict(sys.modules, {"truststore": SimpleNamespace(inject_into_ssl=self.inject)})
         self.modules.start()
@@ -58,11 +59,11 @@ class DesktopTlsTests(unittest.TestCase):
 
     def test_tls_fixture_has_separate_ca_and_server_auth_leaf(self):
         probe = runpy.run_path(str(Path(__file__).resolve().parents[2] / 'scripts/verify_desktop_tls_bundle.py'))
-        with tempfile.TemporaryDirectory() as tmp:
+        with patch.dict(os.environ, {'PATH': self.original_path}), tempfile.TemporaryDirectory() as tmp:
             ca, cert, _ = probe['create_tls_fixture'](tmp)
             self.assertNotEqual(ca.read_bytes(), cert.read_bytes())
             details = subprocess.check_output(
-                ['/usr/bin/openssl', 'x509', '-in', str(cert), '-noout', '-text'], text=True)
+                [probe['fixture_openssl'](), 'x509', '-in', str(cert), '-noout', '-text'], text=True)
             self.assertIn('CA:FALSE', details)
             self.assertIn('TLS Web Server Authentication', details)
             self.assertIn('DNS:localhost', details)

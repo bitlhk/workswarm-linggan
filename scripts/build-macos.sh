@@ -116,6 +116,11 @@ pushd "$PROJECT_ROOT/jiuwenswarm/channels/web/frontend" >/dev/null
 npm install
 npm run build
 popd >/dev/null
+# Office task pane, served by the desktop at /office/ (inside the frontend dist built above).
+pushd "$PROJECT_ROOT/packages/jiuwenswarm-office-addin" >/dev/null
+npm ci --no-audit --no-fund
+npm run build:desktop
+popd >/dev/null
 
 TUI_BINARY=""
 printf '\n[3/9] Build TUI native binary (Bun)...\n'
@@ -181,6 +186,9 @@ printf 'Verifying frozen A2UI v0.8 bundle...\n'
 
 printf 'Verifying frozen RSI Harness baseline bundle...\n'
 "$APP_PATH/Contents/MacOS/$BUILD_EXECUTABLE_NAME" "$PROJECT_ROOT/scripts/verify_rsi_bundle.py"
+
+printf 'Verifying frozen Gateway extensions bundle...\n'
+"$APP_PATH/Contents/MacOS/$BUILD_EXECUTABLE_NAME" "$PROJECT_ROOT/scripts/verify_gateway_extensions_bundle.py"
 
 printf 'Verifying frozen Computer Use runtime without build tools...\n'
 "$APP_PATH/Contents/MacOS/$BUILD_EXECUTABLE_NAME" "$PROJECT_ROOT/scripts/verify_computer_use_bundle.py"

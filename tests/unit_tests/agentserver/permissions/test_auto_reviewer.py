@@ -852,8 +852,17 @@ async def test_isolated_model_client_rejects_non_strict_reasoning_response(
     assert assessment.fallback_reason == "invalid_json"
 
 
-async def test_isolated_model_client_does_not_override_invalid_nonempty_content(
+@pytest.mark.parametrize(
+    "content",
+    [
+        "not json",
+        {"text": ""},
+    ],
+    ids=["invalid_nonempty_string", "non_string"],
+)
+async def test_isolated_model_client_rejects_invalid_content_despite_valid_reasoning(
     tmp_path: Path,
+    content: object,
 ) -> None:
     request = _readonly_fetch_request(tmp_path)
     valid_reasoning = _valid_response(
@@ -862,7 +871,7 @@ async def test_isolated_model_client_does_not_override_invalid_nonempty_content(
     )
     client = IsolatedModelReviewerClient(
         model=StaticIsolatedReviewerModel(
-            SimpleNamespace(content="not json", reasoning_content=valid_reasoning)
+            SimpleNamespace(content=content, reasoning_content=valid_reasoning)
         )
     )
 
@@ -887,26 +896,6 @@ async def test_isolated_model_client_prefers_valid_content_over_reasoning(
     assessment = await AutoReviewer(client=client).assess(request)
 
     assert assessment.outcome == ReviewerOutcome.DENY
-
-
-async def test_isolated_model_client_rejects_non_string_content(
-    tmp_path: Path,
-) -> None:
-    request = _readonly_fetch_request(tmp_path)
-    valid_reasoning = _valid_response(
-        request,
-        outcome=ReviewerOutcome.ALLOW_ONCE,
-    )
-    client = IsolatedModelReviewerClient(
-        model=StaticIsolatedReviewerModel(
-            SimpleNamespace(content={"text": ""}, reasoning_content=valid_reasoning)
-        )
-    )
-
-    assessment = await AutoReviewer(client=client).assess(request)
-
-    assert assessment.outcome == ReviewerOutcome.MANUAL
-    assert assessment.fallback_reason == "invalid_json"
 
 
 def test_reviewer_ui_metadata_removes_manual_only_fields_from_approved(
@@ -1497,7 +1486,7 @@ async def test_auto_reviewer_applies_same_valid_response_to_independent_requests
     assert first_assessment.outcome == second_assessment.outcome == "allow_once"
 
 
-async def test_auto_reviewer_bounds_oversized_rationale(tmp_path: Path) -> None:
+async def test_auto_reviewer_preserves_oversized_rationale(tmp_path: Path) -> None:
     descriptor, candidate = _candidate(tmp_path)
     request = _build_request(
         candidate=candidate,
@@ -1511,8 +1500,49 @@ async def test_auto_reviewer_bounds_oversized_rationale(tmp_path: Path) -> None:
     assessment = await AutoReviewer(client=client).assess(request)
 
     assert assessment.outcome == ReviewerOutcome.ALLOW_ONCE
-    assert len(assessment.reason_summary) == AUTO_REVIEW_REASON_SUMMARY_LIMIT
-    assert assessment.reason_summary.endswith("...")
+    assert assessment.reason_summary == rationale
+
+
+@pytest.mark.parametrize("outcome", ["allow_once", "manual", "deny"])
+async def test_complete_reason_survives_assessment_and_metadata(tmp_path, outcome):
+    facts, candidate = _candidate(tmp_path)
+    request = _build_request(candidate=candidate, policy_reason="policy_ask")
+    rationale = (
+        "核对 /home/user/reports/报告.txt，保留后续说明。\n"
+        "Windows C:\\Users\\User\\report.txt；file://user:FAKE@fileserver/report。\n"
+        "token=FAKE_SECRET\n" + "完整理由。" * 400 + "末尾约束。"
+    )
+    hint = "检查 /home/user/reports/报告.txt\n再决定。token=FAKE_HINT"
+    manual = rationale + "\n必须先人工确认。"
+    client = StaticReviewerClient(_valid_response(
+        request,
+        outcome=outcome,
+        rationale=rationale,
+        extra={"manual_reason_summary": manual, "user_review_hint": hint}
+        if outcome == "manual" else None,
+    ))
+
+    assessment = await AutoReviewer(client=client).assess(request)
+    assert assessment.outcome == outcome
+    assert assessment.reason_summary == rationale
+    metadata = reviewer_metadata_module._reviewer_ui_metadata(
+        facts,
+        reason="reviewer_" + outcome,
+        metadata={
+            "decision_source": "auto_reviewer",
+            "final_reviewer_status": assessment.status,
+            "reviewer_reason_code": assessment.reason_code,
+            "reviewer_reason_summary": assessment.reason_summary,
+            "manual_reason_summary": assessment.manual_reason_summary,
+        },
+    )
+    assert metadata["evidence_summary"] == rationale
+    assert metadata["final_reviewer_status"] == assessment.status
+    if outcome == "manual":
+        assert metadata["manual_reason_summary"] == manual
+        assert assessment.user_review_hint == hint
+    else:
+        assert "manual_reason_summary" not in metadata
 
 
 @pytest.mark.parametrize("outcome", ["allow_once", "manual", "deny"])

@@ -11,18 +11,18 @@ from jiuwenswarm.common.config_panel.config_set_handlers import (
     ConfigPanelBadRequest,
     apply_config_payload,
 )
-from jiuwenswarm.common.multimodal_models import CAPABILITIES
-from jiuwenswarm.common.multimodal_projection import ALIASES, FIELDS
-from jiuwenswarm.common.multimodal_store import MultimodalStore
-from jiuwenswarm.common.utils import get_config_file
-from jiuwenswarm.server.runtime.designer import media_generation as mg
-from jiuwenswarm.server.runtime.designer.generation_selection import (
+from jiuwenswarm.common.design_generation_selection import (
     DesignSelectionError,
     catalogue_generation_model,
     generation_selection_view,
     reuse_catalogue_snapshot,
     set_generation_selection,
 )
+from jiuwenswarm.common.multimodal_models import CAPABILITIES
+from jiuwenswarm.common.multimodal_projection import ALIASES, FIELDS
+from jiuwenswarm.common.multimodal_store import MultimodalStore
+from jiuwenswarm.common.utils import get_config_file
+from jiuwenswarm.server.runtime.designer import media_generation as mg
 
 
 def _model(capability: str, name: str, **connection: str) -> dict:
@@ -288,7 +288,7 @@ def test_stale_multimodal_journal_resolves_as_catalogue_error(monkeypatch: pytes
 
 
 def test_config_lock_timeout_resolves_as_catalogue_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    import jiuwenswarm.server.runtime.designer.generation_selection as selection
+    import jiuwenswarm.common.design_generation_selection as selection
 
     store = _prepare(monkeypatch)
     _create(store, _model("video_gen", "wan-lock"))

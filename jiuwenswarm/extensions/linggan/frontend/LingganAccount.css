@@ -1,0 +1,59 @@
+.linggan-account {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.linggan-account__trigger {
+  margin-bottom: 12px;
+}
+
+.linggan-account__id {
+  color: var(--color-text-secondary);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.linggan-account__avatar {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--color-sidebar-nav-active);
+}
+
+.linggan-account__panel {
+  position: absolute;
+  z-index: 1500;
+  bottom: 12px;
+  left: calc(100% + 12px);
+  display: grid;
+  gap: 4px;
+  width: 176px;
+  padding: 8px;
+  border: 1px solid var(--color-border-default);
+  border-radius: 12px;
+  background: var(--color-surface-popover);
+  box-shadow: var(--effect-shadow-lg);
+  color: var(--color-text-primary);
+  font-size: 12px;
+}
+
+.linggan-account__panel strong,
+.linggan-account__panel [role='status'] {
+  padding: 6px 8px;
+  overflow-wrap: anywhere;
+}
+
+.linggan-account__panel button {
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.linggan-account__panel button:not(:disabled):hover {
+  background: var(--color-sidebar-nav-active);
+}

@@ -9,6 +9,7 @@ import base64
 import io
 import json
 import logging
+import os
 import re
 import shutil
 import stat
@@ -46,8 +47,9 @@ from jiuwenswarm.server.runtime.marketplace.hub_asset_port import (
     HubAssetSummary,
     HubDownloadRequest,
     HubSearchRequest,
-    create_default_hub_asset_port,
+    create_package_hub_port,
     hub_asset_matches_visible_query,
+    verify_package_hub_tls,
 )
 from jiuwenswarm.server.runtime.marketplace.hub_install_state import (
     HubInstallStateStore,
@@ -68,6 +70,7 @@ class AgentGroupPackageError(ValueError):
     def __init__(self, message: str, code: str) -> None:
         super().__init__(message)
         self.code = code
+
 
 _CATALOG_PREVIEWABLE_EXTS: frozenset[str] = frozenset(
     {".md", ".mdx", ".json", ".py", ".pdf"}
@@ -107,7 +110,11 @@ class _HubPreviewArchive(NamedTuple):
     package_root: str
 
 
-_HUB_PREVIEW_ARCHIVES: OrderedDict[tuple[str, str, str], _HubPreviewArchive] = OrderedDict()
+_HUB_PREVIEW_ARCHIVES: OrderedDict[tuple[str, str, str, bool], _HubPreviewArchive] = OrderedDict()
+
+
+def _create_package_hub_downloader(kind: HubAssetKind) -> HubPackageDownloader:
+    return HubPackageDownloader(verify=verify_package_hub_tls(kind))
 
 
 def reject_package_name(name: Any, kind: str) -> str:
@@ -241,6 +248,20 @@ def read_package_manifest(pkg_dir: Path) -> dict | None:
     except (ValueError, OSError):
         return None
     return data if isinstance(data, dict) else None
+
+
+def read_plugin_package_config(pkg_dir: Path) -> dict[str, Any]:
+    """Read optional package-local YAML and reject paths outside the package."""
+    root = pkg_dir.resolve()
+    path = (root / "config.yaml").resolve()
+    if not path.is_relative_to(root):
+        raise ValueError("Plugin config.yaml must stay inside the package")
+    if not path.is_file():
+        return {}
+    config = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if not isinstance(config, dict):
+        raise ValueError("Plugin configuration must be a mapping")
+    return config
 
 
 def agent_template_runtime(
@@ -705,30 +726,76 @@ def _connection_state(names: list[str] | tuple[str, ...], *, installed: bool) ->
     return "disconnected"
 
 
-def _resolve_package_avatar(pkg_dir: Path, manifest: dict) -> str:
-    """Inline manifest avatar as a data URL so the frontend can render <img src>."""
-    raw = manifest.get("avatar")
+def _package_avatar_file(pkg_dir: Path, raw: Any) -> tuple[Path, str] | None:
     if not isinstance(raw, str):
-        return ""
+        return None
     rel = raw.strip().replace("\\", "/")
-    if not rel or rel.startswith("/") or ".." in PurePosixPath(rel).parts:
-        return ""
+    if not rel or PureWindowsPath(rel).anchor or ".." in PurePosixPath(rel).parts:
+        return None
     mime = _AVATAR_MIME.get(Path(rel).suffix.lower())
     if mime is None:
-        return ""
-    root = pkg_dir.resolve()
-    full = (pkg_dir / rel).resolve()
+        return None
     try:
+        root = pkg_dir.resolve()
+        full = (pkg_dir / rel).resolve()
         full.relative_to(root)
-    except ValueError:
+        if full.is_file():
+            return full, mime
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return None
+
+
+def _avatar_data_url(data: bytes, mime: str) -> str:
+    return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+
+
+def _resolve_package_avatar(pkg_dir: Path, manifest: dict) -> str:
+    """Inline manifest avatar as a data URL so the frontend can render <img src>."""
+    avatar = _package_avatar_file(pkg_dir, manifest.get("avatar"))
+    if avatar is None:
         return ""
-    if not full.is_file():
-        return ""
+    path, mime = avatar
     try:
-        data = full.read_bytes()
+        return _avatar_data_url(path.read_bytes(), mime)
     except OSError:
         return ""
-    return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+
+
+def resolve_package_avatar_thumbnail(pkg_dir: Path, reference: str) -> str:
+    """Return a package avatar small enough to replay from a roster event."""
+    from .marketplace.hub_avatar_cache import MAX_INPUT_BYTES, MAX_THUMBNAIL_BYTES, thumbnail
+
+    avatar = _package_avatar_file(pkg_dir, reference)
+    if avatar is None:
+        return ""
+    path, mime = avatar
+    limit = MAX_THUMBNAIL_BYTES if mime == "image/svg+xml" else MAX_INPUT_BYTES
+    try:
+        with path.open("rb") as image:
+            data = image.read(limit + 1)
+        if not data or len(data) > limit:
+            return ""
+        if mime == "image/svg+xml":
+            return _avatar_data_url(data, mime)
+        return thumbnail(data)
+    except Exception:  # noqa: BLE001 - avatar I/O or decoding must not fail delegation
+        return ""
+
+
+def _resolve_plugin_card_avatar(pkg_dir: Path, manifest: dict, *, source: str) -> str:
+    avatar = _resolve_package_avatar(pkg_dir, manifest)
+    if avatar or source != "builtin" or manifest.get("package_type") != "plugin":
+        return avatar
+    # The copied package may predate the bundled icon. Keep installed files intact.
+    resources_root = _resources_root(_PLUGIN_PACKAGE_KIND)
+    if resources_root is None:
+        return ""
+    resource_dir = resources_root / pkg_dir.name
+    resource_manifest = read_package_manifest(resource_dir)
+    if resource_manifest is None or resource_manifest.get("package_type") != "plugin":
+        return ""
+    return _resolve_package_avatar(resource_dir, resource_manifest)
 
 
 def _build_list_card(
@@ -760,7 +827,7 @@ def _build_list_card(
         "category": category if isinstance(category, str) else "",
         "tags": manifest.get("tags") if isinstance(manifest.get("tags"), list) else [],
         "source": source,
-        "avatar": _resolve_package_avatar(pkg_dir, manifest),
+        "avatar": _resolve_plugin_card_avatar(pkg_dir, manifest, source=source),
     }
     if installed is not None:
         card["installed"] = installed
@@ -851,7 +918,7 @@ def _build_show_card(
         "displayName": manifest.get("display_name") or pkg_dir.name,
         "displayDescription": display_description,
         "source": resolved_source,
-        "avatar": _resolve_package_avatar(pkg_dir, manifest),
+        "avatar": _resolve_plugin_card_avatar(pkg_dir, manifest, source=resolved_source),
         "version": version if isinstance(version, str) else "",
         "details": details,
         "tags": tags if isinstance(tags, list) else [],
@@ -1025,14 +1092,51 @@ def _equipment_workspace(agent_workspace: Path | None = None) -> Path:
     return agent_workspace if agent_workspace is not None else get_agent_workspace_dir()
 
 
+def _agent_group_catalog_bound() -> bool:
+    """False when enterprise has no tenant, so catalog reads stay empty.
+
+    Writes still call ``_agent_group_home`` and raise. Reads must not fall
+    back to the shared domain root.
+    """
+    from jiuwenswarm.enterprise.edition import is_enterprise
+    from jiuwenswarm.enterprise.tenant.tenant_context import TenantContext
+
+    if not is_enterprise():
+        return True
+    return TenantContext.current_tenant_root() is not None
+
+
+def _agent_group_home(*, agent_workspace: Path | None = None) -> Path:
+    """Home directory that owns ``.agent_teams/agent_groups``.
+
+    Personal edition keeps the data root. Enterprise uses the tenant
+    root already bound on this request. An unbound enterprise call must not
+    fall back to the shared data root or the default tenant key.
+    """
+    if agent_workspace is not None:
+        # ``agent_workspace`` is ``<home>/agent/workspace``.
+        return agent_workspace.parent.parent
+    from jiuwenswarm.enterprise.edition import is_enterprise
+    from jiuwenswarm.enterprise.tenant.tenant_context import TenantContext
+
+    if is_enterprise():
+        bound = TenantContext.current_tenant_root()
+        if bound is None:
+            raise AgentGroupPackageError(
+                "agent_group requires a bound tenant",
+                "AGENT_GROUP_TENANT_REQUIRED",
+            )
+        return bound
+    return get_user_workspace_dir()
+
+
 def _kind_root(kind: str, *, agent_workspace: Path | None = None) -> Path:
     if kind == _AGENT_GROUP_KIND:
-        if agent_workspace is not None:
-            # ``agent_workspace`` is ``<jiuwenswarm-home>/agent/workspace``.
-            home = agent_workspace.parent.parent
-        else:
-            home = get_user_workspace_dir()
-        return home / ".agent_teams" / _AGENT_GROUP_KIND
+        return (
+            _agent_group_home(agent_workspace=agent_workspace)
+            / ".agent_teams"
+            / _AGENT_GROUP_KIND
+        )
     return _equipment_workspace(agent_workspace) / "plugins" / kind
 
 
@@ -1171,6 +1275,8 @@ def read_plugin_marketplace_entries() -> list[dict]:
 
 def read_agent_group_marketplace_entries() -> list[dict]:
     """Read AgentGroup marketplace entries."""
+    if not _agent_group_catalog_bound():
+        return []
     return _read_marketplace(_AGENT_GROUP_KIND)
 
 
@@ -1332,6 +1438,12 @@ def resolve_agent_template_dir(name: Any) -> Path:
 
 def get_agent_group_search_roots() -> list[tuple[str, Path | None]]:
     """Return AgentGroup roots in catalog search order."""
+    if not _agent_group_catalog_bound():
+        return [
+            ("local", None),
+            ("built_in", None),
+            ("resources", _resources_root(_AGENT_GROUP_KIND)),
+        ]
     return [
         ("local", get_local_root(_AGENT_GROUP_KIND)),
         ("built_in", _built_in_root(_AGENT_GROUP_KIND)),
@@ -1601,6 +1713,8 @@ def resolve_agent_group_leader_identity(name: Any) -> dict[str, Any] | None:
 
 def _resolve_agent_group_definition_dir(name: Any) -> tuple[Path, str] | None:
     """Resolve an AgentGroup definition for catalog and preview operations."""
+    if not _agent_group_catalog_bound():
+        return None
     return _resolve_show_package_dir(
         str(name or ""),
         kind_label="agent_group",
@@ -1629,6 +1743,15 @@ def _resolve_agent_template_definition_dir(name: Any) -> tuple[Path, str] | None
     )
 
 
+def _shipped_memory_plugin_dir(name: str) -> Path | None:
+    from jiuwenswarm.agents.harness.common.memory.plugin import MEMORY_PLUGIN_ID
+
+    if name != MEMORY_PLUGIN_ID:
+        return None
+    root = get_equipment_resources_plugin_packages_dir()
+    return _package_dir_if_present(root, name) if root is not None else None
+
+
 def resolve_plugin_dir(name: Any) -> Path:
     """Resolve an installed plugin package directory."""
     return _resolve_package_dir(
@@ -1637,6 +1760,17 @@ def resolve_plugin_dir(name: Any) -> Path:
         kind_label="plugin",
         package_type="plugin",
     )
+
+
+def resolve_plugin_runtime_dir(name: str) -> Path:
+    """Use shipped memory code for an installed built-in copy, even after upgrade."""
+    installed = resolve_plugin_dir(name)
+    shipped = _shipped_memory_plugin_dir(name)
+    if shipped is None:
+        return installed
+    if installed.parent.name != "built_in":
+        raise ValueError(f"plugin package conflict: {name} exists in both local and resources")
+    return _validate_package_manifest(shipped, "plugin", "plugin")
 
 
 def plugin_package_exists(name: Any) -> bool:
@@ -1668,7 +1802,7 @@ def _build_file_tree(directory: Path, root: Path) -> list[dict]:
         # PermissionError is an OSError subclass — do not list both (G.ERR.09).
         return result
     for entry in entries:
-        if entry.name.startswith(".") or entry.is_symlink():
+        if entry.name.startswith(".") or entry.name == "__pycache__" or entry.is_symlink():
             continue
         rel = entry.relative_to(root).as_posix()
         if entry.is_dir():
@@ -1725,6 +1859,11 @@ def _nest_preview_tree(entries: list[tuple[str, int]]) -> list[dict]:
         return dirs + files
 
     return walk(root, "")
+
+
+def preview_file_tree(entries: list[tuple[str, int]]) -> list[dict]:
+    """Build the preview tree JSON from package-relative (path, size) entries."""
+    return _nest_preview_tree(entries)
 
 
 def _reject_preview_path_symlink(pkg_dir: Path, rel: str) -> Path:
@@ -2313,7 +2452,7 @@ async def _list_equipment_with_hub(
             if _matches_market_search(card, query)
         }
 
-    port = hub_port or create_default_hub_asset_port()
+    port = hub_port or create_package_hub_port(hub_asset_kind)
     cache_state = None
     if (
         not query
@@ -2430,6 +2569,8 @@ async def list_plugin_packages_with_hub(
 
 def list_agent_groups(params: dict | None = None) -> list[dict]:
     """List AgentGroup definitions from resources shelf and user storage."""
+    if not _agent_group_catalog_bound():
+        return []
     from openjiuwen.agent_teams.experts import load_agent_group_package
 
     resources = {path.name: path for path in _iter_resource_package_dirs(_AGENT_GROUP_KIND)}
@@ -2497,6 +2638,8 @@ async def list_agent_groups_with_hub(
     params: dict | None = None, *, hub_port: HubAssetPort | None = None
 ) -> list[dict]:
     """Combine local groups with the separately typed Hub group catalog."""
+    if not _agent_group_catalog_bound():
+        return []
     cards = list_agent_groups(None)
     by_id: dict[str, dict] = {}
     for card in cards:
@@ -2522,7 +2665,7 @@ async def list_agent_groups_with_hub(
             if _matches_market_search(card, query)
         }
 
-    port = hub_port or create_default_hub_asset_port()
+    port = hub_port or create_package_hub_port("agent_group")
     cache_state = None
     if (
         not query
@@ -2593,7 +2736,7 @@ async def list_agent_groups_with_hub(
 
 def _omit_enterprise_hidden_cards(cards: list[dict]) -> list[dict]:
     """企业版不展示依赖外部连接器的 Hub 包。保留 Hub 缓存标记。"""
-    from jiuwenswarm.enterprise.capabilities.experts.allowlist import (
+    from jiuwenswarm.enterprise.capabilities.experts.request_packages import (
         hidden_from_enterprise,
     )
 
@@ -2612,7 +2755,7 @@ def _omit_enterprise_hidden_cards(cards: list[dict]) -> list[dict]:
 
 def _filter_allowed_cards(kind: str, cards: list[dict]) -> list[dict]:
     """企业版按允许名单收目录。保留 Hub 缓存标记。"""
-    from jiuwenswarm.enterprise.capabilities.experts.allowlist import filter_cards
+    from jiuwenswarm.enterprise.capabilities.experts.request_packages import filter_cards
 
     filtered = filter_cards(kind, list(cards))
     cache = getattr(cards, "cache", None)
@@ -2624,13 +2767,13 @@ def _filter_allowed_cards(kind: str, cards: list[dict]) -> list[dict]:
 
 
 def _require_package_allowed(kind: str, package_id: str) -> None:
-    from jiuwenswarm.enterprise.capabilities.experts.allowlist import require_allowed
+    from jiuwenswarm.enterprise.capabilities.experts.request_packages import require_allowed
 
     require_allowed(kind, package_id)
 
 
 def _package_allowed(kind: str, package_id: str) -> bool:
-    from jiuwenswarm.enterprise.capabilities.experts.allowlist import allows
+    from jiuwenswarm.enterprise.capabilities.experts.request_packages import allows
 
     return allows(kind, package_id)
 
@@ -2804,7 +2947,7 @@ async def show_agent_group_with_hub(
     name: str, *, hub_port: HubAssetPort | None = None
 ) -> dict | None:
     """Return local group details or public Hub metadata before installation."""
-    from jiuwenswarm.enterprise.capabilities.experts.allowlist import (
+    from jiuwenswarm.enterprise.capabilities.experts.request_packages import (
         hidden_from_enterprise,
     )
 
@@ -2821,7 +2964,7 @@ async def show_agent_group_with_hub(
     local = show_agent_group(name)
     if local is not None:
         return local
-    port = hub_port or create_default_hub_asset_port()
+    port = hub_port or create_package_hub_port("agent_group")
     detail = await port.query_asset(HubAssetQuery(kind="agent_group", asset_id=name))
     if detail.kind != "agent_group" or detail.asset_id != name:
         raise ValueError("Hub agent group identity mismatch")
@@ -2855,6 +2998,14 @@ def list_plugin_packages(params: dict | None = None) -> list[dict]:
         built_in_root=_built_in_root(_PLUGIN_PACKAGE_KIND),
         marketplace_by_id=market,
     )
+    from jiuwenswarm.agents.harness.common.memory.plugin import (
+        MEMORY_PLUGIN_ID,
+        memory_plugin_default_enabled,
+    )
+
+    for card in cards:
+        if card["id"] == MEMORY_PLUGIN_ID and card["installed"]:
+            card["default_enabled"] = memory_plugin_default_enabled()
     return _apply_list_source_filter(cards, params, package_kind=_PLUGIN_PACKAGE_KIND)
 
 
@@ -2880,8 +3031,7 @@ def show_agent_template(name: str) -> dict | None:
     )
 
 
-def show_plugin_package(name: str) -> dict | None:
-    """Return one plugin detail card, or None if missing/bad."""
+def _resolve_plugin_show_dir(name: str) -> tuple[Path, str] | None:
     resolved = _resolve_show_package_dir(
         name,
         kind_label="plugin",
@@ -2889,17 +3039,42 @@ def show_plugin_package(name: str) -> dict | None:
         built_in_root=_built_in_root(_PLUGIN_PACKAGE_KIND),
         resources_root=_resources_root(_PLUGIN_PACKAGE_KIND),
     )
+    if resolved is not None and resolved[1] == "builtin":
+        return _shipped_memory_plugin_dir(name) or resolved[0], resolved[1]
+    return resolved
+
+
+def bundled_memory_plugin_dir() -> Path:
+    from jiuwenswarm.agents.harness.common.memory.plugin import MEMORY_PLUGIN_ID
+
+    resolved = _resolve_plugin_show_dir(MEMORY_PLUGIN_ID)
+    if resolved is None or resolved[1] != "builtin":
+        raise ValueError("Bundled memory plugin is unavailable")
+    return resolved[0]
+
+
+def show_plugin_package(name: str) -> dict | None:
+    """Return one plugin detail card, or None if missing/bad."""
+    resolved = _resolve_plugin_show_dir(name)
     if resolved is None:
         return None
     pkg_dir, source = resolved
     market = _marketplace_index(read_plugin_marketplace_entries())
     marketplace = market.get(pkg_dir.name)
-    return _build_show_card(
+    card = _build_show_card(
         pkg_dir,
         package_type="plugin",
         marketplace=marketplace,
         source=source,
     )
+    if card is not None and source == "builtin":
+        from jiuwenswarm.agents.harness.common.memory.plugin import MEMORY_PLUGIN_ID
+
+        if pkg_dir.name == MEMORY_PLUGIN_ID:
+            from jiuwenswarm.server.runtime.managed_memory_http import public_memory_plugin_settings
+
+            card["memory_access"] = public_memory_plugin_settings()
+    return card
 
 
 def _hub_detail_card(
@@ -3071,7 +3246,7 @@ async def _show_equipment_with_hub(
                 }
             )
             if not local_card.get("avatar"):
-                port = hub_port or create_default_hub_asset_port()
+                port = hub_port or create_package_hub_port(hub_asset_kind)
                 try:
                     remote = await port.query_asset(
                         HubAssetQuery(
@@ -3087,7 +3262,7 @@ async def _show_equipment_with_hub(
                 else:
                     local_card = _apply_hub_identity(local_card, remote)
         return local_card
-    port = hub_port or create_default_hub_asset_port()
+    port = hub_port or create_package_hub_port(hub_asset_kind)
     remote_asset_id = record.asset_id if record is not None else name
     remote = await port.query_asset(
         HubAssetQuery(kind=hub_asset_kind, asset_id=remote_asset_id)
@@ -3117,7 +3292,7 @@ async def _show_equipment_with_hub(
 async def show_agent_template_with_hub(
     name: str, *, hub_port: HubAssetPort | None = None, downloader: Any = None
 ) -> dict | None:
-    from jiuwenswarm.enterprise.capabilities.experts.allowlist import (
+    from jiuwenswarm.enterprise.capabilities.experts.request_packages import (
         hidden_from_enterprise,
     )
 
@@ -3166,17 +3341,12 @@ def manifest_connector_names(kind: str, package_id: str) -> list[str]:
             f"{kind_label} package missing/corrupt manifest.json: {pkg_dir.name}"
         )
 
-    return parse_manifest_connector_names(manifest, kind_label=kind_label, package_name=pkg_dir.name)
-
-
-def parse_manifest_connector_names(manifest: dict, *, kind_label: str, package_name: str) -> list[str]:
-    """Validate connector dependencies using the same rules for staged and installed packages."""
     specs = manifest.get("mcps")
     if specs is None:
         return []
     if not isinstance(specs, list):
         raise ValueError(
-            f"{kind_label} package invalid mcps in manifest.json: {package_name}"
+            f"{kind_label} package invalid mcps in manifest.json: {pkg_dir.name}"
         )
 
     names: list[str] = []
@@ -3355,8 +3525,8 @@ async def prepare_hub_equipment(
         on_rollback=None if staging_root is not None else lambda runtime_package_id: _remove_marketplace_entry(
             kind, runtime_package_id
         ),
-        hub_port=hub_port,
-        downloader=downloader,
+        hub_port=hub_port or create_package_hub_port(hub_asset_kind),
+        downloader=downloader or _create_package_hub_downloader(hub_asset_kind),
     )
     return result.package_id
 
@@ -3371,7 +3541,7 @@ async def install_equipment_from_hub_gated(
 ) -> tuple[bool, dict[str, Any]]:
     kind_label = _hub_asset_kind(kind)
     requested_id = lifecycle_package_id(params, kind_label)
-    from jiuwenswarm.enterprise.capabilities.experts.allowlist import (
+    from jiuwenswarm.enterprise.capabilities.experts.request_packages import (
         hidden_from_enterprise,
     )
 
@@ -3464,7 +3634,7 @@ def _clear_hub_preview_archives() -> None:
 
 
 def _store_hub_preview_archive(
-    key: tuple[str, str, str], archive: _HubPreviewArchive
+    key: tuple[str, str, str, bool], archive: _HubPreviewArchive
 ) -> _HubPreviewArchive:
     _HUB_PREVIEW_ARCHIVES.pop(key, None)
     _HUB_PREVIEW_ARCHIVES[key] = archive
@@ -3674,7 +3844,7 @@ async def _load_hub_preview_archive(
     kind_label = hub_asset_kind
     package_type = hub_asset_kind
     asset_id = reject_package_name(identifier, kind_label)
-    port = hub_port or create_default_hub_asset_port()
+    port = hub_port or create_package_hub_port(hub_asset_kind)
     if detail is None:
         detail = await port.query_asset(
             HubAssetQuery(kind=hub_asset_kind, asset_id=asset_id)
@@ -3688,7 +3858,13 @@ async def _load_hub_preview_archive(
     version = str(detail.version or "").strip()
     if not version:
         raise ValueError(f"Hub package has no public version: {asset_id}")
-    cache_key = (kind, asset_id, version)
+    package_downloader = downloader or _create_package_hub_downloader(hub_asset_kind)
+    transport = getattr(port, "transport", None)
+    verified = (
+        getattr(transport, "verify", True) is not False
+        and getattr(package_downloader, "verify", True) is not False
+    )
+    cache_key = (kind, asset_id, version, verified)
     cached = _HUB_PREVIEW_ARCHIVES.get(cache_key)
     if cached is not None:
         _HUB_PREVIEW_ARCHIVES.move_to_end(cache_key)
@@ -3710,7 +3886,6 @@ async def _load_hub_preview_archive(
             f"got {artifact.version!r}"
         )
 
-    package_downloader = downloader or HubPackageDownloader()
     body = await _download_hub_preview_bytes(package_downloader, artifact)
     package_root = _inspect_hub_preview_zip(
         body, kind_label=kind_label, package_type=package_type
@@ -3770,15 +3945,24 @@ def _read_previewable_file(pkg_dir: Path, rel_path: str) -> dict:
     }
 
 
+def list_package_files(pkg_dir: Path) -> list[dict]:
+    """Return the previewable file tree of one package directory."""
+    return _build_file_tree(pkg_dir, pkg_dir)
+
+
+def read_package_file(pkg_dir: Path, rel_path: str) -> dict:
+    """Read one previewable file from a package directory."""
+    return _read_previewable_file(pkg_dir, rel_path)
+
+
 def list_agent_template_files(name: str) -> list[dict]:
     """Return the file tree for one agent_template package."""
-    pkg_dir = _agent_template_preview_dir(name)
-    return _build_file_tree(pkg_dir, pkg_dir)
+    return list_package_files(_agent_template_preview_dir(name))
 
 
 def read_agent_template_file(name: str, rel_path: str) -> dict:
     """Read one previewable file from an agent_template package."""
-    return _read_previewable_file(_agent_template_preview_dir(name), rel_path)
+    return read_package_file(_agent_template_preview_dir(name), rel_path)
 
 
 async def list_agent_template_files_with_hub(
@@ -3844,23 +4028,31 @@ def read_agent_group_file(name: str, rel_path: str) -> dict:
     return _read_previewable_file(pkg_dir, rel_path)
 
 
-async def list_agent_group_files_with_hub(name: str) -> list[dict]:
+async def list_agent_group_files_with_hub(
+    name: str, *, hub_port: HubAssetPort | None = None, downloader: Any = None
+) -> list[dict]:
     _require_package_allowed("agent_group", name)
     record = hub_install_state_store(_AGENT_GROUP_KIND).get(name)
     package_id = record.package_id if record is not None else name
     if _resolve_agent_group_definition_dir(package_id) is not None:
         return list_agent_group_files(package_id)
-    archive = await _load_hub_preview_archive(_AGENT_GROUP_KIND, name)
+    archive = await _load_hub_preview_archive(
+        _AGENT_GROUP_KIND, name, hub_port=hub_port, downloader=downloader
+    )
     return _build_file_tree_from_zip(archive.body, archive.package_root)
 
 
-async def read_agent_group_file_with_hub(name: str, rel_path: str) -> dict:
+async def read_agent_group_file_with_hub(
+    name: str, rel_path: str, *, hub_port: HubAssetPort | None = None, downloader: Any = None
+) -> dict:
     _require_package_allowed("agent_group", name)
     record = hub_install_state_store(_AGENT_GROUP_KIND).get(name)
     package_id = record.package_id if record is not None else name
     if _resolve_agent_group_definition_dir(package_id) is not None:
         return read_agent_group_file(package_id, rel_path)
-    archive = await _load_hub_preview_archive(_AGENT_GROUP_KIND, name)
+    archive = await _load_hub_preview_archive(
+        _AGENT_GROUP_KIND, name, hub_port=hub_port, downloader=downloader
+    )
     return _read_previewable_file_from_zip(archive.body, archive.package_root, rel_path)
 
 
@@ -4495,7 +4687,9 @@ def _commit_imported_package(
         load_agent_group_package(pkg_root)
     local_root = get_local_root(kind)
     if origin is not None:
-        previous = _linggan_local_packages().get(origin["package"])
+        from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import local_linggan_packages
+
+        previous = local_linggan_packages().get(origin["package"])
         if previous is not None and previous["id"] != package_id:
             raise ValueError("The Linggan package is already associated with another local plugin ID.")
     _assert_package_id_available(
@@ -4614,67 +4808,124 @@ def import_plugin_package(params: dict) -> dict:
 
 
 async def import_plugin_package_from_source(params: dict) -> dict:
-    """Accept a local path or a pinned npm reference on the plugin import RPC."""
-    from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import (
-        LINGGAN_NPM_IMPORT_PREFIX,
-        NPM_IMPORT_PREFIX,
-        download_workswarm_zip,
-        parse_npm_reference,
-    )
+    from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import import_plugin_package_from_source as acquire
 
-    source = params.get("path") if isinstance(params, dict) else None
-    if not isinstance(source, str) or not source.startswith(NPM_IMPORT_PREFIX):
-        return import_plugin_package(params)
-    with tempfile.TemporaryDirectory(prefix="jiuwenswarm_npm_plugin_") as tmp:
-        archive = Path(tmp) / "workswarm.zip"
-        linggan = source.startswith(LINGGAN_NPM_IMPORT_PREFIX)
-        prefix = LINGGAN_NPM_IMPORT_PREFIX if linggan else NPM_IMPORT_PREFIX
-        reference = source.removeprefix(prefix)
-        await download_workswarm_zip(reference, archive, linggan=linggan)
-        if not linggan:
-            return import_plugin_package({"path": str(archive)})
-        name, version = parse_npm_reference(reference)
-        return _import_package_from_path(
-            {"path": str(archive)}, kind=_PLUGIN_PACKAGE_KIND, kind_label="plugin", package_type="plugin",
-            origin={"registry": "linggan", "package": name, "version": version},
-        )
-
-
-def _linggan_local_packages() -> dict[str, dict]:
-    root = get_local_root(_PLUGIN_PACKAGE_KIND)
-    return {
-        origin["package"]: entry
-        for entry in read_plugin_marketplace_entries()
-        if isinstance(origin := entry.get("origin"), dict)
-        and origin.get("registry") == "linggan" and isinstance(origin.get("package"), str)
-        and isinstance(origin.get("version"), str) and isinstance(entry.get("id"), str)
-        and entry.get("source") == "local" and (root / entry["id"]).is_dir()
-    }
+    return await acquire(params)
 
 
 async def list_linggan_plugin_cards() -> list[dict]:
-    """Join the registry catalog to the current workspace's plugin state."""
-    from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import is_npm_upgrade, list_linggan_plugins
+    from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import list_linggan_plugin_cards as discover
 
-    packages = await list_linggan_plugins()
-    local_packages = _linggan_local_packages()
-    for package in packages:
-        entry = local_packages.get(package["name"])
-        if entry is None:
+    return await discover()
+
+
+# Leave headroom inside the web client's 15s RPC timeout for copy + round trip.
+_CONNECTOR_PROBE_BUDGET_S = 8.0
+
+
+async def import_plugin_package_checked(params: dict, *, origin: dict | None = None) -> dict:
+    """Import a plugin package, rolling the copy back when a connector is unknown.
+
+    The upload flow imports first and installs right after. An install blocked
+    by a connector no catalog can resolve would leave a package that
+    ``filter=mine`` hides while its id stays occupied, so the user could neither
+    use it nor upload it again. Validate the declared host connectors as soon as
+    the copy lands and drop the import instead.
+    """
+    result = import_plugin_package(params) if origin is None else _import_package_from_path(
+        params, kind=_PLUGIN_PACKAGE_KIND, kind_label="plugin", package_type="plugin", origin=origin,
+    )
+    package_id = result.get("id")
+    if not isinstance(package_id, str) or not package_id:
+        return result
+    try:
+        names = manifest_connector_names(_PLUGIN_PACKAGE_KIND, package_id)
+    except Exception:  # noqa: BLE001 - the install gate would fail on the same manifest
+        _discard_imported_plugin(package_id)
+        raise
+    try:
+        missing = await _unknown_plugin_connectors(names)
+    except asyncio.CancelledError:
+        # A dropped client or shutdown cancels this RPC task at its only suspension
+        # point; the caller will never run the install, so the copy must not stay.
+        _discard_imported_plugin(package_id)
+        raise
+    except Exception:  # noqa: BLE001 - dependency probing must not fail the import
+        logger.warning(
+            "[extension_package_manager] connector check failed for %s",
+            package_id,
+            exc_info=True,
+        )
+        return result
+    if not missing:
+        return result
+    _discard_imported_plugin(package_id)
+    raise ValueError(f"mcp '{missing[0]}' not found")
+
+
+async def _unknown_plugin_connectors(names: list[str]) -> list[str]:
+    """Return declared connectors that neither the registry nor the Hub resolves.
+
+    Only a definitive not-found counts: a registry/Hub failure, or an enterprise
+    catalog that needs a source_id this RPC does not carry, stays
+    unresolved-but-unknown so a flaky catalogue cannot delete a valid import.
+    The Hub probe is bounded by ``_CONNECTOR_PROBE_BUDGET_S`` so a slow Hub
+    cannot push the import past the web client's RPC timeout.
+    """
+    if not names:
+        return []
+    from jiuwenswarm.server.runtime.marketplace.hub_client import HubNotFoundError
+    from jiuwenswarm.server.runtime.mcp.marketplace import show_mcp_with_hub
+    from jiuwenswarm.server.runtime.mcp.registry import get_mcp
+
+    missing: list[str] = []
+    deadline = time.monotonic() + _CONNECTOR_PROBE_BUDGET_S
+    for name in names:
+        if get_mcp(name) is not None:
             continue
-        package_id = entry["id"]
-        local_version = entry["origin"]["version"]
-        installed = bool(entry.get("installed"))
-        directory = get_local_root(_PLUGIN_PACKAGE_KIND) / package_id
-        manifest = read_package_manifest(directory) or {}
-        package["local"] = {
-            "id": package_id,
-            "version": local_version,
-            "installed": installed,
-            "connection_state": _package_connection_state(manifest, installed=installed),
-            "update_available": installed and is_npm_upgrade(local_version, package["version"]),
-        }
-    return packages
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            logger.warning(
+                "[extension_package_manager] connector probe budget exhausted before %r; keeping the import",
+                name,
+            )
+            break
+        try:
+            item = await asyncio.wait_for(show_mcp_with_hub(name), timeout=remaining)
+        except TimeoutError:
+            logger.warning(
+                "[extension_package_manager] connector probe for %r timed out; keeping the import",
+                name,
+            )
+            break
+        except HubNotFoundError:
+            missing.append(name)
+            continue
+        except Exception:  # noqa: BLE001 - unresolved is not the same as not-found
+            logger.warning(
+                "[extension_package_manager] connector %r could not be resolved; keeping the import",
+                name,
+                exc_info=True,
+            )
+            continue
+        if item is None:
+            missing.append(name)
+    return missing
+
+
+def _discard_imported_plugin(package_id: str) -> None:
+    """Remove a just-imported plugin copy whose connectors cannot be resolved."""
+    local_dir = Path(extended_path(get_local_root(_PLUGIN_PACKAGE_KIND))) / package_id
+    try:
+        if local_dir.is_dir():
+            _rmtree(local_dir)
+        remove_plugin_marketplace_entry(package_id)
+    except Exception:  # noqa: BLE001 - the connector error stays the user-facing one
+        logger.warning(
+            "[extension_package_manager] failed to roll back imported plugin %s",
+            package_id,
+            exc_info=True,
+        )
 
 
 def _install_package(
@@ -4759,7 +5010,8 @@ def install_agent_group(params: dict) -> None:
         raise ValueError(f"agent_group package not found: {package_id}")
     package_dir, _ = resolved
     assert_no_symlinks(package_dir)
-    load_agent_group_package(Path(extended_path(package_dir)))
+    templates = load_agent_group_package(Path(extended_path(package_dir)))
+    already_installed = is_agent_group_installed(package_id)
     _install_package(
         package_id,
         kind=_AGENT_GROUP_KIND,
@@ -4767,6 +5019,17 @@ def install_agent_group(params: dict) -> None:
         package_type="agent_group",
         is_plugin=False,
     )
+    if not already_installed:
+        try:
+            from jiuwenswarm.server.runtime.managed_memory_http import managed_memory_http
+
+            managed_memory_http.restore_group_members(package_id, templates)
+        except Exception as exc:
+            logger.warning(
+                "Installed agent group %s, but could not schedule memory restoration (%s). "
+                "After resolving the memory error, uninstall and reinstall the group to retry.",
+                package_id, type(exc).__name__,
+            )
 
 
 def ensure_builtin_agent_groups_installed() -> list[str]:
@@ -4777,8 +5040,12 @@ def ensure_builtin_agent_groups_installed() -> list[str]:
     ``.builtin_seeded``); an explicit uninstall is respected on later starts
     instead of being undone by the next startup. A broken shelf entry is
     logged, never raised, so one bad package cannot block startup; a local
-    package of the same name wins.
+    package of the same name wins. Enterprise has no tenant at process start,
+    so that call returns without touching the shared data root. Seeding still
+    runs once a tenant is bound.
     """
+    if not _agent_group_catalog_bound():
+        return []
     marker_path = _kind_root(_AGENT_GROUP_KIND) / ".builtin_seeded"
     try:
         seeded = set(marker_path.read_text(encoding="utf-8").split())
@@ -4810,7 +5077,7 @@ async def install_agent_group_with_hub(
 ) -> None:
     """Acquire a Hub group by its asset ID, then install its local runtime package."""
     requested_id = lifecycle_package_id(params, "agent_group")
-    from jiuwenswarm.enterprise.capabilities.experts.allowlist import (
+    from jiuwenswarm.enterprise.capabilities.experts.request_packages import (
         hidden_from_enterprise,
     )
 
@@ -4855,8 +5122,8 @@ async def install_agent_group_with_hub(
                 value.package_id, installed=False, source="hub"
             ),
             on_rollback=remove_agent_group_marketplace_entry,
-            hub_port=hub_port,
-            downloader=downloader,
+            hub_port=hub_port or create_package_hub_port("agent_group"),
+            downloader=downloader or _create_package_hub_downloader("agent_group"),
         )
         package_id = result.package_id
     install_agent_group({"id": package_id})

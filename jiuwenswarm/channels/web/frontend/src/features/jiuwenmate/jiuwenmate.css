@@ -9,6 +9,7 @@
   --jm-muted-2: #fafafa;
   --jm-hover: #f0f0f0;
   --jm-dark: #1a1a1a;
+  --jm-dark-hover: #333333;
   --jm-blue: #2f6bff;
   --jm-blue-soft: #e8f0ff;
   --jm-warning: #f08a24;
@@ -24,8 +25,11 @@
 
   display: grid;
   grid-template-columns: var(--mode-rail-width) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: 'nav content';
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   min-width: 0;
   overflow: hidden;
   color: var(--jm-text);
@@ -47,6 +51,7 @@
 }
 
 .jiuwenmate-shell__content {
+  grid-area: content;
   min-width: 0;
   min-height: 0;
   overflow: auto;
@@ -113,75 +118,6 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-}
-
-/* Rail */
-.jiuwenmate-rail {
-  display: flex;
-  width: var(--mode-rail-width);
-  min-height: 0;
-  flex-direction: column;
-  align-items: center;
-  border-right: 1px solid var(--jm-border);
-  background: var(--color-sidebar-surface, #f7f7f7);
-}
-
-.jiuwenmate-rail__logo {
-  display: grid;
-  width: 40px;
-  height: 68px;
-  place-items: center;
-}
-
-.jiuwenmate-rail__logo img {
-  width: 28px;
-  height: 28px;
-}
-
-.jiuwenmate-rail nav {
-  display: flex;
-  width: 100%;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-
-.jiuwenmate-rail nav button {
-  display: flex;
-  width: 48px;
-  min-height: 48px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  border: 0;
-  border-radius: 10px;
-  color: var(--jm-text);
-  background: transparent;
-  cursor: pointer;
-}
-
-.jiuwenmate-rail nav button:hover,
-.jiuwenmate-rail nav button[aria-pressed='true'] {
-  background: var(--color-sidebar-nav-active, #ebebeb);
-}
-
-.jiuwenmate-rail nav svg {
-  width: 17px;
-  height: 17px;
-}
-
-.jiuwenmate-rail nav span {
-  max-width: 46px;
-  overflow: hidden;
-  font-size: 10px;
-  line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.jiuwenmate-rail__spacer {
-  flex: 1;
 }
 
 /* Common controls */
@@ -2488,6 +2424,10 @@
   cursor: not-allowed;
 }
 
+.jiuwenmate-composer__toolbar .jiuwenmate-composer__send:hover:not(:disabled) {
+  background: var(--jm-dark-hover);
+}
+
 .jiuwenmate-composer__toolbar .jiuwenmate-composer__send--stop svg {
   width: 12px;
   height: 12px;
@@ -2522,6 +2462,10 @@
   gap: 10px;
 }
 
+.jiuwenmate-chat-reasoning .chat-timeline {
+  gap: 12px;
+}
+
 .jiuwenmate-chat-history-loading {
   padding: 24px 0;
   color: var(--jm-text-3);
@@ -2548,20 +2492,6 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-}
-
-/* 任务模式同款消息时间：用户消息右侧、同事回复左侧的小字时间 */
-.jiuwenmate-chat-time {
-  font-size: 11px;
-  color: var(--jm-text-3);
-}
-
-.jiuwenmate-chat-time--sent {
-  justify-self: end;
-}
-
-.jiuwenmate-chat-time--reply {
-  justify-self: start;
 }
 
 .jiuwenmate-chat-markdown {

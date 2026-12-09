@@ -10,6 +10,7 @@ import { useReactFlow } from '@xyflow/react';
 import {
   DESIGNER_ADD_TEMPLATES,
   buildManualDesignerNode,
+  isDesignerAddTemplateVisible,
   offsetCanvasPosition,
   type DesignerAddTemplate,
 } from '../designerCanvasNodes';
@@ -26,9 +27,6 @@ import { useDesignerStore } from '../designerStore';
 import { useDesignerUiStore } from '../designerUiStore';
 import { useComfyuiWorkflowEnabled } from '../comfyuiFeatureConfig';
 import { useComfyuiImport } from '../useComfyuiImport';
-
-/** Dock exposes image + video generation; audio stays for asset drops only. */
-const DOCK_ADD_TEMPLATES = DESIGNER_ADD_TEMPLATES.filter((item) => item.type !== 'audio');
 
 export function DesignerCanvasDock() {
   const { t } = useTranslation();
@@ -120,7 +118,8 @@ export function DesignerCanvasDock() {
   return (
     <div className="designer-canvas-dock" data-testid="designer-canvas-dock">
       <div className="designer-canvas-dock__bar" role="toolbar" aria-label={t('designer.dock.label')}>
-        {DOCK_ADD_TEMPLATES.map((item) => (
+        {/* 当前版本不引入该特性：过滤掉 BGM / 音乐生成节点入口。 */}
+        {DESIGNER_ADD_TEMPLATES.filter(isDesignerAddTemplateVisible).map((item) => (
           <button
             key={item.id}
             type="button"

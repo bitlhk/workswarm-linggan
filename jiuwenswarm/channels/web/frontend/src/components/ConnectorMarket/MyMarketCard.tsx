@@ -1,6 +1,7 @@
 import { MarketCard } from './MarketCard';
 import type { McpCardState } from './mcpState';
 import type { McpBusyKind } from '../../types/connector';
+import type { ReactNode } from 'react';
 
 interface MyMarketCardProps {
   title: string;
@@ -16,6 +17,11 @@ interface MyMarketCardProps {
   quickAction?: 'install' | 'connect';
   actionMode?: 'auto' | 'use';
   actionDisabled?: boolean;
+  connectedLabel?: string;
+  onConnectedAction?: () => void;
+  titleEnd?: ReactNode;
+  headerAction?: ReactNode;
+  hideConnectedAction?: boolean;
   onCancelConnect?: () => void;
 }
 
@@ -33,7 +39,34 @@ export function MyMarketCard({
   quickAction = 'install',
   actionMode = 'auto',
   actionDisabled,
+  connectedLabel,
+  onConnectedAction,
+  titleEnd,
+  headerAction,
+  hideConnectedAction,
   onCancelConnect,
 }: MyMarketCardProps) {
-  return <MarketCard title={title} tags={tags} description={description} iconUrl={iconUrl} state={state} busyKind={busyKind} canOpenDetail={canOpenDetail} onOpenDetail={onOpenDetail} onUse={onUse} onQuickAdd={() => onQuickInstall?.()} quickAction={quickAction} actionMode={actionMode} actionDisabled={actionDisabled} onCancelConnect={onCancelConnect} />;
+  return (
+    <MarketCard
+      title={title}
+      tags={tags}
+      description={description}
+      iconUrl={iconUrl}
+      state={state}
+      busyKind={busyKind}
+      canOpenDetail={canOpenDetail}
+      onOpenDetail={onOpenDetail}
+      onUse={onUse}
+      onQuickAdd={() => onQuickInstall?.()}
+      quickAction={quickAction}
+      actionMode={actionMode}
+      actionDisabled={actionDisabled}
+      onCancelConnect={onCancelConnect}
+      connectedLabel={connectedLabel}
+      onConnectedAction={onConnectedAction}
+      titleEnd={titleEnd}
+      headerAction={headerAction}
+      hideConnectedAction={hideConnectedAction}
+    />
+  );
 }

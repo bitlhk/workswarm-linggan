@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { webClient, webRequest } from '../../services/webClient';
+import { isTransientManagementError, waitForClientContext } from '../../services/extensionsV2Api';
 import { ColleagueDeleteDialog } from './components/ColleagueDeleteDialog';
 import { ImAuthorizeDialog } from './components/ImAuthorizeDialog';
 import { WelinkOauthDialog } from './components/WelinkOauthDialog';
@@ -84,12 +85,18 @@ import type {
 } from './types';
 import { useGroupDirectory } from '../groupChat/useGroupDirectory';
 import { useModelRefreshStatus } from '../settings/modules/models/useModelRefreshStatus';
-import { requestSettingsModule } from '../settings/settingsNavigation';
+import {
+  requestSettingsModule,
+  SETTINGS_MODULE_NAVIGATION_EVENT,
+  type SettingsModuleTarget,
+  type SettingsNavigationTarget,
+} from '../settings/settingsNavigation';
 import './jiuwenmate.css';
 
 export interface JiuwenMateAppProps {
+  webUIReady: boolean;
   onExit: () => void;
-  renderExistingPage: (nav: JiuwenMateExistingPage) => ReactNode;
+  renderExistingPage: (nav: JiuwenMateExistingPage, settingsNavigation?: SettingsNavigationTarget) => ReactNode;
   /** Reused pages whose feature is switched off; they leave the rail and close if open. */
   hiddenExistingPages?: readonly JiuwenMateExistingPage[];
   confirmDiscardSettings?: () => boolean;
@@ -131,6 +138,7 @@ interface SkillInstallReply {
 }
 
 export function JiuwenMateApp({
+  webUIReady,
   onExit,
   renderExistingPage,
   hiddenExistingPages = NO_HIDDEN_PAGES,
@@ -164,6 +172,7 @@ export function JiuwenMateApp({
   const [modelCatalog, setModelCatalog] = useState<JiuwenMateModelCatalog>(EMPTY_MODEL_CATALOG);
   const [activeRailView, setActiveRailView] = useState<JiuwenMateRailView>('office');
   const [existingPage, setExistingPage] = useState<JiuwenMateExistingPage | null>(null);
+  const [requestedSettingsNavigation, setRequestedSettingsNavigation] = useState<SettingsNavigationTarget>();
   const [installedExperts, setInstalledExperts] = useState<readonly JiuwenMateTemplate[]>([]);
   const visibleInstalledExperts = useMemo(
     () =>
@@ -219,7 +228,11 @@ export function JiuwenMateApp({
     setLoadError('');
     try {
       const [colleagues, welinkResult] = await Promise.all([
-        api.loadColleagues(),
+        api.loadColleagues().catch(async (error) => {
+          if (!isTransientManagementError(error) || requestId !== colleagueLoadRequest.current) throw error;
+          if (!(await waitForClientContext()) || requestId !== colleagueLoadRequest.current) throw error;
+          return api.loadColleagues();
+        }),
         webRequest<{
           agent_ids?: string[];
           bindings?: Array<{ config_id?: string; persistent_agent_id?: string; channel_enabled?: boolean }>;
@@ -285,6 +298,7 @@ export function JiuwenMateApp({
 
   useEffect(() => {
     void loadColleagues();
+    return () => { colleagueLoadRequest.current += 1; };
   }, [loadColleagues]);
 
   useEffect(() => {
@@ -419,10 +433,10 @@ export function JiuwenMateApp({
     requestSettingsModule('models');
   };
 
-  const canLeaveSettings = (nextPage: JiuwenMateExistingPage | null) => {
+  const canLeaveSettings = useCallback((nextPage: JiuwenMateExistingPage | null) => {
     if (existingPage !== 'settings' || nextPage === 'settings') return true;
     return confirmDiscardSettings?.() ?? true;
-  };
+  }, [confirmDiscardSettings, existingPage]);
 
   const showFeature = (railView: JiuwenMateRailView, update: (current: JiuwenMateState) => JiuwenMateState) => {
     if (!canLeaveSettings(null)) return;
@@ -438,11 +452,24 @@ export function JiuwenMateApp({
     showFeature(view, view === 'office' ? openOffice : openColleagueMessages);
   };
 
-  const handleOpenExistingPage = (nav: JiuwenMateExistingPage, labelKey: string) => {
-    if (!canLeaveSettings(nav)) return;
-    setExistingPage(nav);
-    setPublicLabel(labelKey);
-  };
+  const handleOpenExistingPage = useCallback(
+    (nav: JiuwenMateExistingPage, labelKey: string, settingsTarget?: SettingsModuleTarget | SettingsNavigationTarget) => {
+      if (!canLeaveSettings(nav)) return;
+      setExistingPage(nav);
+      setPublicLabel(labelKey);
+      setRequestedSettingsNavigation(typeof settingsTarget === 'string' ? { moduleId: settingsTarget } : settingsTarget);
+    },
+    [canLeaveSettings],
+  );
+
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const target = (event as CustomEvent<SettingsModuleTarget | SettingsNavigationTarget>).detail;
+      handleOpenExistingPage('settings', 'jiuwenmate.nav.settings', target);
+    };
+    window.addEventListener(SETTINGS_MODULE_NAVIGATION_EVENT, handler);
+    return () => window.removeEventListener(SETTINGS_MODULE_NAVIGATION_EVENT, handler);
+  }, [handleOpenExistingPage]);
 
   useEffect(() => {
     if (existingPage && hiddenExistingPages.includes(existingPage)) {
@@ -645,8 +672,11 @@ export function JiuwenMateApp({
       try {
         const platform = pendingConfirm.connection.channel;
         await api.unbindConnection(pendingConfirm.connection);
+        if (platform === 'feishu') {
+          setImNotice({ platform, text: t('jiuwenmate.profile.removeConnectionSuccess') });
+        }
         await refreshColleague(pendingConfirm.colleague.id);
-        if (platform === 'feishu' || platform === 'dingtalk') {
+        if (platform === 'dingtalk') {
           setImNotice({ platform, text: t('jiuwenmate.profile.removeConnectionSuccess') });
         }
       } catch (error) {
@@ -1060,6 +1090,7 @@ export function JiuwenMateApp({
   return (
     <div className="jiuwenmate-shell" data-testid="jiuwenmate-shell" data-variant={state.view}>
       <JiuwenMateRail
+        webUIReady={webUIReady}
         activeView={activeRailView}
         activePublicLabel={publicLabel}
         hiddenPages={hiddenExistingPages}
@@ -1074,7 +1105,7 @@ export function JiuwenMateApp({
       >
         {existingPage ? (
           <div className="jiuwenmate-reused-page" data-testid="jiuwenmate-reused-page" data-variant={existingPage}>
-            {renderExistingPage(existingPage)}
+            {renderExistingPage(existingPage, requestedSettingsNavigation)}
           </div>
         ) : (
           renderFeature()

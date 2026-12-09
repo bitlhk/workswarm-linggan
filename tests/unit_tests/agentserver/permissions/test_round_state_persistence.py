@@ -52,7 +52,7 @@ async def _persisted_interrupt(h, checkpointer):
 
 
 @pytest.fixture(autouse=True)
-def disable_observability(answer_host, monkeypatch):
+def disable_observability(answer_host, monkeypatch):  # noqa: F811 - imported pytest fixture
     monkeypatch.setattr(agent_observability, "sync_agent_observability", lambda **_kwargs: None)
 
 
@@ -113,7 +113,7 @@ async def test_answered_interrupt_is_not_restored_after_the_round_ends(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("streaming", [False, True])
-async def test_a_request_accepted_into_another_readers_round_does_not_commit_it(
+async def test_request_without_output_lease_does_not_commit_another_readers_round(
     answer_host,  # noqa: F811 - the pytest fixture imported above
     checkpointer,
     monkeypatch,
@@ -130,7 +130,12 @@ async def test_a_request_accepted_into_another_readers_round_does_not_commit_it(
     # The dispatch-time turn checkpoint is a separate write, not under test.
     monkeypatch.setattr(h.adapter._turn_tracker, "sync", AsyncMock())
 
-    await _send_request(h, streaming=streaming, query="next")
+    if streaming:
+        await _send_request(h, streaming=True, query="next")
+    else:
+        result = await _request(h, query="next")
+        assert not result.ok
+        assert result.payload["code"] == "SESSION_BUSY"
 
     assert list(await _persisted_interrupt(h, checkpointer)) == ["call_0"]
 
@@ -184,12 +189,12 @@ async def sqlite_checkpoint(tmp_path, monkeypatch):
     )
     current = None
 
-    async def reopen():
+    async def reopen(*, wrap=None):
         nonlocal current
         if current is not None:
             await current._kv_store.engine.dispose()
         current = await CheckpointerFactory.create(config)
-        monkeypatch.setattr(CheckpointerFactory, "_default_checkpointer", current)
+        monkeypatch.setattr(CheckpointerFactory, "_default_checkpointer", wrap(current) if wrap else current)
         return current
 
     try:
@@ -214,11 +219,79 @@ async def _recovered_ids(h, *, session_id=None):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("finish_failures", [0, 1, 2])
+async def test_warm_web_round_shares_its_checkpoints(
+    answer_host, sqlite_checkpoint, monkeypatch, finish_failures,
+):
+    from jiuwenswarm.observability.turn import SESSION_STATE_KEY
+    from jiuwenswarm.runtime import checkpoint_budget
+    from jiuwenswarm.runtime.context_checkpointer import ContextCheckpointer
+    from jiuwenswarm.server.runtime.session import context_snapshot, lifecycle
+
+    h = answer_host
+    monkeypatch.setenv("JIUWENSWARM_DATA_DIR", str(h.root / "checkpoint-data"))
+    sid = h.adapter._parent_session_id
+    lifecycle.claim_runtime(sid)
+    admissions = []
+    original_acquire = checkpoint_budget._acquire
+    store = await sqlite_checkpoint(wrap=ContextCheckpointer)
+
+    await h.create()
+    await h.adapter.start_interaction(sid)
+    h.script.responses = [AssistantMessage(content="first"), AssistantMessage(content="second")]
+    await _send_request(h, streaming=True, query="First question")
+    live = h.adapter._instance.loop_session
+    assert context_snapshot.has_checkpoint_reference(live)
+
+    async def record_acquire(session_id):
+        admissions.append(session_id)
+        await original_acquire(session_id)
+
+    post = store.post_agent_execute
+    checks = []
+
+    async def persist(session):
+        checks.append(session.state().dump()["global_state"][SESSION_STATE_KEY]["turn_number"])
+        if 2 <= len(checks) <= 1 + finish_failures:
+            raise OSError("checkpoint unavailable")
+        await post(session)
+
+    monkeypatch.setattr(checkpoint_budget, "_acquire", record_acquire)
+    monkeypatch.setattr(store, "post_agent_execute", persist)
+    chunks = await _send_request(h, streaming=True, query="Second question")
+    errors = [chunk.payload for chunk in chunks if (chunk.payload or {}).get("event_type") == "chat.error"]
+    assert not errors
+    assert any(
+        payload.get("event_type") == "chat.final" and payload.get("content") == "second"
+        for chunk in chunks if (payload := chunk.payload)
+    )
+    assert checks == [2] * (3 if finish_failures else 2)
+    assert admissions == [sid] * len(checks)
+    assert not +h.adapter._active_session_ids
+
+    await sqlite_checkpoint(wrap=ContextCheckpointer)
+    restored = create_agent_session(session_id=sid, card=h.adapter._instance.card)
+    await restored.pre_run(inputs={})
+    try:
+        assert restored.get_state(SESSION_STATE_KEY)["turn_number"] == 2
+        reference = restored.get_state(context_snapshot.SNAPSHOT_KEY)
+        snapshot = context_snapshot.load_checkpoint_snapshot(sid, reference)
+        messages = snapshot.contexts["default_context_id"]["messages"]
+        if finish_failures < 2:
+            assert messages[-1].content == "second"
+        else:
+            assert messages[-1].content != "second"
+    finally:
+        await restored.close_stream()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("streaming", [False, True])
 @pytest.mark.parametrize("count,first", [(1, 0), (2, 0), (2, 1)])
 @pytest.mark.parametrize("action", ["allow_once", "reject", "session_allow", "always_allow"])
 async def test_sqlite_reopen_recovers_only_unanswered_tools(
-    answer_host, sqlite_checkpoint, monkeypatch, streaming, count, first, action,
+    answer_host,  # noqa: F811 - imported pytest fixture
+    sqlite_checkpoint, monkeypatch, streaming, count, first, action,
 ):
     h = answer_host
     answer = await _interrupt(h, monkeypatch, mode="manual", kind="permission", count=count)
@@ -237,8 +310,8 @@ async def test_sqlite_reopen_recovers_only_unanswered_tools(
         payload["answers"][0]["selected_options"] = [action]
         await _send_request(h, streaming=streaming, **payload)
         pending.remove(f"call_{index}")
-        # A session grant can also authorize the next tool of the same name.
-        if action == "session_allow" and index == 0:
+        # A remembered grant covers the other pending call of the same tool.
+        if action in {"session_allow", "always_allow"}:
             pending.clear()
         await sqlite_checkpoint()
         assert await _recovered_ids(h) == pending
@@ -255,7 +328,8 @@ async def test_sqlite_reopen_recovers_only_unanswered_tools(
 @pytest.mark.parametrize("streaming", [False, True])
 @pytest.mark.parametrize("boundary", ["close", "commit", "observer"])
 async def test_round_persistence_and_cleanup_at_output_boundaries(
-    answer_host, checkpointer, monkeypatch, streaming, boundary,
+    answer_host,  # noqa: F811 - imported pytest fixture
+    checkpointer, monkeypatch, streaming, boundary,
 ):
     h = answer_host
     answer = await _interrupt(h, monkeypatch, mode="manual", kind="ask")
@@ -308,7 +382,8 @@ async def test_round_persistence_and_cleanup_at_output_boundaries(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("answered", [False, True])
 async def test_session_rebuild_after_idle_cleanup_recovers_round_state(
-    answer_host, sqlite_checkpoint, monkeypatch, answered,
+    answer_host,  # noqa: F811 - imported pytest fixture
+    sqlite_checkpoint, monkeypatch, answered,
 ):
     h = answer_host
     answer = await _interrupt(h, monkeypatch, mode="manual", kind="ask")

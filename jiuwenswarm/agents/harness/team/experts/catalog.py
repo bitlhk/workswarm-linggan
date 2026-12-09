@@ -49,7 +49,7 @@ class JiuwenExpertCatalog:
         return await _locate_installed("agent_template", name)
 
     async def list_group_packages(self) -> list["PackageLocation"]:
-        from jiuwenswarm.enterprise.capabilities.experts.allowlist import allows
+        from jiuwenswarm.enterprise.capabilities.experts.request_packages import allows
 
         locations = []
         for location in await _list_installed("agent_group"):
@@ -58,7 +58,7 @@ class JiuwenExpertCatalog:
         return locations
 
     async def locate_group(self, name: str) -> "PackageLocation":
-        from jiuwenswarm.enterprise.capabilities.experts.allowlist import require_allowed
+        from jiuwenswarm.enterprise.capabilities.experts.request_packages import require_allowed
 
         await asyncio.to_thread(require_allowed, "agent_group", name)
         return await _locate_installed("agent_group", name)

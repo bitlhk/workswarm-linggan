@@ -10,6 +10,7 @@ import re
 import shutil
 import threading
 import time
+import uuid
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from datetime import datetime
@@ -36,6 +37,7 @@ from jiuwenswarm.server.runtime.session.session_history import (
     write_history_records,
     _write_records_to_path,
 )
+from jiuwenswarm.server.runtime.session.session_metadata import init_session_metadata
 
 if TYPE_CHECKING:
     from openjiuwen.harness import DeepAgent
@@ -54,7 +56,7 @@ class SessionHistorySnapshot:
     session_id: str
     before_request_id: str
     generation: int
-    runtime_owner: tuple[int, float]
+    runtime_owner: tuple[int, float | int]
     path: Path
     file_identity: tuple[int, int, int, int, int]
     records: tuple[dict[str, Any], ...]
@@ -66,11 +68,16 @@ def _history_file_identity(path: Path) -> tuple[int, int, int, int, int]:
     return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
 
 
-def _history_runtime_owner(value: dict[str, Any]) -> tuple[int, float] | None:
+def _history_runtime_owner(value: dict[str, Any]) -> tuple[int, float | int] | None:
     owner = value.get("runtime_owner") or {}
-    if owner.get("pid") != os.getpid() or owner.get("started_at") is None:
+    if owner.get("pid") != os.getpid():
         return None
-    return (owner["pid"], owner["started_at"])
+    identity = owner.get("started_at")
+    if identity is None:
+        identity = owner.get("start_ticks")
+    if identity is None:
+        return None
+    return (owner["pid"], identity)
 
 
 def prefetch_session_history(
@@ -567,6 +574,7 @@ def fork_session(
                 raise
             logger.warning("fork: failed to add forked_from to history: %s", exc)
 
+    from jiuwenswarm.server.client_attachments.registry import conversation_app
     from jiuwenswarm.server.runtime.session.session_metadata import (
         _normalize_session_equipment_names,
         _current_timestamp,
@@ -626,6 +634,60 @@ def fork_session(
         "project_dir": source_meta.get("project_dir", ""),
     }
     metadata["moa_enabled"] = source_meta.get("moa_enabled") is True
+    for field in ("execution_profile", "role_instructions", "work_mode"):
+        if field in source_meta:
+            metadata[field] = source_meta[field]
+    # NPC 主从 fork：leader 会话透传 roster 定义，并为 fork 级联
+    # 创建全新 member 会话（空历史，成员历史属于原会话资产）；member 被单独
+    # fork 时剥离从属标记，成为独立的单 NPC 会话。运行时绑定不随 fork 复制。
+    from jiuwenswarm.runtime.app_role import APP_ROLE_PROFILE, is_app_role_team, is_npc_session
+
+    if is_npc_session(source_meta):
+        metadata["npc_session"] = True
+    if source_meta.get("execution_profile") == APP_ROLE_PROFILE:
+        raw_team = source_meta.get("npc_team")
+        npc_team = raw_team if isinstance(raw_team, dict) else None
+        is_member_session = isinstance(source_meta.get("npc_member"), dict)
+        if is_app_role_team(source_meta):
+            metadata["npc_team"] = copy.deepcopy(npc_team)
+        elif not is_member_session and npc_team:
+            metadata["npc_team"] = copy.deepcopy(npc_team)
+            channel_key = str(channel_id or "web").strip() or "web"
+            member_sessions = {
+                str(member.get("name") or ""): (
+                    f"{channel_key}_{int(time.time() * 1000):x}_{uuid.uuid4().hex[:12]}"
+                )
+                for member in npc_team.get("members", [])
+                if isinstance(member, dict) and member.get("name")
+            }
+            metadata["npc_member_sessions"] = member_sessions
+            for member in npc_team.get("members", []):
+                member_name = str(member.get("name") or "")
+                member_sid = member_sessions.get(member_name)
+                if not member_sid:
+                    continue
+                member_title = member.get("title") or " · ".join(
+                    part for part in (str(final_title or "").strip(), member_name) if part
+                )
+                init_session_metadata(
+                    session_id=member_sid,
+                    channel_id=channel_id,
+                    user_id=str(source_meta.get("user_id") or ""),
+                    title=member_title,
+                    mode=str(source_mode or "agent"),
+                    project_dir=str(source_meta.get("project_dir") or ""),
+                    project_id=str(source_meta.get("project_id") or ""),
+                    persist_session=False,
+                    work_mode=str(source_meta.get("work_mode") or ""),
+                    model=str(source_meta.get("model") or ""),
+                    moa_enabled=False,
+                    execution_profile=APP_ROLE_PROFILE,
+                    role_instructions=str(member.get("role_instructions") or ""),
+                    npc_member={
+                        "leader_session_id": target_session_id,
+                        "name": member_name,
+                    },
+                )
     if "model_selection" in source_meta:
         metadata["model_selection"] = copy.deepcopy(source_meta["model_selection"])
     if "model" in source_meta:
@@ -638,7 +700,13 @@ def fork_session(
                 equipment[key] = value.strip()
             elif key in ("plugin_names", "mcp"):
                 equipment[key] = _normalize_session_equipment_names(value)
+        if session_equipment_override:
+            equipment.pop("components", None)
+            equipment.pop("equipment_snapshot_id", None)
         metadata["session_equipment"] = equipment
+    source_app = conversation_app(source_meta)
+    if source_app is not None:
+        metadata["client_app"] = source_app.id
     if selected_record is not None:
         metadata["forked_at"] = {
             "message_id": str(selected_record.get("id") or ""),
@@ -780,7 +848,6 @@ def compact_partial_session(
 
     target_user_index = user_positions[turn_index - 1]
 
-    import uuid
     from jiuwenswarm.server.runtime.session.session_history import (
         FILE_LOCK,
         WRITE_QUEUE,
@@ -828,8 +895,7 @@ def compact_partial_session(
         remaining = len(kept)
 
         WRITE_QUEUE.join()
-        with FILE_LOCK:
-            _write_records_to_path(history_path, kept)
+        write_history_records(session_id, kept)
     else:
         raise ValueError(f"unknown direction: {direction}")
 
@@ -881,7 +947,13 @@ def compact_partial_session(
     }
 
     WRITE_QUEUE.join()
-    with FILE_LOCK:
+    metadata = lc.raw_metadata(session_id)
+    with (
+        lc.resource_lock("project", lc.project_id_for(metadata)),
+        lc.resource_lock("session", session_id),
+        FILE_LOCK,
+    ):
+        lc.write_guard(session_id)
         existing = load_history_records(session_id) if history_path.exists() else []
         if not isinstance(existing, list):
             existing = []
@@ -1423,7 +1495,16 @@ def _build_context_messages_from_history(
                         if isinstance(cross_session, dict)
                         else {}
                     )
-                    language = str(cross_session.get("language") or "zh").strip()
+                    from jiuwenswarm.common.i18n import normalize_preferred_language
+                    from jiuwenswarm.enterprise.config.preferred_language import (
+                        resolve_preferred_language,
+                    )
+
+                    language = normalize_preferred_language(
+                        cross_session.get("language")
+                        if cross_session.get("language")
+                        else resolve_preferred_language()
+                    )
                     content = render_cross_session_history_content(
                         content,
                         cross_session,
@@ -1675,7 +1756,10 @@ async def warmup_session_context(
     if same_failed_prefix and not has_snapshot:
         logger.info("Reused overlapping legacy group limit: session=%s", session_id)
         raise LegacyGroupLimit(prior_limit)
-    if not has_snapshot and not await run_history_io(_has_recovery_prefix, session_id, boundary_request_id):
+    from jiuwenswarm.server.runtime.session.session_history import pending_history_records
+
+    if (not has_snapshot and not pending_history_records(session_id)
+            and not await run_history_io(_has_recovery_prefix, session_id, boundary_request_id)):
         return False
 
     async with admit_context_recovery(session_id):
@@ -1699,15 +1783,20 @@ async def _restore_history_prefix(
     session: Any, existing_context: Any, boundary_request_id: str,
     history_snapshot: SessionHistorySnapshot | None, refresh_existing: bool,
 ) -> bool:
+    from jiuwenswarm.server.runtime.session.session_history import (
+        pending_history_records, read_session_history_replay,
+    )
+
     replay_cursor = None
-    if history_snapshot is not None and await run_history_io(
+    if history_snapshot is not None and not pending_history_records(session_id) and await run_history_io(
         _history_snapshot_is_current, history_snapshot, session_id, boundary_request_id,
     ):
         history_records = list(history_snapshot.records)
         replay_cursor = history_snapshot.replay_cursor
     else:
         try:
-            batch = await run_history_io(read_history_replay, session_id,
+            reader = read_session_history_replay if pending_history_records(session_id) else read_history_replay
+            batch = await run_history_io(reader, session_id,
                                          before_request_id=boundary_request_id)
         except HistoryReplayError as exc:
             if exc.code != "HISTORY_RESTORE_LIMIT" or session is None:

@@ -46,7 +46,44 @@ def _finite_number(value: Any) -> int | float | None:
         return None
 
 
-def _normalize_occupancy_rate(value: Any) -> float | None:
+def build_manual_compact_state(
+    state: dict[str, Any],
+    summary: str,
+    stats: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Build a completed manual compaction event with optional token statistics."""
+    processor = state.get("processor")
+    if not processor:
+        for line in summary.splitlines():
+            key, sep, value = line.partition(":")
+            if sep and key.strip().lower() == "processor":
+                processor = value.strip()
+                break
+    payload = {
+        **state,
+        "event_type": "context.compression_state",
+        "status": state.get("status") or "completed",
+        "phase": state.get("phase") or "active_compress",
+        "processor": processor or "",
+        "summary": "✓ Context compacted",
+        "compact_summary": summary,
+    }
+    if stats:
+        before = _finite_number(stats.get("raw_total_tokens"))
+        after = _finite_number(stats.get("total_tokens"))
+        if before is not None and after is not None:
+            saved = before - after
+            rate = round(saved / before * 100, 1) if before > 0 else 0
+            payload.update({
+                "before": state.get("before") or {"tokens": before},
+                "after": state.get("after") or {"tokens": after},
+                "saved": state.get("saved") or {"tokens": saved, "percent": rate},
+                "summary": f"✓ Context compacted: {after / 1000:.1f}K/{before / 1000:.1f}K tokens ({rate:.1f}% saved)",
+            })
+    return payload
+
+
+def normalize_occupancy_rate(value: Any) -> float | None:
     """Normalize ratio or percentage values to a ``[0, 1]`` ratio."""
     numeric_value = _finite_number(value)
     if numeric_value is None:
@@ -80,7 +117,7 @@ def normalize_context_usage_payload(payload: Any) -> dict[str, Any] | None:
     if isinstance(context_window, dict):
         # Compatibility aliases: the frontend's summary card still reads
         # these names while the full category breakdown is carried in parts.
-        occupancy_rate = _normalize_occupancy_rate(
+        occupancy_rate = normalize_occupancy_rate(
             context_window.get("occupancy_rate")
         )
         if usage_payload.get("rate") is None:
@@ -107,7 +144,7 @@ def normalize_context_usage_payload(payload: Any) -> dict[str, Any] | None:
         limit_tokens = _finite_number(summary.get("limit_tokens"))
         if limit_tokens is None:
             limit_tokens = _finite_number(context_window.get("limit_tokens"))
-        summary_rate = _normalize_occupancy_rate(summary.get("occupancy_rate"))
+        summary_rate = normalize_occupancy_rate(summary.get("occupancy_rate"))
         if summary_rate is None:
             summary_rate = occupancy_rate
         if summary_rate is None and used_tokens is not None:
@@ -503,6 +540,7 @@ def _parse_typed_chunk(chunk: Any, _has_streamed_content: bool) -> dict[str, Any
                     "status",
                     "is_error",
                     "summary",
+                    "reviewer_metadata",
                     "graph_status",
                     "graph_build",
                     "direct_display",

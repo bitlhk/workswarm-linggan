@@ -19,6 +19,7 @@ from openjiuwen.core.foundation.tool import McpServerConfig
 
 from jiuwenswarm.common.config import get_mcp_server_config
 from jiuwenswarm.common.external_providers import provider
+from jiuwenswarm.common.mcp_dynamic_token_patch import SSL_VERIFY_ENTRY_KEY
 
 _HTTP_MCP_TRANSPORTS = frozenset({"sse", "http", "streamable-http", "streamable_http"})
 
@@ -29,6 +30,10 @@ _HTTP_MCP_TRANSPORTS = frozenset({"sse", "http", "streamable-http", "streamable_
 # 兜底超时防真死锁。
 _PREWARM_MAX_CONCURRENCY = 6
 _PREWARM_STALL_TIMEOUT_S = 120.0
+
+# Probe bound: spawn (npx first install) and teardown sit outside the
+# client's own 60s handshake timeout.
+_PROBE_STALL_TIMEOUT_S = 120.0
 
 _PLACEHOLDER_RE = re.compile(r"\$\{(\w+)\}")
 
@@ -220,6 +225,15 @@ def build_mcp_server_config(
         timeout_s = entry.get("timeout_s")
         if isinstance(timeout_s, (int, float)) and int(timeout_s) > 0:
             params["timeout_s"] = int(timeout_s)
+        # 条目级 ssl_verify 与 dynamic_token_url 绑定生效：仅动态 token 网关
+        # 显式配置 false 时，取动态 token 的请求跳过证书校验。绑定在唯一落点
+        # 收敛——注册时随 mark 登记（见 interface_deep._register_mcp_server），
+        # 探活 / 运行时取 token 均按 params / 注册表现读。
+        if (
+            entry.get(SSL_VERIFY_ENTRY_KEY) is False
+            and str(entry.get("dynamic_token_url") or "").strip()
+        ):
+            params[SSL_VERIFY_ENTRY_KEY] = False
         if transport != "sse" and "recover_expired_session" in entry:
             params["recover_expired_session"] = entry["recover_expired_session"] is True
         if params:
@@ -306,6 +320,11 @@ async def preflight_mcp_server_reachable(
         read_t = 10.0
     # Short connect (unreachable host fails fast); read catches no-response.
     http_timeout = httpx.Timeout(connect=min(read_t, 5.0), read=read_t, write=5.0, pool=5.0)
+    # 条目级 ssl_verify（params 携带，仅动态 token 网关生效）：显式 false 时
+    # 取 token 的请求跳过证书校验；MCP 服务本身的探活仍按默认校验。
+    ssl_verify = (
+        (getattr(cfg, "params", None) or {}).get(SSL_VERIFY_ENTRY_KEY) is not False
+    )
 
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
     # Caller headers live in params.headers and/or auth_headers. 
@@ -317,11 +336,21 @@ async def preflight_mcp_server_reachable(
     if isinstance(auth_headers, dict):
         headers.update({str(k): str(v) for k, v in auth_headers.items()})
     # auth_query_params goes to the URL query string, matching the real connect.
+    # httpx *replaces* the URL's own query with the ``params`` argument — even
+    # an empty dict drops a configured ``?appId=...`` from server_path. The real
+    # connect merges instead (``URL.copy_merge_params`` in the auth provider), so
+    # merge here too: the URL query survives, auth keys win on collisions, and
+    # an empty auth_query_params leaves the URL untouched.
     query_params = getattr(cfg, "auth_query_params", None)
-    if isinstance(query_params, dict):
-        query_params = {str(k): str(v) for k, v in query_params.items()}
-    else:
-        query_params = None
+    if isinstance(query_params, dict) and query_params:
+        try:
+            url = str(
+                httpx.URL(url).copy_merge_params(
+                    {str(k): str(v) for k, v in query_params.items()}
+                )
+            )
+        except httpx.InvalidURL as exc:
+            return False, f"invalid url: {exc}"
 
     # Body must mirror the mcp SDK's initialize exactly: some gateways (e.g.
     # GitHub Copilot) return a body-format 400 before auth, masking a real 401.
@@ -376,6 +405,7 @@ async def preflight_mcp_server_reachable(
                     token_url=dynamic_token_url,
                     creds=creds,
                     timeout_s=min(TOKEN_TIMEOUT_S, read_t),
+                    ssl_verify=ssl_verify,
                 )
             except Exception:  # noqa: BLE001 - 探活不因 token 服务失败而失败
                 headers[TOKEN_HEADER_NAME] = ""
@@ -393,7 +423,7 @@ async def preflight_mcp_server_reachable(
                 # healthy SSE endpoint answers 2xx plus an endless event
                 # stream, so the body must never be fully read.
                 headers["Accept"] = "text/event-stream"
-                request = http.build_request("GET", url, headers=headers, params=query_params)
+                request = http.build_request("GET", url, headers=headers)
                 resp = await http.send(request, stream=True)
                 try:
                     if resp.status_code in (401, 403):
@@ -409,7 +439,7 @@ async def preflight_mcp_server_reachable(
                     return True, f"ok (http {resp.status_code})"
                 finally:
                     await resp.aclose()
-            resp = await http.post(url, headers=headers, params=query_params, content=body)
+            resp = await http.post(url, headers=headers, content=body)
     except httpx.TimeoutException as exc:
         return False, f"http probe timed out after {read_t}s (server not responding): {type(exc).__name__}"
     except (httpx.ConnectError, httpx.NetworkError, httpx.UnsupportedProtocol) as exc:
@@ -432,6 +462,71 @@ async def preflight_mcp_server_reachable(
             pass
         return False, f"http {resp.status_code} from server{(': ' + snippet) if snippet else ''}"
     return True, f"ok (http {resp.status_code})"
+
+
+# Probe/preflight failure codes surfaced to the frontend. The raw reason stays
+# in the logs: it may carry tokens or server bodies.
+PROBE_AUTH_REJECTED = "MCP_AUTH_REJECTED"
+PROBE_HTTP_ERROR = "MCP_HTTP_ERROR"
+PROBE_TIMEOUT = "MCP_CONNECT_TIMEOUT"
+PROBE_UNREACHABLE = "MCP_UNREACHABLE"
+PROBE_COMMAND_NOT_FOUND = "MCP_COMMAND_NOT_FOUND"
+PROBE_HANDSHAKE_FAILED = "MCP_HANDSHAKE_FAILED"
+PROBE_INVALID_CONFIG = "MCP_INVALID_CONFIG"
+PROBE_CONNECT_FAILED = "MCP_CONNECT_FAILED"
+
+_HTTP_ERROR_RE = re.compile(r"^http (\d{3}) from server")
+_MISSING_COMMAND_RE = re.compile(r"^command '([^']+)' not found on PATH")
+
+
+def classify_probe_failure(reason: str) -> dict[str, str]:
+    """Map a raw probe reason to a user-facing code/message plus safe params.
+
+    Only fixed text and ``command``/``status`` leave here; the raw reason
+    (tokens, server bodies) stays in the logs.
+    """
+    raw = str(reason or "")
+    low = raw.lower()
+    if raw.startswith("auth rejected"):
+        return {
+            "code": PROBE_AUTH_REJECTED,
+            "error": "Authentication rejected by the server; check the token",
+        }
+    http_match = _HTTP_ERROR_RE.match(raw)
+    if http_match:
+        return {
+            "code": PROBE_HTTP_ERROR,
+            "status": http_match.group(1),
+            "error": f"Server returned HTTP {http_match.group(1)}",
+        }
+    if "timeout" in low or "timed out" in low or "stalled >" in low:
+        return {"code": PROBE_TIMEOUT, "error": "Connect timed out; check the server"}
+    if raw.startswith("unreachable"):
+        return {
+            "code": PROBE_UNREACHABLE,
+            "error": "Cannot reach the server; check the address and network",
+        }
+    command_match = _MISSING_COMMAND_RE.match(raw)
+    if command_match:
+        return {
+            "code": PROBE_COMMAND_NOT_FOUND,
+            "command": command_match.group(1),
+            "error": f"Command '{command_match.group(1)}' not found on PATH",
+        }
+    if raw.startswith("invalid url") or raw.startswith("invalid MCP server entry"):
+        return {
+            "code": PROBE_INVALID_CONFIG,
+            "error": "Invalid connector configuration; check the address",
+        }
+    if "connect rejected" in raw or "handshake did not complete" in raw:
+        return {
+            "code": PROBE_HANDSHAKE_FAILED,
+            "error": "MCP handshake failed; check the connector configuration",
+        }
+    return {
+        "code": PROBE_CONNECT_FAILED,
+        "error": "Connector connect failed; check the configuration and retry",
+    }
 
 
 async def fetch_mcp_tools_via_temp_connection(entry: dict[str, Any]) -> list[dict[str, Any]]:
@@ -627,7 +722,19 @@ async def probe_mcp_live_connection(name: str) -> tuple[bool, str]:
     except Exception as exc:  # noqa: BLE001
         return False, f"Runner unavailable: {exc}"
     try:
-        result = await Runner.resource_mgr.add_mcp_server(cfg, tag="mcp.probe")
+        result = await asyncio.wait_for(
+            Runner.resource_mgr.add_mcp_server(cfg, tag="mcp.probe"),
+            timeout=_PROBE_STALL_TIMEOUT_S,
+        )
+    except asyncio.TimeoutError:
+        reason = (
+            f"MCP connect probe stalled >{_PROBE_STALL_TIMEOUT_S:.0f}s "
+            f"(server spawn or handshake never completed)"
+        )
+        logger.warning("[mcp-config] probe for '%s' timed out: %s", n, reason)
+        # The cancelled add may have cached a half-open instance / child.
+        await discard_probed_mcp(n)
+        return False, reason
     except Exception as exc:  # noqa: BLE001
         return False, str(exc) or repr(exc)
     ok = True
@@ -800,6 +907,7 @@ __all__ = [
     "build_enabled_mcp_server_configs",
     "build_mcp_credential_resolver",
     "build_mcp_server_config",
+    "classify_probe_failure",
     "extract_enabled_mcp_server_entries",
     "preflight_mcp_server_reachable",
     "prewarm_connected_mcps",

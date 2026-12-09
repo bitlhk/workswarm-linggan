@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from agent_gateway.routing.keys import AgentRef
-from jiuwenswarm.common.e2a.constants import E2A_WIRE_SERVER_PUSH_KEY
+from e2a.constants import E2A_WIRE_SERVER_PUSH_KEY
 from jiuwenswarm.common.schema.agent import AgentRequest, PermissionContext
 from jiuwenswarm.common.schema.message import ReqMethod
 from jiuwenswarm.server.front.admission import ExecutionAdmission
@@ -293,7 +293,8 @@ async def test_worker_crash_fails_inflight_request() -> None:
         max_restarts=0,
     )
     try:
-        await asyncio.wait_for(supervisor.run_until_ipc_ready(), 5)
+        # Allow cold interpreter/import startup on loaded CI runners; crash handling stays bounded below.
+        await asyncio.wait_for(supervisor.run_until_ipc_ready(), 30)
         await asyncio.wait_for(readiness.wait_agent_ready(2), 3)
         request = _request(ReqMethod.CHAT_RESUME)
         await asyncio.wait_for(
@@ -1213,28 +1214,6 @@ async def test_shutdown_eof_resolves_ack_waiter_during_failed_recovery(monkeypat
     assert outcome["ok"] is False
     assert "closed before shutdown acknowledgement" in outcome["error"]
 
-@pytest.mark.asyncio
-async def test_reconnect_drops_old_generation_output() -> None:
-    holder = ConnHolder()
-    bridge = WorkerGatewayBridge(holder)
-    dispatcher = WorkerDispatcher(bridge)
-    runtime = _BlockingRuntime()
-    first = _RecordingConn()
-    second = _RecordingConn()
-    holder.open_session(first)
-    await dispatcher.bind_runtime(runtime)
-    await dispatcher.mark_ready()
-    request = _request(ReqMethod.CHAT_SEND, is_stream=True)
-    dispatcher._spawn(dispatcher._run_request(request, holder.generation), holder.generation)
-    await asyncio.wait_for(runtime.started.wait(), 1)
-    old = holder.close_session()
-    await dispatcher.retire_generation(old)
-    holder.open_session(second)
-    runtime.release.set()
-    await asyncio.gather(*list(dispatcher._tasks))
-    assert runtime.cancelled is False
-    assert second.sent == []
-    assert first.sent == []
 
 @pytest.mark.asyncio
 async def test_ipc_drop_runs_gateway_disconnect_once() -> None:

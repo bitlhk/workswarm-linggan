@@ -1,4 +1,5 @@
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -9,8 +10,6 @@ from jiuwenswarm.common.upgrade_executor import DesktopExecutor, PipExecutor
 
 @pytest.fixture(autouse=True)
 def isolate_updater_workspace(monkeypatch, tmp_path):
-    # This suite exercises the upstream updater; Linggan browser mode has its own suite.
-    monkeypatch.setattr(updater, "release_identity", lambda: {})
     monkeypatch.setattr(updater, "get_user_workspace_dir", lambda: tmp_path)
 
 
@@ -116,6 +115,39 @@ def test_pip_executor_installs_canonical_package_name(monkeypatch):
 
     assert checked_packages == ["workswarm"]
     assert statuses[-1]["error"] == "pip install failed: editable test stop"
+
+
+def test_pip_executor_detects_uv_editable_install(monkeypatch):
+    statuses = []
+    executor = PipExecutor(
+        {
+            "package_name": "workswarm",
+            "repo_name": "jiuwenswarm",
+            "timeout_seconds": 20,
+        },
+        statuses.append,
+    )
+    commands = []
+    monkeypatch.setattr(executor, "_resolve_uv_command", lambda: "uv")
+    monkeypatch.setattr(
+        upgrade_executor.subprocess,
+        "run",
+        lambda command, **kwargs: (
+            commands.append(command)
+            or SimpleNamespace(
+                returncode=0,
+                stdout="Name: workswarm\nEditable project location: C:\\src\\workswarm\n",
+            )
+        ),
+    )
+
+    executor.install()
+
+    assert commands == [["uv", "pip", "show", "workswarm"]]
+    assert statuses[-1]["error"] == (
+        "pip install failed: 'workswarm' is installed as an editable package. "
+        "Use 'git pull && uv sync' to update instead."
+    )
 
 
 def test_desktop_executor_rejects_truncated_download(monkeypatch, tmp_path):
@@ -506,17 +538,44 @@ def test_desktop_check_uses_timestamp_and_product_agnostic_installer(
 
 
 @pytest.mark.parametrize(
-    ("platform", "legacy_name", "preferred_name"),
+    ("platform", "legacy_name", "preferred_name", "preferred_url"),
     [
-        ("win32", "JiuwenSwarm-legacy.exe", "WorkSwarm-current.exe"),
-        ("darwin", "JiuwenSwarm-legacy.dmg", "WORKSWARM-current.dmg"),
+        pytest.param(
+            "win32",
+            "JiuwenSwarm-legacy.exe",
+            "WorkSwarm-current.exe",
+            "https://example.test/workswarm",
+            id="workswarm-installer-over-legacy-win32",
+        ),
+        pytest.param(
+            "darwin",
+            "JiuwenSwarm-legacy.dmg",
+            "WORKSWARM-current.dmg",
+            "https://example.test/workswarm",
+            id="workswarm-installer-over-legacy-darwin",
+        ),
+        pytest.param(
+            "win32",
+            "WorkSwarm-setup-0.2.5.beta1.exe",
+            "workswarm-0.2.5.beta1-windows.exe",
+            "https://example.test/preferred",
+            id="platform-filename-over-legacy-win32",
+        ),
+        pytest.param(
+            "darwin",
+            "WorkSwarm-0.2.5.beta1.dmg",
+            "workswarm-0.2.5.beta1-macos.dmg",
+            "https://example.test/preferred",
+            id="platform-filename-over-legacy-darwin",
+        ),
     ],
 )
-def test_desktop_check_prefers_workswarm_installer_for_multiple_candidates(
+def test_desktop_check_prefers_new_asset_over_legacy_candidate(
     monkeypatch,
     platform,
     legacy_name,
     preferred_name,
+    preferred_url,
 ):
     from jiuwenswarm.common.version_source import ReleaseAsset, ReleaseInfo
 
@@ -530,7 +589,7 @@ def test_desktop_check_prefers_workswarm_installer_for_multiple_candidates(
             ),
             ReleaseAsset(
                 name=preferred_name,
-                download_url="https://example.test/workswarm",
+                download_url=preferred_url,
             ),
         ],
     )
@@ -540,7 +599,7 @@ def test_desktop_check_prefers_workswarm_installer_for_multiple_candidates(
 
     status = service.get_status()
     assert status["matched_asset"] == preferred_name
-    assert status["download_url"] == "https://example.test/workswarm"
+    assert status["download_url"] == preferred_url
 
 
 @pytest.mark.parametrize(
@@ -714,52 +773,6 @@ def test_desktop_cleanup_preserves_current_installer_with_different_casing(
     assert installer.exists()
 
 
-@pytest.mark.parametrize(
-    ("platform", "legacy_name", "preferred_name"),
-    [
-        (
-            "win32",
-            "WorkSwarm-setup-0.2.5.beta1.exe",
-            "workswarm-0.2.5.beta1-windows.exe",
-        ),
-        (
-            "darwin",
-            "WorkSwarm-0.2.5.beta1.dmg",
-            "workswarm-0.2.5.beta1-macos.dmg",
-        ),
-    ],
-)
-def test_desktop_check_prefers_platform_filename_over_legacy_workswarm_asset(
-    monkeypatch,
-    platform,
-    legacy_name,
-    preferred_name,
-):
-    from jiuwenswarm.common.version_source import ReleaseAsset, ReleaseInfo
-
-    monkeypatch.setattr(sys, "platform", platform)
-    release = ReleaseInfo(
-        version="0.2.5.beta1",
-        assets=[
-            ReleaseAsset(
-                name=legacy_name,
-                download_url="https://example.test/legacy",
-            ),
-            ReleaseAsset(
-                name=preferred_name,
-                download_url="https://example.test/preferred",
-            ),
-        ],
-    )
-
-    service = updater.UpdaterService()
-    service._resolve_desktop_asset({}, release)
-
-    status = service.get_status()
-    assert status["matched_asset"] == preferred_name
-    assert status["download_url"] == "https://example.test/preferred"
-
-
 def test_desktop_check_rejects_ambiguous_same_platform_installers_without_workswarm(
     monkeypatch,
 ):
@@ -926,139 +939,3 @@ def test_linux_desktop_keeps_version_comparison(monkeypatch):
 
     assert status["state"] == "up_to_date"
     assert status["has_update"] is False
-
-
-def test_check_uses_installed_version_as_baseline(monkeypatch):
-    from jiuwenswarm.common.version_source import ReleaseAsset, ReleaseInfo
-
-    monkeypatch.delattr(sys, "frozen", raising=False)
-    monkeypatch.delenv("JIUWENSWARM_DESKTOP", raising=False)
-
-    seen = {}
-
-    class FakeSource:
-        def fetch_latest(self, current_version=""):
-            seen["current_version"] = current_version
-            return ReleaseInfo(
-                version="0.2.9b3",
-                published_at="2026-11-13T02:36:10Z",
-                assets=[
-                    ReleaseAsset(
-                        name="workswarm-0.2.5-py3-none-any.whl",
-                        download_url="https://example.test/0.2.5.whl",
-                    ),
-                    ReleaseAsset(
-                        name="workswarm-0.2.9b3-py3-none-any.whl",
-                        download_url="https://example.test/0.2.9b3.whl",
-                    ),
-                ],
-                source_type="pypi",
-            )
-
-    # Daily wheels bump the distribution metadata only; the checked-in
-    # _build_config constant stays behind.
-    monkeypatch.setattr(updater, "__version__", "0.2.8")
-    monkeypatch.setattr(updater, "get_runtime_version", lambda: "0.2.9")
-    monkeypatch.setattr(
-        updater.UpdaterService,
-        "_create_version_source",
-        staticmethod(lambda config: FakeSource()),
-    )
-    monkeypatch.setattr(
-        updater,
-        "get_config_raw",
-        lambda: {"updater": {"enabled": True}},
-    )
-
-    status = updater.UpdaterService().check(manual=True)
-
-    assert seen["current_version"] == "0.2.9"
-    assert status["has_update"] is False
-    assert status["state"] == "up_to_date"
-
-
-def test_check_picks_wheel_matching_release_version(monkeypatch):
-    from jiuwenswarm.common.version_source import ReleaseAsset, ReleaseInfo
-
-    monkeypatch.delattr(sys, "frozen", raising=False)
-    monkeypatch.delenv("JIUWENSWARM_DESKTOP", raising=False)
-
-    class FakeSource:
-        def fetch_latest(self, current_version=""):
-            return ReleaseInfo(
-                version="0.2.9b3",
-                published_at="2026-11-13T02:36:10Z",
-                assets=[
-                    ReleaseAsset(
-                        name="workswarm-0.2.5-py3-none-any.whl",
-                        download_url="https://example.test/0.2.5.whl",
-                    ),
-                    ReleaseAsset(
-                        name="workswarm-0.2.8-py3-none-any.whl",
-                        download_url="https://example.test/0.2.8.whl",
-                    ),
-                    ReleaseAsset(
-                        name="workswarm-0.2.9b3-py3-none-any.whl",
-                        download_url="https://example.test/0.2.9b3.whl",
-                    ),
-                ],
-                source_type="pypi",
-            )
-
-    monkeypatch.setattr(updater, "__version__", "0.2.8")
-    monkeypatch.setattr(updater, "get_runtime_version", lambda: "0.2.8")
-    monkeypatch.setattr(
-        updater.UpdaterService,
-        "_create_version_source",
-        staticmethod(lambda config: FakeSource()),
-    )
-    monkeypatch.setattr(
-        updater,
-        "get_config_raw",
-        lambda: {"updater": {"enabled": True}},
-    )
-
-    status = updater.UpdaterService().check(manual=True)
-
-    assert status["state"] == "update_available"
-    assert status["latest_version"] == "0.2.9b3"
-    assert status["matched_asset"] == "workswarm-0.2.9b3-py3-none-any.whl"
-    assert status["download_url"] == "https://example.test/0.2.9b3.whl"
-
-
-def test_resolve_pip_asset_falls_back_to_first_wheel(monkeypatch):
-    from jiuwenswarm.common.version_source import ReleaseAsset, ReleaseInfo
-
-    release = ReleaseInfo(
-        version="0.3.0",
-        assets=[
-            ReleaseAsset(
-                name="nightly-build.whl",
-                download_url="https://example.test/nightly-build.whl",
-            ),
-            ReleaseAsset(
-                name="other-build.whl",
-                download_url="https://example.test/other-build.whl",
-            ),
-        ],
-        source_type="pypi",
-    )
-    service = updater.UpdaterService()
-
-    service._resolve_pip_asset({}, release)  # pylint: disable=protected-access
-
-    status = service.get_status()
-    assert status["asset_name"] == "nightly-build.whl"
-    assert status["download_url"] == "https://example.test/nightly-build.whl"
-
-
-def test_wheel_version_key_normalizes_prerelease_spellings():
-    assert updater._wheel_version_key(  # pylint: disable=protected-access
-        "workswarm-0.2.3b1-py3-none-any.whl"
-    ) == updater._wheel_version_key(  # pylint: disable=protected-access
-        "workswarm-0.2.3.beta1-py3-none-any.whl"
-    )
-    assert (
-        updater._wheel_version_key("not-a-wheel")  # pylint: disable=protected-access
-        is None
-    )

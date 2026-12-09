@@ -122,6 +122,8 @@ export function LingganSquare({ query, onOpenPluginDetail }: LingganSquareProps)
       ) : (
         <div className="card-grid-auto" data-testid="connector-market-linggan-list">
           {visible.map((pkg) => {
+            const scopedName = /^(@[^/]+)\/(.+)$/.exec(pkg.name);
+            const title = scopedName?.[2] ?? pkg.name;
             const reference = `${pkg.name}@${pkg.version}`;
             const id = pkg.local?.id ?? imported[reference];
             const complete = isInstalled(pkg);
@@ -137,14 +139,15 @@ export function LingganSquare({ query, onOpenPluginDetail }: LingganSquareProps)
               labels.push(t('connectorMarket.linggan.installedVersion', { version: labelVersion }));
             }
             if (needsConnection) labels.push(t('connectorMarket.linggan.connectionRequired'));
+            if (scopedName) labels.push(scopedName[1]);
             const action = active
               ? (updateAvailable ? 'updating' : 'installing')
               : updateAvailable ? 'update' : complete ? 'installed' : 'install';
             return (
               <div key={pkg.name} data-testid="connector-market-linggan-card" data-variant={pkg.name}>
                 <PageCard
-                  avatar={{ name: pkg.name, testId: 'connector-market-linggan-avatar' }}
-                  title={pkg.name}
+                  avatar={{ name: title, testId: 'connector-market-linggan-avatar' }}
+                  title={title}
                   interactive
                   ariaLabel={t('connectorMarket.linggan.viewDetails', { name: pkg.name })}
                   onClick={() => id ? onOpenPluginDetail(id) : setPreview(pkg)}

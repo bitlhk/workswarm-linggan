@@ -558,7 +558,9 @@ test('switching protocol or provider resets a selection only when the new option
   assert.equal(await selectCurrentValue(reasoningSelect()), 'on');
   await click(document.querySelector('.settings-model-provider-select__trigger'));
   await click(
-    document.querySelector('[data-testid="settings-model-provider-select-option"][data-variant="custom_api:deepseek"]'),
+    [...document.querySelectorAll('[role="option"]')].find(
+      (node) => node.textContent.trim() === i18n.t('settingsPanel.models.vendors.deepseek'),
+    ),
   );
   assert.equal(document.querySelector('input[role="combobox"]').value, 'deepseek-v4-pro');
   assert.deepEqual(

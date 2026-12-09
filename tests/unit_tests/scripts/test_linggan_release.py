@@ -8,13 +8,13 @@ import pytest
 import yaml
 
 from scripts import build_config, linggan_release as delivery
-from jiuwenswarm.common import linggan_release as releases, version, updater
+from jiuwenswarm.common import linggan_release as releases, version, linggan_updater as updater
 
 
 def test_mainline_merge_keeps_independent_edition_version(tmp_path, monkeypatch):
     path = tmp_path / "pyproject.toml"
     text = (build_config.PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    path.write_text(text.replace('version = "0.2.9"', 'version = "0.3.0"', 1), encoding="utf-8")
+    path.write_text(text.replace('version = "0.2.10"', 'version = "0.3.0"', 1), encoding="utf-8")
     config = build_config.load_build_config(tmp_path)
     assert config.version == "0.3.0"
     assert config.release_version == "0.3.0-linggan-0.0.2"
@@ -28,21 +28,21 @@ def test_mainline_merge_keeps_independent_edition_version(tmp_path, monkeypatch)
 
 
 def test_release_identity_is_not_overridden_by_distribution_metadata(monkeypatch):
-    monkeypatch.setattr(version.metadata, "version", lambda _: "0.2.9")
+    monkeypatch.setattr(version.metadata, "version", lambda _: "0.2.10")
     monkeypatch.setattr(version, "get_runtime_build_date", lambda: "")
-    assert version.get_runtime_version() == "0.2.9"
-    assert version.get_runtime_version_label() == "0.2.9-linggan-0.0.2"
+    assert version.get_runtime_version() == "0.2.10"
+    assert version.get_runtime_version_label() == "0.2.10-linggan-0.0.2"
 
 
 @pytest.mark.parametrize("newer,older", [
-    ("0.2.9-linggan-0.0.10", "0.2.9-linggan-0.0.9"),
-    ("0.3.0-linggan-0.0.1", "0.2.9-linggan-9.0.0"),
+    ("0.2.10-linggan-0.0.10", "0.2.10-linggan-0.0.9"),
+    ("0.3.0-linggan-0.0.1", "0.2.10-linggan-9.0.0"),
 ])
 def test_release_order_keeps_both_versions(newer, older):
     assert releases.version_key(newer) > releases.version_key(older)
 
 
-@pytest.mark.parametrize("value", ["0.2.9", "0.2.9-linggan-0.0.1-extra", "Other-0.2.9-linggan-0.0.1"])
+@pytest.mark.parametrize("value", ["0.2.10", "0.2.10-linggan-0.0.1-extra", "Other-0.2.10-linggan-0.0.1"])
 def test_invalid_release_tag_is_rejected(value):
     with pytest.raises(ValueError):
         releases.version_key(value)
@@ -55,10 +55,10 @@ def test_private_release_uses_only_explicit_read_token(monkeypatch):
 
     def respond(request, timeout):
         requests.append(request)
-        return io.BytesIO(json.dumps({"tag_name": "0.2.9-linggan-0.0.2", "body": "changes"}).encode())
+        return io.BytesIO(json.dumps({"tag_name": "0.2.10-linggan-0.0.2", "body": "changes"}).encode())
 
     monkeypatch.setattr(releases, "urlopen", respond)
-    assert releases.fetch_latest_release()["latest_version"] == "0.2.9-linggan-0.0.2"
+    assert releases.fetch_latest_release()["latest_version"] == "0.2.10-linggan-0.0.2"
     assert requests[0].get_header("Private-token") == "specific-reader"
     assert "token" not in requests[0].full_url
 
@@ -92,10 +92,10 @@ def test_anonymous_read_does_not_reuse_global_gitcode_token(monkeypatch):
 
     def respond(request, timeout):
         assert not request.has_header("Private-token")
-        return io.BytesIO(b'{"tag_name":"0.2.9-linggan-0.0.1"}')
+        return io.BytesIO(b'{"tag_name":"0.2.10-linggan-0.0.1"}')
 
     monkeypatch.setattr(releases, "urlopen", respond)
-    assert releases.fetch_latest_release()["latest_version"] == "0.2.9-linggan-0.0.1"
+    assert releases.fetch_latest_release()["latest_version"] == "0.2.10-linggan-0.0.1"
 
 
 def test_collect_prepare_and_validate_real_files(tmp_path, monkeypatch):
@@ -110,7 +110,7 @@ def test_collect_prepare_and_validate_real_files(tmp_path, monkeypatch):
     delivery.prepare(tmp_path / "input", tmp_path / "output")
     manifest = delivery.validate_delivery(tmp_path / "output")
     assert len(manifest["packages"]) == 3
-    assert manifest["release_id"] == "0.2.9-linggan-0.0.2"
+    assert manifest["release_id"] == "0.2.10-linggan-0.0.2"
     package = tmp_path / "output" / manifest["packages"][0]["name"]
     package.write_bytes(b"corrupted")
     with pytest.raises(ValueError, match="verification"):
@@ -208,7 +208,7 @@ def test_gitcode_no_latest_response_is_not_reported_as_up_to_date(monkeypatch):
 
     monkeypatch.setattr(releases, "urlopen", missing)
     service = updater.UpdaterService()
-    service._update_status(latest_version="0.2.9-linggan-0.0.2")
+    service._update_status(latest_version="0.2.10-linggan-0.0.2")
     result = service.check()
     assert result["state"] == "no_release"
     assert result["has_update"] is False
@@ -217,11 +217,11 @@ def test_gitcode_no_latest_response_is_not_reported_as_up_to_date(monkeypatch):
 
 
 @pytest.mark.parametrize("latest,has_update", [
-    ("0.2.9-linggan-0.0.1", False),
-    ("0.2.9-linggan-0.0.0", False),
-    ("0.2.9-linggan-0.0.2", False),
-    ("0.2.9-linggan-0.0.3", True),
-    ("0.2.10-linggan-0.0.1", True),
+    ("0.2.10-linggan-0.0.1", False),
+    ("0.2.10-linggan-0.0.0", False),
+    ("0.2.10-linggan-0.0.2", False),
+    ("0.2.10-linggan-0.0.3", True),
+    ("0.2.11-linggan-0.0.1", True),
 ])
 def test_check_preserves_full_release_identity_without_automatic_download(monkeypatch, latest, has_update):
     monkeypatch.setattr(updater, "fetch_latest_release", lambda: {"latest_version": latest})
@@ -334,7 +334,7 @@ def test_release_backoff_blocks_manual_requests_and_resets_after_success(monkeyp
 
     monkeypatch.setattr(updater, "fetch_latest_release", limited)
     service = updater.UpdaterService()
-    service._update_status(latest_version="0.2.9-linggan-0.0.1", has_update=True)
+    service._update_status(latest_version="0.2.10-linggan-0.0.1", has_update=True)
     for delay in (60, 300, 900, 900):
         result = service.check(manual=True)
         assert result["check_unavailable_reason"] == "rate_limited"
@@ -344,7 +344,7 @@ def test_release_backoff_blocks_manual_requests_and_resets_after_success(monkeyp
         assert service.check(manual=True) == result
         assert len(calls) == count
         now[0] += delay
-    monkeypatch.setattr(updater, "fetch_latest_release", lambda: {"latest_version": "0.2.9-linggan-0.0.3"})
+    monkeypatch.setattr(updater, "fetch_latest_release", lambda: {"latest_version": "0.2.10-linggan-0.0.3"})
     assert service.check()["state"] == "update_available"
     now[0] += 10
     monkeypatch.setattr(updater, "fetch_latest_release", limited)
@@ -368,7 +368,7 @@ def test_concurrent_release_checks_do_not_duplicate_requests(monkeypatch):
     def respond():
         calls.append(True)
         assert service.check(manual=True)["state"] == "checking"
-        return {"latest_version": "0.2.9-linggan-0.0.1"}
+        return {"latest_version": "0.2.10-linggan-0.0.1"}
 
     monkeypatch.setattr(updater, "fetch_latest_release", respond)
     assert service.check()["state"] == "up_to_date"
@@ -381,7 +381,7 @@ def test_network_failure_clears_stale_release_without_exposing_details(monkeypat
 
     monkeypatch.setattr(updater, "fetch_latest_release", fail)
     service = updater.UpdaterService()
-    service._update_status(latest_version="0.2.9-linggan-0.0.1", has_update=True)
+    service._update_status(latest_version="0.2.10-linggan-0.0.1", has_update=True)
     result = service.check()
     assert result["state"] == "check_unavailable"
     assert result["check_unavailable_reason"] == "unavailable"
@@ -398,7 +398,7 @@ def test_settings_version_uses_release_identity_with_stale_installed_metadata(mo
     monkeypatch.setattr(config_service, "get_config_file", lambda: config_path)
     monkeypatch.setattr(config_service, "get_env_file", lambda: tmp_path / ".env")
     assert version.get_runtime_version() == "0.2.8"
-    assert config_service.get_panel()["app_version"] == "0.2.9-linggan-0.0.2"
+    assert config_service.get_panel()["app_version"] == "0.2.10-linggan-0.0.2"
 
 
 @pytest.mark.asyncio
@@ -424,7 +424,7 @@ async def test_gateway_registered_updater_handlers_use_linggan_composition(monke
         payload = channel.send_response.call_args.kwargs["payload"]
         assert payload["edition"] == "linggan"
         assert payload["update_mode"] == "browser"
-        assert payload["release_version"] == "0.2.9-linggan-0.0.2"
+        assert payload["release_version"] == "0.2.10-linggan-0.0.2"
         assert payload["release_page_url"] == "https://gitcode.com/hw_finance_cicd/WorkSwarm-linggan/releases"
         assert not payload.get("download_url")
 

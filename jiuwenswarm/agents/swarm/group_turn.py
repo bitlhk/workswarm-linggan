@@ -49,11 +49,81 @@ def reset_group_turn(token: Token) -> None:
     _CURRENT_TURN.reset(token)
 
 
+def _notified(session_id: str | None, message_id: str, member_name: str) -> bool:
+    """Whether the group's auto-reply judgement asked this member to answer the message."""
+    if not session_id:
+        return False
+    from jiuwenswarm.server.runtime.group_auto_reply import is_notified
+
+    return is_notified(session_id, message_id, member_name)
+
+
+def _coordinated(session_id: str | None, message_id: str, client_message_id: str, member_name: str) -> bool:
+    """Whether the judgement put this expert team into the message's joint organization.
+
+    Both facts are required: the decision names the member, and the
+    organization candidate that every later step reads was registered.
+    """
+    if not session_id:
+        return False
+    from jiuwenswarm.agents.swarm.group_route import candidate
+    from jiuwenswarm.server.runtime.group_auto_reply import organization_members
+
+    if member_name not in organization_members(session_id, message_id):
+        return False
+    item = candidate(session_id, client_message_id)
+    return item is not None and member_name in item["members"]
+
+
+def _verified_public_broadcast(
+    message: Any, meta: Any, trigger_id: str, member_name: str, team_name: str, session_id: str | None = None,
+    allowed_senders: set[str] | None = None,
+) -> bool:
+    """Accept only the persisted broadcast that addresses this member.
+
+    A member is addressed by a mention, a notification, or a joint decision
+    that includes it. Group-member senders are accepted only via explicit
+    mentions and never via notifications or joint organization decisions.
+    """
+    if message is None or not isinstance(meta, dict):
+        return False
+    if meta.get("type") != "group_chat" or message.team_name != team_name:
+        return False
+    if not message.broadcast:
+        return False
+    sender = message.from_member_name
+    is_user = sender == "user"
+    is_group_member = (
+        allowed_senders is not None
+        and isinstance(sender, str)
+        and sender in allowed_senders
+        and sender != member_name
+    )
+    if not is_user and not is_group_member:
+        return False
+    if message.message_id != trigger_id:
+        return False
+    client_message_id = meta.get("client_message_id")
+    if not isinstance(client_message_id, str) or not client_message_id.strip():
+        return False
+    mentions = meta.get("mentions")
+    if not isinstance(mentions, list):
+        return False
+    if not is_user:
+        return member_name in mentions
+    return (
+        member_name in mentions or _notified(session_id, trigger_id, member_name)
+        or _coordinated(session_id, trigger_id, client_message_id, member_name)
+    )
+
+
 def is_group_notice(part: str) -> bool:
     return _NOTICE.match(str(part)) is not None
 
 
-async def expand_public_group_inputs(parts: list[str], backend: Any, member_name: str) -> None:
+async def expand_public_group_inputs(
+    parts: list[str], backend: Any, session_id: str, member_name: str, group: dict | None = None,
+) -> None:
     """Normalize public broadcasts delivered by the ordinary mailbox handler.
 
     Only the outer envelope identifies a message; its body and archived
@@ -62,6 +132,11 @@ async def expand_public_group_inputs(parts: list[str], backend: Any, member_name
     """
     from openjiuwen.agent_teams.group_chat.handler import context_for
 
+    allowed_senders = {
+        item["member_name"]
+        for item in (group or {}).get("members", [])
+        if isinstance(item, dict) and isinstance(item.get("member_name"), str)
+    }
     for index, part in enumerate(parts):
         header = re.match(r'\A<team-inbound\b[^>]*>', str(part))
         if header is None:
@@ -71,11 +146,17 @@ async def expand_public_group_inputs(parts: list[str], backend: Any, member_name
         except ET.ParseError:
             parts[index] = "Group message notice.\nInvalid inbound envelope."
             continue
-        if attrs.get("from") != "user" or attrs.get("type") != "broadcast":
+        if attrs.get("type") != "broadcast":
             continue
-        # A failed lookup is public input with unknown identity, not an
-        # internal reminder that may keep the previous message binding.
-        parts[index] = "Group message notice.\nUnverified public broadcast."
+        sender = attrs.get("from")
+        if sender != "user" and sender not in allowed_senders:
+            continue
+        # Only user broadcasts fail closed on a lookup/verification failure so
+        # they cannot inherit an old binding. Group-member broadcasts that do
+        # not address this member (or are ordinary internal broadcasts) are left
+        # untouched instead of forcing an error turn.
+        if sender == "user":
+            parts[index] = "Group message notice.\nUnverified public broadcast."
         trigger_id = attrs.get("message_id")
         if not trigger_id:
             continue
@@ -83,15 +164,10 @@ async def expand_public_group_inputs(parts: list[str], backend: Any, member_name
             message = await backend.db.message.get_message(trigger_id)
             raw = getattr(message, "meta", None)
             meta = json.loads(raw) if isinstance(raw, str) else raw
-            if (message is None or not isinstance(meta, dict)
-                    or meta.get("type") != "group_chat"
-                    or message.team_name != backend.team_name
-                    or message.from_member_name != "user" or not message.broadcast
-                    or message.message_id != trigger_id
-                    or not isinstance(meta.get("client_message_id"), str)
-                    or not meta["client_message_id"].strip()
-                    or not isinstance(meta.get("mentions"), list)
-                    or member_name not in meta["mentions"]):
+            if not _verified_public_broadcast(
+                message, meta, trigger_id, member_name, backend.team_name, session_id,
+                allowed_senders=allowed_senders,
+            ):
                 continue
             parts[index] = await context_for(backend, member_name, message)
         except (OSError, ValueError, AttributeError, TypeError):
@@ -136,13 +212,27 @@ def _unaccepted_organization(turn: GroupTurn | None) -> bool:
     from jiuwenswarm.agents.swarm.group_route import candidate
 
     item = candidate(turn.session_id, turn.client_message_id)
-    if item is not None and item["owner_member"] == turn.member_name and item["status"] in {"pending", "chat", "clarification"}:
-        return True
+    if item is not None and item["owner_member"] == turn.member_name:
+        if item["status"] in {"pending", "chat", "clarification"}:
+            return True
     plan = recorded_organization_plan(turn.session_id, turn.member_name, turn.client_message_id)
     return (
         plan is not None and plan.get("status") in {"pending", "running"}
         and not organization_plan_accepted(turn.session_id, turn.client_message_id, turn.member_name)
     )
+
+
+def _new_organization_must_wait(
+    first: GroupTurn | None, current: GroupTurn | None, suspended: list,
+) -> bool:
+    """Hold a new organization while an admitted turn is still unfinished."""
+    if first is None or first.route != "organization":
+        return False
+    if _unaccepted_organization(current) and first.client_message_id != current.client_message_id:
+        return True
+    if current is None or current.route != "direct":
+        return False
+    return bool(suspended)
 
 
 def restore_suspended_organization(ctx: Any) -> None:
@@ -166,7 +256,7 @@ async def bind_consumed_group_turn(ctx: Any, backend: Any, session_id: str, memb
     from jiuwenswarm.agents.swarm.group_route import expand_route_notices
 
     await expand_route_notices(parts, backend, session_id, member_name)
-    await expand_public_group_inputs(parts, backend, member_name)
+    await expand_public_group_inputs(parts, backend, session_id, member_name, group=group)
     notice_parts = [part for part in parts if str(part).startswith(("群聊消息通知。", "Group message notice."))]
     if not notice_parts:
         # Internal reminders and interrupt answers do not introduce another
@@ -186,10 +276,7 @@ async def bind_consumed_group_turn(ctx: Any, backend: Any, session_id: str, memb
     state["suspended"][:] = [item for item in state["suspended"] if _unaccepted_organization(item[0])]
     current = ctx.extra.get(TURN_KEY)
     first = notices[0][1] if notices else None
-    if first is not None and first.route == "organization" and (
-        (_unaccepted_organization(current) and first.client_message_id != current.client_message_id)
-        or (current is not None and current.route == "direct" and state["suspended"])
-    ):
+    if _new_organization_must_wait(first, current, state["suspended"]):
         # Keep the model working on its admitted request until its proxy
         # handoff completes. A new Organization must not strand its predecessor.
         direct = next(((index, turn) for index, turn in notices if turn.route == "direct"), None)
@@ -229,7 +316,9 @@ async def bind_consumed_group_turn(ctx: Any, backend: Any, session_id: str, memb
         from openjiuwen.core.single_agent.rail.base import SteeringInput
 
         notice = parts[notices[0][0]]
-        state["notice"] = SteeringInput(notice, run_context=ctx.extra["run_context"]) if "run_context" in ctx.extra else notice
+        if "run_context" in ctx.extra:
+            notice = SteeringInput(notice, run_context=ctx.extra["run_context"])
+        state["notice"] = notice
 
 
 async def resolve_group_turn(
@@ -260,13 +349,32 @@ async def resolve_group_turn(
                 break
     except (OSError, ValueError, AttributeError, TypeError):
         return unknown("The triggering group message could not be verified.")
-    if message is None or message.get("sender") != "user":
+    members = {item["member_name"]: item for item in group.get("members", [])}
+    if message is None:
+        return unknown("The trigger is not a persisted user message.")
+    sender = message.get("sender")
+    is_user = sender == "user"
+    is_group_member = isinstance(sender, str) and sender in members and sender != member_name
+    if not is_user and not is_group_member:
         return unknown("The trigger is not a persisted user message.")
     mentions = message.get("mentions") or []
     client_id = message.get("client_message_id")
-    if member_name not in mentions or not isinstance(client_id, str) or not client_id:
+    if not isinstance(client_id, str) or not client_id:
         return unknown("The trigger does not address this member or lacks its stable identity.")
-    members = {item["member_name"]: item for item in group.get("members", [])}
+    if not is_user:
+        if member_name not in mentions:
+            return unknown("The trigger does not address this member or lacks its stable identity.")
+        # Member-to-member @mentions stay direct and never form a Team Organization.
+        return GroupTurn(session_id, member_name, client_id, "direct")
+    if member_name not in mentions:
+        # The Owner is woken by its notification, the other teams by the Owner's
+        # private notice; neither is mentioned.
+        if _coordinated(session_id, trigger, client_id, member_name):
+            return GroupTurn(session_id, member_name, client_id, "organization")
+        if not _notified(session_id, trigger, member_name):
+            return unknown("The trigger does not address this member or lacks its stable identity.")
+        # A notified member answers on its own; a notification alone never forms an organization.
+        return GroupTurn(session_id, member_name, client_id, "direct")
     selected = [members.get(name) for name in dict.fromkeys(mentions)]
     organization = len(selected) >= 2 and all(
         member is not None and member.get("kind") == "agent_group" for member in selected

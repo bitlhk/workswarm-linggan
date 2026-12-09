@@ -65,6 +65,9 @@ const button = () => document.querySelector('[data-testid="connector-market-ling
 test('displays metadata and installs the exact displayed version', async () => {
   await mount();
   assert.match(document.body.textContent, /Wealth assistant/);
+  assert.equal(document.querySelector('.entity-header__title').textContent, 'workswarm-wealth');
+  assert.deepEqual([...document.querySelectorAll('.entity-header__tags > [data-testid="entity-header-tag"]')]
+    .map(tag => tag.textContent), ['connectorMarket.linggan.latestVersion', '@studio']);
   await act(async () => button().click());
   assert.deepEqual(calls,[{path:'npm:linggan:@studio/workswarm-wealth@1.2.3'},{install:'wealth'}]);
   assert.match(button().textContent,/installed/);

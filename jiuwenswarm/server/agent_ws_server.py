@@ -16,12 +16,12 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Event as ThreadEvent
 from typing import Any, ClassVar, NamedTuple, Optional
 from weakref import WeakValueDictionary
 
 from openjiuwen.core.common.logging import server_logger
 from websockets.exceptions import ConnectionClosed as WebSocketConnectionClosed
-
 from agent_gateway.common.mode_matrix import (
     deprecate_mode,
     is_plan_mode,
@@ -48,6 +48,23 @@ from agent_gateway.common.ws_diagnostics import (
     format_ws_diagnostics,
 )
 from agent_gateway.common.ws_limits import AGENT_WS_MAX_MESSAGE_BYTES
+from e2a.constants import (
+    E2A_CANCEL_SOURCE_CLIENT_DISCONNECT,
+    E2A_INTERNAL_CANCEL_SOURCE_KEY,
+    E2A_WIRE_INTERNAL_METADATA_KEYS,
+)
+from e2a.models import E2AEnvelope
+from e2a.wire_codec import (
+    encode_agent_chunk_for_wire,
+    encode_agent_response_for_wire,
+    encode_json_parse_error_wire,
+)
+from e2a.gateway_normalize import (
+    E2A_FALLBACK_FAILED_KEY,
+    E2A_INTERNAL_CONTEXT_KEY,
+    E2A_LEGACY_AGENT_REQUEST_KEY,
+)
+
 from jiuwenswarm.agents.harness.code.prompt.plan_approval import (
     PLAN_MODE_EXITED_EVENT_TYPE,
 )
@@ -91,22 +108,6 @@ from jiuwenswarm.common.config import (
 )
 from jiuwenswarm.common.e2a.agent_compat import e2a_to_agent_request
 from jiuwenswarm.common.request_ext import lift_from_metadata, reset_ext
-from jiuwenswarm.common.e2a.constants import (
-    E2A_CANCEL_SOURCE_CLIENT_DISCONNECT,
-    E2A_INTERNAL_CANCEL_SOURCE_KEY,
-    E2A_WIRE_INTERNAL_METADATA_KEYS,
-)
-from jiuwenswarm.common.e2a.gateway_normalize import (
-    E2A_FALLBACK_FAILED_KEY,
-    E2A_INTERNAL_CONTEXT_KEY,
-    E2A_LEGACY_AGENT_REQUEST_KEY,
-)
-from jiuwenswarm.common.e2a.models import E2AEnvelope
-from jiuwenswarm.common.e2a.wire_codec import (
-    encode_agent_chunk_for_wire,
-    encode_agent_response_for_wire,
-    encode_json_parse_error_wire,
-)
 from jiuwenswarm.common.hooks_config import load_hooks_config
 from jiuwenswarm.common.sqlite_config import workspace_sqlite_journal_mode
 from jiuwenswarm.common.log_preview import preview_text
@@ -122,11 +123,13 @@ from jiuwenswarm.common.utils import (
     get_agent_root_dir,
     get_agent_sessions_dir,
     get_config_file,
+    get_domain_data_dir,
     get_user_workspace_dir,
     mask_sensitive,
 )
 from jiuwenswarm.common.version import get_runtime_version
 from jiuwenswarm.runtime import AgentRuntime
+from jiuwenswarm.runtime.service import is_stateless_method_request
 from jiuwenswarm.runtime.events import TERMINAL_ERROR_EVENT_TYPES, RuntimeEvent
 from jiuwenswarm.runtime.host_services import (
     install_runtime_push_handler,
@@ -135,7 +138,7 @@ from jiuwenswarm.runtime.host_services import (
 from jiuwenswarm.runtime.plan import PlanModeController
 from jiuwenswarm.runtime.session.model import AnswerInFlightError, NoControlTargetError
 from jiuwenswarm.runtime.client_tools import ClientToolAnswerMismatch
-from jiuwenswarm.runtime.interaction import USER_INTERACTION_EVENTS
+from jiuwenswarm.runtime.interaction import USER_INTERACTION_EVENTS, expired_permission_card_payload
 from jiuwenswarm.server.client_attachments import (
     CLIENT_ATTACH_REQ_METHODS,
     close_client_attachments,
@@ -184,6 +187,7 @@ from jiuwenswarm.server.personal_context.ws_handler import (
 from jiuwenswarm.server.jiuwenmate.web_adapter import JiuwenMateWebAdapter
 from jiuwenswarm.server.app_services import AppServices
 from jiuwenswarm.server.runtime.tokenizer_service import TokenizerService
+from jiuwenswarm.server.utils.stream_utils import build_manual_compact_state
 from jiuwenswarm.server.runtime.session.session_metadata import (
     build_server_push_message,
     get_all_sessions_metadata,
@@ -213,8 +217,8 @@ from jiuwenswarm.server.runtime.session.session_history import (
     wait_for_history_receipt,
 )
 from jiuwenswarm.server.runtime.agent_adapter.sysop_builder import (
+    build_adx_sandbox_status_view,
     build_filesystem_policy,
-    build_yuanrong_sandbox_status_view,
     effective_files_from_policy,
     find_auto_managed_match,
     find_nested_files_conflict,
@@ -239,13 +243,17 @@ from jiuwenswarm.server.runtime.gateway_adapter import (
 from jiuwenswarm.server.runtime.gateway_adapter.config_adapter import (
     reload_runtime_after_config_save,
 )
+from jiuwenswarm.extensions_v2.webui.adapter import WebUIDispatchAdapter
+from jiuwenswarm.extensions_v2.management.adapter import PackageManagementAdapter
 from jiuwenswarm.server.runtime.session.history_io import run_history_io
+from jiuwenswarm.server.runtime.session.workspace_files import SessionWorkspaceFiles
 from jiuwenswarm.server.runtime.video_task.server_adapter import VoiceTaskServerAdapter
 from jiuwenswarm.server.sandbox.jiuwenbox_runner import JiuwenBoxRunner
 from jiuwenswarm.server.utils.utils import is_team_params
 from jiuwenswarm.server.wire_truncate import (  # noqa: F401  — re-exported for tests / handlers
     _HISTORY_PAGE_SIZE,
     _HISTORY_RESTORABLE_ASSISTANT_EVENT_TYPES,
+    history_assistant_event_is_restorable,
     _HISTORY_WIRE_DEPTH_LIMIT,
     _HISTORY_WIRE_LIST_LIMIT,
     _HISTORY_WIRE_METADATA_STRING_LIMIT,
@@ -286,9 +294,15 @@ from jiuwenswarm.server.wire_truncate import (  # noqa: F401  — re-exported fo
     _workflow_run_meta,
     split_history_record_for_stream,
 )
+from jiuwenswarm.server.interrupt_intent import (
+    normalized_intent_request,
+    reject_interrupt_result_payload,
+    unknown_interrupt_intent_error,
+)
 from jiuwenswarm.server.ws_send import send_wire_payload
 
 logger = logging.getLogger(__name__)
+
 _MANUAL_COMPACT_PROCESSOR_TYPES = [
     "MessageSummaryOffloader",
     "RoundLevelCompressor",
@@ -412,41 +426,6 @@ def _is_session_prewarm_model_eligible(
     return requested in default_identifiers
 
 
-async def _reset_active_browser_runtimes_if_available(browser_move: Any) -> int:
-    """Reset active browser runtimes when supported by the installed SDK."""
-    reset_runtimes = getattr(
-        browser_move,
-        "reset_active_browser_runtimes",
-        None,
-    )
-    if not callable(reset_runtimes):
-        logger.warning(
-            "[AgentWebSocketServer] installed openjiuwen does not support "
-            "reset_active_browser_runtimes; restarting the local browser "
-            "runtime server only"
-        )
-        return 0
-    return await reset_runtimes()
-
-
-async def _reset_requested_browser_runtime_if_available(
-    browser_move: Any,
-    params: dict[str, Any],
-) -> int:
-    """Prefer an identity-scoped reset and retain compatibility with older SDKs."""
-    reset_runtime = getattr(browser_move, "reset_managed_browser_runtime", None)
-    display_mode = str(params.get("display_mode") or "").strip().lower()
-    profile_name = str(params.get("profile_name") or "").strip()
-    if callable(reset_runtime) and display_mode and profile_name:
-        return await reset_runtime(
-            browser_key=str(params.get("browser_key") or "").strip(),
-            profile_name=profile_name,
-            display_mode=display_mode,
-            browser_binary=str(params.get("browser_binary") or "").strip(),
-        )
-    return await _reset_active_browser_runtimes_if_available(browser_move)
-
-
 def _log_background_session_kvc_failure(task: asyncio.Task) -> None:
     """Log optional post-response KVC failures without changing session state."""
     if task.cancelled():
@@ -545,6 +524,7 @@ def _renew_server_plan_controller() -> PlanModeController:
 # 避免 ping_timeout 导致连接关闭。默认 10 秒，小于服务端 ping_timeout=20s。
 _STREAM_KEEPALIVE_INTERVAL_SECONDS = 10.0
 _STREAM_KEEPALIVE_STOP_TIMEOUT_SECONDS = 1.0
+_MEMORY_HTTP_START_TIMEOUT = 5.0
 # send_push 无活跃 Gateway 连接告警的汇总窗口（秒）
 _PUSH_NO_GATEWAY_WARN_INTERVAL_S = 30.0
 
@@ -919,14 +899,6 @@ Return ONLY a JSON object:
 """
 
 
-def _extract_compact_summary_processor(summary: str) -> str:
-    for line in str(summary or "").splitlines():
-        key, sep, value = line.partition(":")
-        if sep and key.strip().lower() == "processor":
-            return value.strip()
-    return ""
-
-
 def _is_restorable_history_record(record: Any) -> bool:
     """Coarsely filter records that the web history UI cannot use for pagination."""
     if not isinstance(record, dict):
@@ -958,7 +930,7 @@ def _is_restorable_history_record(record: Any) -> bool:
     event_type = record.get("event_type")
     if not event_type:
         return has_content
-    return event_type in _HISTORY_RESTORABLE_ASSISTANT_EVENT_TYPES
+    return history_assistant_event_is_restorable(record)
 
 
 def _todo_snapshot_session_fields(session_id: str) -> dict[str, str | None]:
@@ -1337,6 +1309,11 @@ class AgentWebSocketServer:
             plan_controller=_SERVER_PLAN_CONTROLLER,
         )
         self._agent_manager = self._runtime.agent_manager
+        self.session_workspace_files = SessionWorkspaceFiles(
+            snapshot=lambda channel_id, session_id: self._agent_manager.get_session_workspace_paths(
+                channel_id, session_id,
+            ),
+        )
         self._runtime_push_handler = None
         self._previous_runtime_push_handler = None
         self._runtime_services_started = False
@@ -1385,6 +1362,8 @@ class AgentWebSocketServer:
             DesignerAdapter(),
             HarmonyOSAdapter(),
             ConfigAdapter(on_config_saved=self._reload_after_config_save),
+            WebUIDispatchAdapter(),
+            PackageManagementAdapter(),
             MultimodalConfigAdapter(on_config_saved=self._reload_after_config_save),
             self._jiuwenmate_web,
         ):
@@ -1417,12 +1396,16 @@ class AgentWebSocketServer:
         self._jiuwenbox_runner = JiuwenBoxRunner.instance()
         # AgentServer 内唯一持有的进程内 PersonalContext Host；Context Rail 使用同一固定目录。
         self._personal_context_host = PersonalContextHostAPI(
-            home=get_user_workspace_dir() / ".personal_context",
+            home=get_domain_data_dir() / ".personal_context",
         )
         self._personal_context_start_task: asyncio.Task[None] | None = None
         self._sandbox_start_task: asyncio.Task[None] | None = None
         # checkpointer 后台预热任务 (start() 里 fire-and-forget, stop() 时 cancel)
         self._checkpointer_warmup_task: Optional[asyncio.Task] = None
+        self._memory_start_cancelled = ThreadEvent()
+        # 首次 /v1/search 的索引冷启动一次, 放在启动后台而不是首条用户消息里
+        self._memory_warmup_task: Optional[asyncio.Task] = None
+        self._team_session_reconcile_task: Optional[asyncio.Task] = None
         # MCP 连接缓存预热任务 (同上, 建 Runner.resource_mgr 供首轮对话命中)
         self._mcp_prewarm_task: Optional[asyncio.Task] = None
         # 图像模态探针重探任务 (模型配置变更时拉起, stop() 时 cancel)
@@ -1648,13 +1631,10 @@ class AgentWebSocketServer:
         try:
             # Disabled Flow still supports Skill discovery through the toolkit;
             # it does not need the heavy recovery service at process startup.
-            from jiuwenswarm.common.symphony_config import (
-                evolution_flow_enabled,
-                load_symphony_config,
-            )
+            from jiuwenswarm.common.symphony_config import load_symphony_config
 
             config = await asyncio.to_thread(load_symphony_config)
-            if not config.enabled or not evolution_flow_enabled(config):
+            if not config.orchestration.experience_enabled:
                 return True
             import importlib
 
@@ -1803,13 +1783,31 @@ class AgentWebSocketServer:
         # delay startup; ContextEngine is local-only and uses string fallback
         # if this task has not completed when the first context is created.
         async def _prepare_tokenizers() -> bool:
-            return await self._schedule_tokenizer_warmup(get_config(), reason="startup")
+            config = await asyncio.to_thread(get_config)
+            return await self._schedule_tokenizer_warmup(config, reason="startup")
 
         preparation.register("tokenizers", _prepare_tokenizers)
 
         # 端口已 listen, 后台预热 checkpointer, 不阻塞启动与握手.
         # _checkpointer_warmup_task 供 shutdown 时 cancel, 避免任务悬挂.
+        memory_start_cancelled = ThreadEvent()
+        self._memory_start_cancelled = memory_start_cancelled
+
         async def _start_runtime() -> None:
+            from jiuwenswarm.server.runtime.managed_memory_http import start_bundled_memory_http
+
+            async def start_memory() -> None:
+                try:
+                    await asyncio.to_thread(start_bundled_memory_http, cancelled=memory_start_cancelled)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("[AgentWebSocketServer] built-in memory HTTP startup failed (%s)",
+                                   type(exc).__name__)
+
+            memory_start = asyncio.create_task(start_memory(), name="memory-http-start")
+            try:
+                await asyncio.wait_for(asyncio.shield(memory_start), timeout=_MEMORY_HTTP_START_TIMEOUT)
+            except TimeoutError:
+                logger.warning("[AgentWebSocketServer] memory HTTP is still starting; continuing Runtime startup")
             retry_delay = 1.0
             while True:
                 try:
@@ -1850,6 +1848,35 @@ class AgentWebSocketServer:
                 # Optional imports, downloads and recovery may start only after
                 # the required Runtime/Heartbeat initialization succeeded.
                 preparation.mark_minimum_ready()
+
+                from jiuwenswarm.server.runtime.managed_memory_http import (
+                    warm_bundled_memory_http,
+                )
+
+                async def _warm_memory_after_start() -> None:
+                    # The 5s startup budget is not a readiness guarantee; wait
+                    # for the listener so a slow start still warms the index.
+                    try:
+                        await asyncio.shield(memory_start)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:  # noqa: BLE001 - memory startup is optional
+                        return
+                    await warm_bundled_memory_http()
+
+                self._memory_warmup_task = asyncio.create_task(
+                    _warm_memory_after_start(), name="memory-http-warmup",
+                )
+
+                from jiuwenswarm.enterprise.team.session_cleanup import (
+                    bind_startup_sweep,
+                    run_startup_sweep,
+                )
+
+                self._team_session_reconcile_task = asyncio.create_task(
+                    run_startup_sweep(), name="team-session-reconcile",
+                )
+                bind_startup_sweep(self._team_session_reconcile_task)
                 return
 
         self._checkpointer_warmup_task = asyncio.create_task(
@@ -2033,11 +2060,11 @@ class AgentWebSocketServer:
             endpoint = get_sandbox_endpoint()
             url = endpoint.get("url") or "http://127.0.0.1:8321"
             sandbox_type = endpoint.get("type") or "jiuwenbox"
-            # yuanrong 不需要本机 jiuwenbox 进程; 仅通过 config 启用 SysOperation。
-            if str(sandbox_type).strip().lower() == "yuanrong":
+            # ADX 工具环境不需要本机 jiuwenbox 进程; 仅通过 config 启用 SysOperation。
+            if str(sandbox_type).strip().lower() == "adx-environment":
                 logger.info(
-                    "[AgentWebSocketServer] sandbox.type=yuanrong, skipping "
-                    "jiuwenbox auto-start (YuanRong uses YR_* env + yr.init)"
+                    "[AgentWebSocketServer] sandbox.type=adx-environment, skipping "
+                    "jiuwenbox auto-start (tool lifecycle is managed through ADX)"
                 )
                 return
             raw_policy = endpoint.get("policy_file") or ""
@@ -2254,6 +2281,7 @@ class AgentWebSocketServer:
 
     async def _stop_main_services(self) -> None:
         """Stop AgentServer-owned services before optional host cleanup."""
+        self._memory_start_cancelled.set()
         # Runtime startup owns the preparation registry and heartbeat services.
         # Join it before releasing those resources, including a completed task
         # whose exception still needs to be retrieved.
@@ -2268,8 +2296,22 @@ class AgentWebSocketServer:
                 pass
             except Exception as exc:  # noqa: BLE001
                 logger.warning("[AgentWebSocketServer] checkpointer warmup stop failed: %s", exc)
+        memory_warmup = getattr(self, "_memory_warmup_task", None)
+        self._memory_warmup_task = None
+        if memory_warmup is not None:
+            if not memory_warmup.done():
+                memory_warmup.cancel()
+            try:
+                await memory_warmup
+            except asyncio.CancelledError:
+                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[AgentWebSocketServer] memory warm-up stop failed: %s", exc)
         close_client_attachments()
         await self._stop_recommendation_host()
+        from jiuwenswarm.server.runtime.memory_portal import close_memory_portal_services
+
+        await close_memory_portal_services()
         preparation = getattr(self, "_preparation_registry", None)
         if preparation is not None:
             await preparation.close()
@@ -2332,6 +2374,16 @@ class AgentWebSocketServer:
             await jiuwenmate_web.aclose()
         await self._heartbeat_runtime.stop()
         # 同理取消 MCP 连接缓存预热任务.
+        team_reconcile = self._team_session_reconcile_task
+        self._team_session_reconcile_task = None
+        if team_reconcile is not None and not team_reconcile.done():
+            team_reconcile.cancel()
+            try:
+                await team_reconcile
+            except asyncio.CancelledError:
+                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[AgentWebSocketServer] team reconcile cancel failed: %s", exc)
         mcp_prewarm = self._mcp_prewarm_task
         self._mcp_prewarm_task = None
         if mcp_prewarm is not None and not mcp_prewarm.done():
@@ -2381,6 +2433,9 @@ class AgentWebSocketServer:
         try:
             await closing_runtime.close()
             runtime_close_completed = True
+            policy_evolution = sys.modules.get("jiuwenswarm.server.runtime.moa_policy_evolution")
+            if policy_evolution is not None:
+                await policy_evolution.stop_policy_workers()
         except BaseException as exc:  # preserve cancellation until host cleanup
             if runtime_close_error is None:
                 runtime_close_error = exc
@@ -2394,6 +2449,12 @@ class AgentWebSocketServer:
             # unfinished two-phase provision still needs its original owner to
             # commit or abort it before shutdown can be retried.
             if runtime_close_completed or closing_runtime.closed:
+                from jiuwenswarm.server.runtime.managed_memory_http import managed_memory_http
+
+                try:
+                    await asyncio.to_thread(managed_memory_http.stop)
+                except Exception:  # noqa: BLE001
+                    logger.warning("[AgentWebSocketServer] managed memory HTTP shutdown failed")
                 # AgentRuntime is intentionally one-shot for process-style CLI
                 # commands. AgentServer historically supports start after stop,
                 # so prepare a fresh Runtime, manager and plan-state owner for
@@ -2425,6 +2486,8 @@ class AgentWebSocketServer:
                     DesignerAdapter(),
                     HarmonyOSAdapter(),
                     ConfigAdapter(on_config_saved=self._reload_after_config_save),
+                    WebUIDispatchAdapter(),
+                    PackageManagementAdapter(),
                     MultimodalConfigAdapter(on_config_saved=self._reload_after_config_save),
                     self._jiuwenmate_web,
                 ):
@@ -2780,13 +2843,23 @@ class AgentWebSocketServer:
         """Build every AgentServer Runtime through one product composition root."""
         from jiuwenswarm.runtime.session_lifecycle import RuntimeParticipantRegistry
         from jiuwenswarm.runtime.team_controller import process_team_controller
+        from jiuwenswarm.server.runtime.session.attach_notifications import (
+            ExtensionSessionAttachParticipant,
+        )
+        from jiuwenswarm.server.runtime.session.end_notifications import (
+            ExtensionSessionEndParticipant,
+        )
         from jiuwenswarm.server.runtime.session.kv_cache.kv_cache_application_owner import (
             get_kv_cache_application_owner,
         )
 
         owner = get_kv_cache_application_owner()
         self._kv_cache_application_owner = owner
-        registry = RuntimeParticipantRegistry()
+        self._session_association_participant = ExtensionSessionAttachParticipant()
+        registry = RuntimeParticipantRegistry(host_run_end=(ExtensionSessionEndParticipant(
+            release_attachments=self._session_association_participant.release_for_end,
+        ),))
+        registry.register_host_foreground(self._session_association_participant)
         lease = owner.attach_runtime(registry)
         return AgentRuntime(
             agent_manager=agent_manager,
@@ -3044,6 +3117,22 @@ class AgentWebSocketServer:
                 )
             return
 
+        from jiuwenswarm.server.front.protocol import unsupported_method_wire
+
+        if isinstance(data, dict):
+            method = data.get("method")
+            if method is None:
+                method = data.get("req_method")
+            error_wire = unsupported_method_wire(
+                method,
+                request_id=data.get("request_id"),
+                channel_id=data.get("channel") or data.get("channel_id"),
+            )
+            if error_wire is not None:
+                async with send_lock:
+                    await send_wire_payload(ws, error_wire)
+                return
+
         try:
             env = E2AEnvelope.from_dict(data)
         except Exception as parse_err:
@@ -3062,6 +3151,15 @@ class AgentWebSocketServer:
                 )
                 if not isinstance(legacy, dict):
                     raise ValueError("legacy_agent_request missing or not a dict")
+                error_wire = unsupported_method_wire(
+                    legacy.get("req_method"),
+                    request_id=legacy.get("request_id"),
+                    channel_id=legacy.get("channel_id"),
+                )
+                if error_wire is not None:
+                    async with send_lock:
+                        await send_wire_payload(ws, error_wire)
+                    return
                 request = _payload_to_request(legacy)
             else:
                 logger.info(
@@ -3309,7 +3407,7 @@ class AgentWebSocketServer:
             return False
         try:
             return (get_sandbox_startup_mode_explicit() == "internal"
-                    and str(get_sandbox_endpoint().get("type") or "jiuwenbox").strip().lower() != "yuanrong")
+                    and str(get_sandbox_endpoint().get("type") or "jiuwenbox").strip().lower() != "adx-environment")
         except Exception:  # noqa: BLE001 - an unknown backend retains its barrier
             return True
 
@@ -3317,6 +3415,52 @@ class AgentWebSocketServer:
         self, ws: Any, request: AgentRequest, send_lock: asyncio.Lock
     ) -> None:
         """Dispatch an already-parsed request. Used by Front after CONTROL_READY."""
+        if request.req_method == ReqMethod.TTS_SYNTHESIZE:
+            # The Gateway's voice extension owns synthesis. A missing handler
+            # can forward this call, but it must never start a chat turn.
+            wire = self._send_error_response(
+                ws, request, send_lock, "Text-to-speech is unavailable.", "METHOD_NOT_FOUND",
+            )
+            async with send_lock:
+                await send_wire_payload(ws, wire)
+            return
+        if request.req_method == ReqMethod.JIUWENMATE_CHANNEL_CONFIG_SYNC:
+            params = request.params if isinstance(request.params, dict) else {}
+            channels = params.get("channels")
+            try:
+                from jiuwenswarm.common.config import apply_channel_config_snapshot
+
+                applied = await asyncio.to_thread(apply_channel_config_snapshot, channels)
+                if applied:
+                    ok, payload = True, {"applied": True}
+                else:
+                    ok, payload = False, {
+                        "applied": False,
+                        "error": "channel snapshot was not applied",
+                        "code": "BAD_REQUEST",
+                    }
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "[AgentServer] channel config sync failed: %s",
+                    type(exc).__name__,
+                )
+                ok, payload = False, {
+                    "applied": False,
+                    "error": "channel config sync failed",
+                    "code": "INTERNAL_ERROR",
+                }
+            response = AgentResponse(
+                request_id=request.request_id,
+                channel_id=request.channel_id,
+                ok=ok,
+                payload=payload,
+                metadata=request.metadata,
+            )
+            async with send_lock:
+                await send_wire_payload(
+                    ws, encode_agent_response_for_wire(response, response_id=request.request_id)
+                )
+            return
         if request.req_method == ReqMethod.JIUWENMATE_FEISHU_PREPARE:
             params = request.params if isinstance(request.params, dict) else {}
             agent_id = params.get("agent_id")
@@ -3467,6 +3611,9 @@ class AgentWebSocketServer:
                 "session.list", "project.list", "project.info", "project.get_sessions",
                 "project.get_cron_sessions", "project.pinned_sessions", "chat.cancel",
                 "session.stop", "voice.task.checkpoint.ack", "recommendation.job",
+                # A released view only cleans up its existing association;
+                # its exact identity is checked even if the Session archived.
+                "session.detach",
             }
             # 仅广场/目录只读 RPC 跳过会话存活校验（#5886）。不要复用
             # _is_stateless_method_request：其前缀含 skills.toggle / rebuild 等写操作。
@@ -3518,6 +3665,15 @@ class AgentWebSocketServer:
                 return
             if request.req_method == ReqMethod.SESSION_SWITCH:
                 await self._handle_session_switch(ws, request, send_lock)
+                return
+            if request.req_method == ReqMethod.MODE_SET:
+                await self._handle_mode_set(ws, request, send_lock)
+                return
+            if request.req_method == ReqMethod.MODE_GET:
+                await self._handle_mode_get(ws, request, send_lock)
+                return
+            if request.req_method == ReqMethod.SESSION_DETACH:
+                await self._handle_session_detach(ws, request, send_lock)
                 return
             if request.req_method == ReqMethod.SESSION_PLAN_STATUS:
                 await self._handle_session_plan_status(ws, request, send_lock)
@@ -3639,6 +3795,12 @@ class AgentWebSocketServer:
                 return
             if request.req_method == ReqMethod.ORG_SNAPSHOT:
                 await self._handle_org_snapshot(ws, request, send_lock)
+                return
+            if request.req_method == ReqMethod.ORG_EXPERT_TEAMS_ADD:
+                from jiuwenswarm.server.context import build_ws_request_context
+                from jiuwenswarm.server.dispatch import try_dispatch
+
+                await try_dispatch(build_ws_request_context(self, ws, request, send_lock))
                 return
             if request.req_method == ReqMethod.COMMAND_ADD_DIR:
                 await self._handle_command_add_dir(ws, request, send_lock)
@@ -3852,7 +4014,30 @@ class AgentWebSocketServer:
                 await self._handle_agents_tools_list(ws, request, send_lock)
                 return
             if request.req_method == ReqMethod.CHAT_CANCEL:
+                request, intent = normalized_intent_request(request)
                 params = request.params if isinstance(request.params, dict) else {}
+                # 断连合成请求不是用户输入的 intent，跳过契约校验，确保连接断开后
+                # cleanup_client_disconnect_session_runtime 仍能执行清理。
+                if not self._is_client_disconnect_cancel_request(request):
+                    # 契约校验前置（早退分支也覆盖）：未知 intent 直接回错误应答、
+                    # 不做任何会话/任务操作。
+                    intent_error = unknown_interrupt_intent_error(intent)
+                    if intent_error:
+                        logger.error(
+                            "[AgentWebSocketServer] cancel: 拒绝未知 intent（未做任何会话操作）: session_id=%s intent=%s",
+                            request.session_id or "default",
+                            intent,
+                        )
+                        response = AgentResponse(
+                            request_id=request.request_id, channel_id=request.channel_id,
+                            ok=False,
+                            payload=reject_interrupt_result_payload(intent, intent_error),
+                        )
+                        async with send_lock:
+                            await send_wire_payload(
+                                ws, encode_agent_response_for_wire(response, response_id=request.request_id)
+                            )
+                        return
                 # Runtime owns exact execution cancellation for a
                 # target_request_id. Do not first terminate every response
                 # stream in the Session bucket.
@@ -3886,7 +4071,6 @@ class AgentWebSocketServer:
                     return
                 # 中断请求：根据 intent 决定是否取消流式任务
                 sid = request.session_id or "default"
-                intent = request.params.get("intent", "cancel") if isinstance(request.params, dict) else "cancel"
                 cleanup_after_cancel = self._is_client_disconnect_cancel_request(request)
 
                 # 只有 cancel/supplement 才取消流式任务
@@ -3986,6 +4170,15 @@ class AgentWebSocketServer:
             async with send_lock:
                 await send_wire_payload(ws, wire)
         except Exception as e:
+            if self._is_expired_web_permission_answer(request, e):
+                await self._send_runtime_event(
+                    ws, RuntimeEvent(
+                        request_id=request.request_id, channel_id=request.channel_id,
+                        session_id=request.session_id, payload=expired_permission_card_payload(),
+                        is_complete=True, ok=False,
+                    ), send_lock, streaming=True, sequence=0,
+                )
+                return
             logger.exception(
                 "[AgentWebSocketServer] 处理请求失败: request_id=%s: %s",
                 request.request_id,
@@ -4120,9 +4313,44 @@ class AgentWebSocketServer:
         ``_cancel_targeted_expert`` 的 "never the owner turn" 相悖。
         """
         params = request.params if isinstance(request.params, dict) else {}
-        if params.get("organization_owner_stop") is True or params.get("organization_stop") is True:
+        session_cancel = params.get("intent", "cancel") == "cancel" and bool(request.session_id)
+        if session_cancel:
+            # Colleague cancellation is additive: it must never block the existing
+            # expert / organization stop below, and groups without colleagues skip it.
+            try:
+                from jiuwenswarm.server.runtime.group_service import read_group
+
+                group = read_group(request.session_id)
+                if group is not None and any(item.get("kind") == "colleague" for item in group.get("members", [])):
+                    await self._jiuwenmate_web.stop_swarmchat_group(
+                        request.session_id, user_id=str(getattr(request, "user_id", "") or ""),
+                        channel_id=request.channel_id or "default",
+                    )
+            except Exception:
+                logger.warning(
+                    "[AgentWebSocketServer] SwarmChat colleague stop failed; continuing group cancel: session=%s",
+                    request.session_id, exc_info=True,
+                )
+        organization_stop = params.get("organization_owner_stop") is True or params.get("organization_stop") is True
+        targeted_stop = not organization_stop and self._is_targeted_expert_cancel_request(request)
+        scoped_stop = organization_stop or targeted_stop or bool(str(params.get("target_request_id") or "").strip())
+        if session_cancel and not scoped_stop and not self._is_client_disconnect_cancel_request(request):
+            # Also additive: a whole-group stop withdraws judgements and notifications nobody consumed yet.
+            try:
+                from jiuwenswarm.server.runtime import group_auto_reply
+                from jiuwenswarm.server.runtime.group_service import read_group
+
+                group = read_group(request.session_id)
+                if group is not None:
+                    await group_auto_reply.stop(group)
+            except Exception:
+                logger.warning(
+                    "[AgentWebSocketServer] Group auto-reply stop failed; continuing group cancel: session=%s",
+                    request.session_id, exc_info=True,
+                )
+        if organization_stop:
             resp = await self._cancel_organization(request)
-        elif self._is_targeted_expert_cancel_request(request):
+        elif targeted_stop:
             resp = await self._cancel_targeted_expert(request)
         else:
             from jiuwenswarm.server.runtime.organization_execution import owner_is_stopped, set_owner_stopped
@@ -4222,14 +4450,8 @@ class AgentWebSocketServer:
 
     @staticmethod
     def _is_stateless_method_request(request: AgentRequest) -> bool:
-        """Return True for prefix-matched read-only RPCs that skip adapter setup."""
-        return (
-            request.req_method is not None
-            and request.req_method.value.startswith(
-                ("skills.", "skilldev.", "plugins.", "symphony.",
-                 "agent_groups.", "agent_templates.", "plugin_packages.")
-            )
-        )
+        """Return True for RPCs that skip session adapter setup."""
+        return is_stateless_method_request(request)
 
     # Skill plaza / catalog reads that must work even when the chat session
     # attached by the UI has been permanently deleted (#5886). Write RPCs such
@@ -4880,6 +5102,11 @@ class AgentWebSocketServer:
                 error="target Session ownership changed before execution",
             )
 
+        from jiuwenswarm.enterprise.config.preferred_language import (
+            resolve_preferred_language_async,
+        )
+
+        preferred_lang = await resolve_preferred_language_async(stored_user_id or None)
         cross_session = {
             "message_id": record.message_id,
             "source_session_id": record.source_session_id,
@@ -4889,7 +5116,8 @@ class AgentWebSocketServer:
             "chain_id": record.chain_id,
             "parent_message_id": record.parent_message_id,
             "hop_count": record.hop_count,
-            "language": str(get_config().get("preferred_language") or "zh"),
+            "reply_requested": record.reply_requested,
+            "language": preferred_lang,
         }
         params: dict[str, Any] = {
             "query": record.content,
@@ -5987,6 +6215,35 @@ class AgentWebSocketServer:
                 ws, encode_agent_response_for_wire(response, response_id=request.request_id)
             )
 
+    async def _handle_session_detach(self, ws: Any, request: AgentRequest, send_lock: asyncio.Lock) -> None:
+        """Release one current view identity without ending its Session."""
+        params = request.params if isinstance(request.params, dict) else {}
+        participant = getattr(self, "_session_association_participant", None)
+        if participant is None:
+            ok, payload = False, {"error": "Session associations are not ready", "code": "NOT_READY"}
+        else:
+            try:
+                detached = await participant.detach(
+                    channel_id=request.channel_id,
+                    session_id=params.get("session_id"),
+                    view_id=params.get("view_id"),
+                    attachment_id=params.get("attachment_id"),
+                )
+                ok, payload = True, {
+                    "session_id": params["session_id"], "surface_id": params["view_id"],
+                    "attachment_id": params["attachment_id"], "detached": detached,
+                }
+            except ValueError as exc:
+                ok, payload = False, {"error": str(exc), "code": "BAD_REQUEST"}
+            except LookupError as exc:
+                ok, payload = False, {"error": str(exc), "code": "STALE_ATTACHMENT"}
+        response = AgentResponse(
+            request_id=request.request_id, channel_id=request.channel_id, ok=ok,
+            payload=payload, metadata=request.metadata,
+        )
+        async with send_lock:
+            await send_wire_payload(ws, encode_agent_response_for_wire(response, response_id=request.request_id))
+
     async def _handle_session_switch(self, ws: Any, request: AgentRequest, send_lock: asyncio.Lock) -> None:
         """Translate ``session.switch`` between WebSocket wire and Runtime."""
         params = request.params if isinstance(request.params, dict) else {}
@@ -6081,6 +6338,91 @@ class AgentWebSocketServer:
                             abort_exc,
                         )
 
+    async def _handle_mode_set(
+        self, ws: Any, request: AgentRequest, send_lock: asyncio.Lock,
+    ) -> None:
+        """Commit a Session's explicit execution mode."""
+        await self._answer_mode_request(ws, request, send_lock, commit=True)
+
+    async def _handle_mode_get(
+        self, ws: Any, request: AgentRequest, send_lock: asyncio.Lock,
+    ) -> None:
+        """Read the authoritative mode after an uncertain switch."""
+        await self._answer_mode_request(ws, request, send_lock, commit=False)
+
+    async def _answer_mode_request(
+        self, ws: Any, request: AgentRequest, send_lock: asyncio.Lock, *, commit: bool,
+    ) -> None:
+        """Validate one mode request, run it, and send its single response."""
+        from jiuwenswarm.runtime.service import SessionModeSwitchError
+        from jiuwenswarm.server.runtime.session.lifecycle import LifecycleError
+        from jiuwenswarm.server.runtime.session.session_metadata import MODE_SWITCH_CHANNELS
+
+        method = "mode.set" if commit else "mode.get"
+        params = request.params if isinstance(request.params, dict) else {}
+        session_id = str(request.session_id or "").strip()
+        user_id = str(request.user_id or "").strip()
+        try:
+            if request.channel_id not in MODE_SWITCH_CHANNELS:
+                raise SessionModeSwitchError(
+                    f"{method} is not available to channel {request.channel_id!r}",
+                    code="BAD_REQUEST",
+                )
+            if not session_id or str(params.get("session_id") or "").strip() != session_id:
+                raise SessionModeSwitchError("session_id is required", code="BAD_REQUEST")
+            if commit:
+                # A switch names the mode it replaces, so a client acting on a
+                # stale view gets MODE_CONFLICT instead of overwriting silently.
+                expected_mode = params.get("expected_mode")
+                if not isinstance(expected_mode, str) or not expected_mode.strip():
+                    raise SessionModeSwitchError("expected_mode is required", code="BAD_REQUEST")
+                mode = params.get("mode")
+                if not isinstance(mode, str):
+                    raise SessionModeSwitchError("mode is required", code="BAD_REQUEST")
+                async with self._mode_request_lock(session_id):
+                    runtime = self._execution_runtime()
+                    await runtime.start()
+                    payload = runtime.switch_session_mode(
+                        session_id=session_id,
+                        target_mode=mode,
+                        expected_mode=expected_mode,
+                        channel_id=request.channel_id,
+                        user_id=user_id,
+                    )
+            else:
+                async with self._mode_request_lock(session_id):
+                    payload = AgentRuntime.get_session_mode(
+                        session_id=session_id,
+                        channel_id=request.channel_id,
+                        user_id=user_id,
+                    )
+            ok = True
+        except (SessionModeSwitchError, LifecycleError) as exc:
+            ok, payload = False, {"error": str(exc), "code": exc.code}
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("[AgentWebSocketServer] %s failed: session=%s", method, session_id)
+            ok, payload = False, {"error": str(exc), "code": "INTERNAL_ERROR"}
+        response = AgentResponse(
+            request_id=request.request_id,
+            channel_id=request.channel_id,
+            ok=ok,
+            payload=payload,
+            metadata=request.metadata,
+        )
+        async with send_lock:
+            await send_wire_payload(ws, encode_agent_response_for_wire(response, response_id=request.request_id))
+
+    def _mode_request_lock(self, session_id: str) -> asyncio.Lock:
+        """Serialize mode reads after in-flight writes for one Session."""
+        locks = getattr(self, "_mode_request_locks", None)
+        if locks is None:
+            locks = WeakValueDictionary()
+            self._mode_request_locks = locks
+        lock = locks.get(session_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            locks[session_id] = lock
+        return lock
 
     async def _find_team_session_ids(self, team_name: str) -> list[str]:
         sessions_dir = get_agent_sessions_dir()
@@ -6695,21 +7037,9 @@ class AgentWebSocketServer:
                 )
             elif method == "project.lifecycle" and params.get("events"):
                 # Full-directory scan of lifecycle state: keep it off the loop.
-                payload = {"events": await asyncio.to_thread(lc.event_snapshots)}
+                payload = await asyncio.to_thread(lc.events_feed)
             elif method == "project.lifecycle" and params.get("inventory"):
-                from jiuwenswarm.server.runtime.session.project_store import (
-                    list_projects,
-                )
-                payload = {"projects": [dict(project_id=p.project_id,
-                            operation=lc.state("project", p.project_id).get("operation"))
-                            for p in list_projects(include_hidden=True, cache_bust=True)]}
-                known = {item["project_id"] for item in payload["projects"]}
-                directory = lc.get_agent_root_dir() / "lifecycle" / "resources"
-                for path in directory.glob("project_*.json"):
-                    operation = lc.read_json(path).get("operation") or {}
-                    project_id = operation.get("resource_id")
-                    if project_id and project_id not in known and operation.get("status") != "completed":
-                        payload["projects"].append(dict(project_id=project_id, operation=operation))
+                payload = await asyncio.to_thread(lc.inventory_feed)
             elif method == "project.lifecycle":
                 project_id = lc.validate_id(params.get("project_id"))
 
@@ -6877,6 +7207,25 @@ class AgentWebSocketServer:
         if react_agent is None:
             return None
         return (deep_agent, react_agent)
+
+    @staticmethod
+    def _is_expired_web_permission_answer(request: AgentRequest, error: Exception) -> bool:
+        if not isinstance(error, NoControlTargetError) or isinstance(error, AnswerInFlightError):
+            return False
+        if request.channel_id != "web" or not request.is_stream or request.req_method is not ReqMethod.CHAT_SEND:
+            return False
+        params = request.params or {}
+        answers = params.get("answers")
+        if params.get("source") != "permission_interrupt":
+            return False
+        if not isinstance(answers, list) or len(answers) != 1 or not isinstance(answers[0], dict):
+            return False
+        card_id = answers[0].get("card_id")
+        return (
+            isinstance(card_id, str) and 0 < len(card_id.strip()) <= 512
+            and card_id == params.get("request_id")
+            and resolve_request_runtime_mode(request).canonical_mode in {"agent.work.normal", "agent.code.normal"}
+        )
 
     @staticmethod
     def _send_error_response(ws: Any, request: AgentRequest,
@@ -7313,7 +7662,10 @@ class AgentWebSocketServer:
             timestamp = _dt.datetime.now().timestamp()
 
         try:
-            await run_history_io(append_history_record,
+            from jiuwenswarm.server.runtime.session.history_events import try_append_platform_history
+            from jiuwenswarm.server.runtime.session.session_history_ops import SessionHistoryError
+
+            record_kwargs = dict(
                 session_id=session_id,
                 request_id=request_id,
                 channel_id=channel_id,
@@ -7325,6 +7677,17 @@ class AgentWebSocketServer:
                 extra={"cron_failure_record": True, "error": str(content)}
                 if params.get("cron_failure_record") is True else None,
             )
+            handled, append_result = await try_append_platform_history(
+                record_kwargs, source="history.append_record",
+                idempotency_key=f"history.append_record:{request_id}:{role}",
+            )
+            if handled:
+                if append_result is None:
+                    raise SessionHistoryError("INVALID_MESSAGE")
+                if append_result.status == "rejected":
+                    raise SessionHistoryError("APPEND_REJECTED")
+            else:
+                await run_history_io(append_history_record, **record_kwargs)
             # Cron 失败补写可能落到尚未有标题的会话（会话分配失败的 run 写
             # 占位会话）。assistant 记录不触发 auto_title，这里按调用方传入
             # 的 title 回填空标题；已有标题（正常 run 的 auto_title）不覆盖。
@@ -7922,6 +8285,7 @@ class AgentWebSocketServer:
 
         snapshot: dict[str, Any] | None = None
         source = "empty"
+        runtime_available: bool | None = True if live_matches_request else None
         if live_matches_request:
             try:
                 snapshot = await monitor_handler.get_team_snapshot()
@@ -7936,18 +8300,34 @@ class AgentWebSocketServer:
             tasks = payload.get("tasks")
             return tasks if isinstance(tasks, list) else []
 
-        # 请求的 team 活着、但 session 级 monitor 不是它（多 team 并发的会话）：另开一个
-        # 精确绑定 (team_name, session_id) 的只读 monitor 读一次。单个 monitor 实例会读
-        # 全量成员/消息，会话一多就是 N 倍 DB 开销，所以只在"请求的 team 不是当前
-        # monitor"这个确实需要区分的场景才走这条路，且用完即弃。
-        if snapshot is None and requested_team_name and session_id:
+        # Resolve one exact identity for the runtime probe and DB fallback.
+        # A session monitor may belong to another Team; a replacement worker
+        # may have none. Probe only when the matching live board is missing.
+        snapshot_team_name = requested_team_name
+        if not snapshot_team_name and session_id:
+            snapshot_team_name = str(team_manager.get_active_team_name(session_id) or "").strip()
+            if not snapshot_team_name:
+                snapshot_team_name = str(
+                    (get_session_metadata(session_id) or {}).get("team_name") or ""
+                ).strip()
+        if snapshot is None and snapshot_team_name and session_id:
             try:
                 from openjiuwen.core.runner.runner import GLOBAL_RUNNER
 
                 scoped_monitor = await GLOBAL_RUNNER.get_agent_team_monitor(
-                    team_name=requested_team_name,
+                    team_name=snapshot_team_name,
                     session_id=session_id,
                 )
+                runtime_available = scoped_monitor is not None
+                if scoped_monitor is None:
+                    snapshot_getter = getattr(team_manager, "get_runtime_team_snapshot", None)
+                    pending = snapshot_getter().get(session_id, {}) if callable(snapshot_getter) else {}
+                    if (
+                        str(pending.get("team_name") or "").strip() == snapshot_team_name.strip()
+                        and pending.get("state") == "pending"
+                    ):
+                        # An admitted Team is still preparing its monitor.
+                        runtime_available = None
                 if scoped_monitor is not None:
                     scoped_snapshot = await TeamMonitorHandler(
                         scoped_monitor, session_id
@@ -7960,7 +8340,7 @@ class AgentWebSocketServer:
                     "[AgentWebSocketServer] team.snapshot (scoped live) failed: "
                     "session_id=%s team_name=%s error=%s",
                     session_id,
-                    requested_team_name,
+                    snapshot_team_name,
                     e,
                 )
 
@@ -7971,15 +8351,7 @@ class AgentWebSocketServer:
         # title/content. Fall back whenever live has no tasks.
         needs_db = snapshot is None or not _snapshot_tasks(snapshot)
         if needs_db and session_id:
-            team_name = requested_team_name
-            if not team_name:
-                team_name = str(
-                    team_manager.get_active_team_name(session_id) or ""
-                ).strip()
-            if not team_name:
-                team_name = str(
-                    (get_session_metadata(session_id) or {}).get("team_name") or ""
-                ).strip()
+            team_name = snapshot_team_name
             if team_name:
                 try:
                     db_snapshot = await TeamMonitorHandler.get_team_snapshot_from_db(
@@ -8003,19 +8375,39 @@ class AgentWebSocketServer:
                     snapshot = db_snapshot
                     source = "db"
 
+        # A replacement worker can read the old DB's busy/running rows without
+        # having restored any TeamAgent. Do not mutate those historical rows or
+        # infer completion from a ready worker. Expose the independent runtime
+        # probe and whether unfinished work needs an explicit recovery action.
+        unfinished = any(
+            isinstance(task, dict)
+            and task.get("status")
+            and task["status"] not in {"completed", "cancelled", "failed"}
+            for task in _snapshot_tasks(snapshot)
+        )
+        recovery_required = (
+            False if runtime_available else (
+                None if runtime_available is None or snapshot is None else unfinished
+            )
+        )
         payload = {
             **(snapshot or empty_payload),
             "members_source": source if snapshot is not None else "empty",
+            "members_live": source in {"live", "live-scoped"},
+            "runtime_available": runtime_available,
+            "recovery_required": recovery_required,
         }
         members = payload.get("members") if isinstance(payload, dict) else []
         tasks = _snapshot_tasks(payload if isinstance(payload, dict) else None)
         logger.info(
             "[AgentWebSocketServer] team.snapshot session_id=%s source=%s "
-            "tasks_count=%s members_count=%s",
+            "tasks_count=%s members_count=%s runtime_available=%s recovery_required=%s",
             session_id or "-",
             source if snapshot is not None else "empty",
             len(tasks),
             len(members) if isinstance(members, list) else 0,
+            runtime_available,
+            recovery_required,
         )
 
         resp = AgentResponse(
@@ -8100,7 +8492,10 @@ class AgentWebSocketServer:
                     _upsert(
                         active.team_name,
                         state=getattr(getattr(active, "state", None), "value", None) or "running",
-                        display_name=getattr(getattr(active.agent, "card", None), "name", None),
+                        display_name=(
+                            spec_metadata.get("display_name")
+                            or getattr(getattr(active.agent, "card", None), "name", None)
+                        ),
                         leader_id=getattr(backend, "leader_member_name", None),
                         organization_id=organization_id,
                         agent_group_name=spec_metadata.get("agent_group_name"),
@@ -8929,6 +9324,10 @@ class AgentWebSocketServer:
         tree-view buttons are greyed then), or no matching run
         is registered on the controller.
         """
+        from jiuwenswarm.common.i18n import t
+        from jiuwenswarm.enterprise.config.preferred_language import (
+            resolve_preferred_language,
+        )
         from jiuwenswarm.server.runtime.agent_adapter.team_helpers import (
             classify_swarmflow_control_miss,
             get_background_task_controller,
@@ -8963,7 +9362,12 @@ class AgentWebSocketServer:
                 request_id=request.request_id,
                 channel_id=channel_id,
                 ok=False,
-                payload={"error": "工作流控制不可用，发送一条消息唤醒团队后即可使用。"},
+                payload={
+                    "error": t(
+                        "enterprise.team.workflow_unavailable",
+                        language=resolve_preferred_language(),
+                    )
+                },
             )
         else:
             run_id = run_id.strip()
@@ -9257,40 +9661,42 @@ class AgentWebSocketServer:
             cursor_protocol and request_cursor is None
         ) or (not cursor_protocol and page_idx == 1)
         if is_initial_history_batch and isinstance(session_id, str) and session_id.strip():
-            todos = load_todo_snapshot_for_frontend(
+            todos = await asyncio.to_thread(
+                load_todo_snapshot_for_frontend,
                 session_id.strip(),
                 **_todo_snapshot_session_fields(session_id.strip()),
             )
-            todo_chunk = AgentResponseChunk(
-                request_id=request.request_id,
-                channel_id=request.channel_id,
-                payload={
-                    "event_type": "todo.updated",
-                    "todos": todos,
-                    "session_id": session_id.strip(),
-                },
-                is_complete=False,
-            )
-            wire_todo = encode_agent_chunk_for_wire(
-                todo_chunk,
-                response_id=request.request_id,
-                sequence=next_seq,
-            )
-            sent_todo = False
-            async with send_lock:
-                sent_todo = await send_wire_payload(ws, wire_todo)
-            if not sent_todo:
-                # chat timeline still finishes; log so oversized snapshots are visible.
-                logger.warning(
-                    "[AgentWebSocketServer] history todo.updated snapshot send failed "
-                    "(oversized or replaced): request_id=%s session_id=%s seq=%s "
-                    "todo_count=%s",
-                    request.request_id,
-                    session_id.strip(),
-                    next_seq,
-                    len(todos),
+            if todos is not None:
+                todo_chunk = AgentResponseChunk(
+                    request_id=request.request_id,
+                    channel_id=request.channel_id,
+                    payload={
+                        "event_type": "todo.updated",
+                        "todos": todos,
+                        "session_id": session_id.strip(),
+                    },
+                    is_complete=False,
                 )
-            next_seq += 1
+                wire_todo = encode_agent_chunk_for_wire(
+                    todo_chunk,
+                    response_id=request.request_id,
+                    sequence=next_seq,
+                )
+                sent_todo = False
+                async with send_lock:
+                    sent_todo = await send_wire_payload(ws, wire_todo)
+                if not sent_todo:
+                    # chat timeline still finishes; log so oversized snapshots are visible.
+                    logger.warning(
+                        "[AgentWebSocketServer] history todo.updated snapshot send failed "
+                        "(oversized or replaced): request_id=%s session_id=%s seq=%s "
+                        "todo_count=%s",
+                        request.request_id,
+                        session_id.strip(),
+                        next_seq,
+                        len(todos),
+                    )
+                next_seq += 1
 
         session_usage = None
         if not subagent_id and isinstance(session_id, str) and session_id.strip():
@@ -9483,6 +9889,16 @@ class AgentWebSocketServer:
                 execution_subject=execution_subject,
             )
             try:
+                # TODO(compact): Keep command.compact on its original path; extension integration is deferred.
+                # options = {"session_id": session_id, "return_state": True,
+                #            "processor_types": _MANUAL_COMPACT_PROCESSOR_TYPES}
+                # instructions = params.get("instructions")
+                # if instructions is not None:
+                #     if not isinstance(instructions, str):
+                #         raise ValueError("compact instructions must be a string")
+                #     options["instructions"] = instructions
+                # result_data = await agent.compress_context(**options)
+
                 result_data = await agent.compress_context(
                     session_id=session_id,
                     return_state=True,
@@ -9499,49 +9915,22 @@ class AgentWebSocketServer:
                     or ""
                 ).strip()
 
-                if result == "compressed" and stats:
-                    before_tokens = stats.get("raw_total_tokens", 0)
-                    after_tokens = stats.get("total_tokens", 0)
-                    if before_tokens > 0:
-                        rate = round((before_tokens - after_tokens) / before_tokens * 100, 1)
-                    else:
-                        rate = 0
-                    stats_summary = (
-                        f"\u2713 Context compacted: {after_tokens / 1000:.1f}K/"
-                        f"{before_tokens / 1000:.1f}K tokens ({rate:.1f}% saved)"
+                if result == "compressed" and summary:
+                    append_compact_history_records(
+                        session_id=session_id,
+                        request_id=request.request_id,
+                        channel_id=channel_id,
+                        summary=summary,
+                        timestamp=_dt.datetime.now().timestamp(),
+                        trigger="manual",
+                        stats=stats,
+                        mode=params.get("mode", "agent"),
                     )
-
-                    if summary:
-                        append_compact_history_records(
-                            session_id=session_id,
-                            request_id=request.request_id,
-                            channel_id=channel_id,
-                            summary=summary,
-                            timestamp=_dt.datetime.now().timestamp(),
-                            trigger="manual",
-                            stats=stats,
-                            mode=params.get("mode", "agent"),
-                        )
-                        compression_state_payload: dict[str, Any] = {
-                            **state,
-                            "event_type": "context.compression_state",
-                            "status": state.get("status") or "completed",
-                            "phase": state.get("phase") or "active_compress",
-                            "processor": state.get("processor") or _extract_compact_summary_processor(summary),
-                            "before": state.get("before") or {"tokens": before_tokens},
-                            "after": state.get("after") or {"tokens": after_tokens},
-                            "saved": state.get("saved") or {
-                                "tokens": before_tokens - after_tokens,
-                                "percent": rate,
-                            },
-                            "summary": stats_summary,
-                            "compact_summary": summary,
-                        }
-                        await self.send_push({
-                            "channel_id": channel_id,
-                            "session_id": session_id,
-                            "payload": compression_state_payload,
-                        })
+                    await self.send_push({
+                        "channel_id": channel_id,
+                        "session_id": session_id,
+                        "payload": build_manual_compact_state(state, summary, stats),
+                    })
 
                 # /compact runs outside the normal model-call stream, so the
                 # Core usage rail has no provider response from which to emit
@@ -9592,6 +9981,8 @@ class AgentWebSocketServer:
                     payload={
                         "result": result,
                         "stats": stats,
+                        # TODO(compact): Do not add extension decisions to the native command response yet.
+                        # **({"skip": result_data["skip"]} if result_data.get("skip") else {}),
                         **({"summary": summary} if summary else {}),
                         **({"compact_summary": summary} if summary else {}),
                     },
@@ -9633,6 +10024,11 @@ class AgentWebSocketServer:
 
             if agent is None:
                 raise ValueError("Failed to get agent")
+
+            # command.compact_partial 同 /compact、/btw：非 chat 通道 RPC 需先
+            # ensure_instance 懒构建根 DeepAgent，否则 self._instance 为 None 时
+            # 压缩逻辑直接 noop（误报"无需压缩"）。
+            await agent.ensure_instance()
 
             result_data = await agent.compact_partial(
                 session_id=session_id,
@@ -10274,23 +10670,25 @@ class AgentWebSocketServer:
             )
         if not probe_ok:
             logger.warning("[command.mcp] live-probe failed: %s", probe_reason)
+            from jiuwenswarm.common.mcp_config import (
+                PROBE_AUTH_REJECTED,
+                classify_probe_failure,
+            )
+            failure = classify_probe_failure(probe_reason)
             try:
                 from jiuwenswarm.server.runtime.mcp.registry import (
                     rollback_failed_connect,
                 )
-                rollback_failed_connect(name)
+                rollback_failed_connect(
+                    name, wipe_credentials=failure["code"] == PROBE_AUTH_REJECTED,
+                )
             except Exception as rollback_exc:  # noqa: BLE001
                 logger.warning("[command.mcp] rollback '%s' failed: %s", name, rollback_exc)
             return AgentResponse(
                 request_id=request.request_id,
                 channel_id=request.channel_id,
                 ok=False,
-                payload={
-                    "type": types.fail,
-                    "name": payload["name"],
-                    "error": probe_reason or "MCP live-connect probe failed",
-                    "code": "MCP_UNREACHABLE",
-                },
+                payload={**failure, "type": types.fail, "name": payload["name"]},
             )
         if not is_config_yaml:
             try:
@@ -10881,7 +11279,8 @@ class AgentWebSocketServer:
     ) -> None:
         """Handle ``mcp.list`` RPC: list marketplace MCPs (read-only).
 
-        filter: builtin(预置目录) | local(已连接预置 + 全部自定义)。兜底 builtin。
+        filter: builtin(单机广场) | hub(企业远端广场) | local(我的)。
+        单机省略时由 marketplace 默认 builtin；企业必须显式 hub|local。
         web 不转发此入口（网关本地已处理），保留只为语义对齐。
         """
         try:
@@ -10889,14 +11288,14 @@ class AgentWebSocketServer:
                 list_mcps_with_hub,
             )
             params = request.params or {}
-            filter_val = str(params.get("filter") or "builtin").strip().lower() or "builtin"
-            if filter_val not in ("builtin", "local"):
-                filter_val = "builtin"
+            filter_val = str(params.get("filter") or "").strip().lower() or None
             items = await list_mcps_with_hub(
                 filter_val,
                 cache_mode=params.get("cache_mode"),
                 refresh=params.get("refresh") is True,
                 query=str(params.get("query") or ""),
+                source_id=str(params.get("source_id") or "").strip() or None,
+                metadata=request.metadata if isinstance(request.metadata, dict) else None,
             )
             resp = AgentResponse(
                 request_id=request.request_id,
@@ -10926,7 +11325,11 @@ class AgentWebSocketServer:
             name = str(params.get("id") or params.get("name") or "").strip()
             if not name:
                 raise ValueError("mcp id or name is required")
-            item = await show_mcp_with_hub(name)
+            item = await show_mcp_with_hub(
+                name,
+                source_id=str(params.get("source_id") or "").strip() or None,
+                metadata=request.metadata if isinstance(request.metadata, dict) else None,
+            )
             if item is None:
                 raise KeyError(f"mcp '{name}' not found")
             # Connected MCP but ToolMgr returned no tools: fall back to a
@@ -11011,8 +11414,15 @@ class AgentWebSocketServer:
             from jiuwenswarm.server.runtime.mcp.marketplace import install_hub_mcp
             from jiuwenswarm.server.runtime.mcp.registry import CliConnectError
 
-            asset_id = str((request.params or {}).get("id") or "").strip()
-            item = await install_hub_mcp(asset_id)
+            params = request.params or {}
+            asset_id = str(params.get("id") or "").strip()
+            item = await install_hub_mcp(
+                asset_id,
+                source_id=str(params.get("source_id") or "").strip() or None,
+                version_id=str(params.get("version_id") or "").strip() or None,
+                package_name=str(params.get("package_name") or "").strip() or None,
+                metadata=request.metadata if isinstance(request.metadata, dict) else None,
+            )
             name = str(item.get("name") or "").strip()
             # Connect failure is non-fatal after a successful download.
             try:
@@ -11155,7 +11565,11 @@ class AgentWebSocketServer:
         self, name: str, *, rollback_on_probe_failure: bool = True
     ) -> dict[str, Any]:
         """Run the shared connect flow and return a frontend payload."""
-        from jiuwenswarm.common.mcp_config import discard_probed_mcp
+        from jiuwenswarm.common.mcp_config import (
+            PROBE_AUTH_REJECTED,
+            classify_probe_failure,
+            discard_probed_mcp,
+        )
         from jiuwenswarm.server.runtime.mcp.registry import (
             connect_mcp,
             was_connect_cancelled,
@@ -11183,23 +11597,22 @@ class AgentWebSocketServer:
             return {"type": "cancelled", "name": name}
         if not probe_ok:
             logger.warning("[mcp] probe failed for '%s': %s", name, probe_reason)
+            failure = classify_probe_failure(probe_reason)
             if rollback_on_probe_failure:
                 try:
                     from jiuwenswarm.server.runtime.mcp.registry import (
                         rollback_failed_connect,
                     )
-                    rollback_failed_connect(name)
+                    rollback_failed_connect(
+                        name,
+                        wipe_credentials=failure["code"] == PROBE_AUTH_REJECTED,
+                    )
                 except Exception as rollback_exc:  # noqa: BLE001
                     logger.warning(
                         "[mcp] rollback failed-probe entry '%s' failed: %s",
                         name, rollback_exc,
                     )
-            return {
-                "type": "connect_failed",
-                "error": "MCP live-connect probe failed",
-                "code": "MCP_UNREACHABLE",
-                "name": name,
-            }
+            return {"type": "connect_failed", **failure, "name": name}
         # Promote connecting state and sync skill-only credentials.
         try:
             from jiuwenswarm.server.runtime.mcp.state_store import (
@@ -11425,7 +11838,8 @@ class AgentWebSocketServer:
                     channel_id=request.channel_id,
                     ok=False,
                     payload={"type": "connect_failed", "name": name,
-                             "error": str(result.get("error", "")), "code": "MCP_AUTH_FAILED"},
+                             "error": str(result.get("error", "")),
+                             "code": result.get("code") or "MCP_AUTH_FAILED"},
                 )
             else:
                 resp = AgentResponse(
@@ -11694,7 +12108,11 @@ class AgentWebSocketServer:
         self, name: str, *, max_attempts: int = 200, delay: float = 1.0
     ) -> dict[str, Any]:
         """Poll locally stored OAuth credentials until the loopback callback lands."""
-        from jiuwenswarm.common.mcp_config import discard_probed_mcp
+        from jiuwenswarm.common.mcp_config import (
+            PROBE_AUTH_REJECTED,
+            classify_probe_failure,
+            discard_probed_mcp,
+        )
         from jiuwenswarm.server.runtime.mcp.oauth_flow import load_oauth_credentials
         from jiuwenswarm.server.runtime.mcp.registry import (
             complete_host_oauth_auth,
@@ -11719,11 +12137,15 @@ class AgentWebSocketServer:
                     logger.warning(
                         "[mcp] host OAuth probe failed for '%s': %s", name, probe_reason,
                     )
+                    failure = classify_probe_failure(probe_reason)
                     try:
                         from jiuwenswarm.server.runtime.mcp.registry import (
                             rollback_failed_connect,
                         )
-                        rollback_failed_connect(name)
+                        rollback_failed_connect(
+                            name,
+                            wipe_credentials=failure["code"] == PROBE_AUTH_REJECTED,
+                        )
                     except Exception as rollback_exc:  # noqa: BLE001
                         logger.warning(
                             "[mcp] rollback failed host-OAuth probe '%s': %s",
@@ -11732,7 +12154,8 @@ class AgentWebSocketServer:
                     return {
                         "type": "auth_failed",
                         "name": name,
-                        "error": f"MCP '{name}' rejected the authorization token",
+                        "error": failure["error"],
+                        "code": failure["code"],
                     }
                 try:
                     from jiuwenswarm.server.runtime.mcp.state_store import (
@@ -11974,8 +12397,8 @@ class AgentWebSocketServer:
         其他写动作通过 ``adapter.apply_sandbox_runtime_patch()`` 立即热更,
         不重建 agent.
 
-        当 ``sandbox.type=yuanrong`` 时仅允许 ``status`` (裸 ``/sandbox`` 查看
-        enabled/executor/mounts); 任意子指令一律拒绝。
+        当 ``sandbox.type=adx-environment`` 时仅允许 ``status`` (裸 ``/sandbox`` 查看
+        enabled/runtime/mounts); 任意子指令一律拒绝。
         """
         params = request.params or {}
         sub = str(params.get("sub", "status")).strip().lower() or "status"
@@ -11987,13 +12410,13 @@ class AgentWebSocketServer:
             _require_sandbox_supported()
             endpoint = get_sandbox_endpoint()
             sandbox_type = str(endpoint.get("type") or "").strip().lower()
-            if sandbox_type == "yuanrong":
+            if sandbox_type == "adx-environment":
                 if sub != "status":
                     raise ValueError(
-                        "sandbox.type=yuanrong: only /sandbox (view config) is "
+                        "sandbox.type=adx-environment: only /sandbox (view config) is "
                         "supported; subcommands are disabled"
                     )
-                payload = build_yuanrong_sandbox_status_view()
+                payload = build_adx_sandbox_status_view()
                 resp = AgentResponse(
                     request_id=request.request_id,
                     channel_id=request.channel_id,
@@ -12909,6 +13332,8 @@ class AgentWebSocketServer:
             await send_wire_payload(ws, wire)
 
     async def _handle_browser_runtime_restart(self, ws: Any, request: AgentRequest, send_lock: asyncio.Lock) -> None:
+        from jiuwenswarm.server.handlers.ops import _reset_requested_browser_runtime_if_available
+
         try:
             from openjiuwen.harness.tools import browser_move
 
@@ -13958,6 +14383,22 @@ class AgentWebSocketServer:
 
         try:
             params = request.params if isinstance(request.params, dict) else {}
+            from jiuwenswarm.server.handlers.acp_session import (
+                ACP_SESSION_EXTENSION,
+                native_acp_session_response,
+            )
+
+            if request.channel_id == "acp" and isinstance(params.get(ACP_SESSION_EXTENSION), dict):
+                payload = await native_acp_session_response(self._execution_runtime(), request)
+                resp = AgentResponse(
+                    request_id=request.request_id, channel_id=request.channel_id,
+                    ok=True, payload=payload,
+                )
+                wire = encode_agent_response_for_wire(resp, response_id=request.request_id)
+                async with send_lock:
+                    await send_wire_payload(ws, wire)
+                return
+
             client_capabilities = params.get("clientCapabilities", {})
             logger.info(
                 "[AgentServer] initialize clientCapabilities: %s",
@@ -14110,8 +14551,15 @@ class AgentWebSocketServer:
                     ).strip(),
                     model_name=str(params.get("model_name") or "").strip(),
                     model_selection=params.get("model_selection"),
+                    model_mode=params.get("model_mode"),
                     moa_enabled=params.get("moa_enabled"),
                     cron_id=str(params.get("cron_id") or "").strip(),
+                    client_app=str(params.get("client_app") or "").strip(),
+                    execution_profile=params.get("execution_profile", "default"),
+                    role_instructions=params.get("role_instructions", ""),
+                    npc_team=params.get("npc_team"),
+                    role_tools=params.get("tools"),
+                    npc_session=params.get("npc_session", False),
                 )
             )
             params.pop("_work_mode_explicit", None)
@@ -14134,6 +14582,13 @@ class AgentWebSocketServer:
                 "prewarm_hit": result.prewarm_hit,
                 "prewarm_status": result.prewarm_status,
             }
+            if result.session_equipment is not None:
+                payload["session_equipment"] = result.session_equipment
+            if result.execution_profile != "default":
+                payload["execution_profile"] = result.execution_profile
+                payload["mode"] = result.canonical_mode
+            if result.npc_session:
+                payload["npc_session"] = True
             if result.explicit_id_compatibility:
                 payload.update(
                     {

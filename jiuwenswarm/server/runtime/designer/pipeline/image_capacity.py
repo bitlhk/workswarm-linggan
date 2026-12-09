@@ -3,8 +3,8 @@
 
 The toolbar offers a ratio and a tier; the backend sends ``IMAGE_SIZES[tier][ratio]``
 as the model's width x height. Which tiers a model gets follows the vendor limits:
-Qwen-Image 3.0 accepts 512-2048 px per side, MiniMax-H3-Image takes 1K-4K (area at least 655,360 px), Seedream models take
-their documented tiers, vLLM-Omni serves 0.5K-2K, and anything else gets 1K.
+Qwen-Image 3.0 accepts 512-2048 px per side, and MiniMax-H3-Image takes 1K-4K (area at least 655,360 px).
+Seedream models take their documented tiers, vLLM-Omni serves 0.5K-2K, and anything else gets 1K.
 """
 
 from __future__ import annotations
@@ -44,11 +44,12 @@ _VLLM_OMNI = ImageModelCapacity(resolutions=("0.5K", "1K", "1.5K", "2K"), defaul
 
 def image_capacity_for(model_id: str, backend: str | None) -> ImageModelCapacity:
     """Tiers for a configured image model on its backend."""
-    from jiuwenswarm.agents.harness.common.tools.gen_toolkits import MINIMAX, VLLM_OMNI
+    from jiuwenswarm.agents.harness.common.tools.gen_toolkits import MINIMAX, OPENROUTER, VLLM_OMNI
 
     if backend == VLLM_OMNI:
         return _VLLM_OMNI
-    if backend is None:
+    # OpenRouter takes an aspect ratio, not pixel sizes, so tiers would have no effect.
+    if backend is None or backend == OPENROUTER:
         return _ONE_K
     key = re.sub(r"[^a-z0-9]+", "", (model_id or "").lower())
     if backend == MINIMAX or "minimaxh3image" in key or "h3image" in key:

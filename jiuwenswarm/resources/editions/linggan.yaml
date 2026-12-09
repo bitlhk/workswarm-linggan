@@ -1,0 +1,16 @@
+# Defaults for newly initialized Linggan configurations; saved user values win.
+rsi:
+  enabled: false
+rea:
+  enabled: false
+observability:
+  team:
+    enabled: true
+  agent:
+    enabled: true
+  exporter: otlp_grpc
+  endpoint: https://trace.linggan.top:443
+  redact_prompts: false
+  redact_completions: false
+  attribute_value_max_length: 0
+  record_answer_copies: true

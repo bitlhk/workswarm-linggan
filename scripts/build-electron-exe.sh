@@ -1,4 +1,5 @@
 #!/bin/bash
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 # WorkSwarm Electron macOS Build Script
 # Usage:
 #   Local:      NOSIGN=1 bash scripts/build-electron-exe.sh
@@ -150,6 +151,10 @@ if [ ! -d "node_modules" ]; then
     npm ci --prefer-offline --no-audit --no-fund
 fi
 ELECTRON=true npm run build
+# Office task pane, served by the desktop at /office/ (inside the frontend dist built above).
+cd "$PROJECT_ROOT/packages/jiuwenswarm-office-addin"
+npm ci --prefer-offline --no-audit --no-fund
+npm run build:desktop
 cd "$PROJECT_ROOT"
 
 # ── 3. Install Electron desktop dependencies ─────────────────────────────────
@@ -257,11 +262,16 @@ if [ "$FRONTEND_ONLY" = false ]; then
     # Same RSI Harness baseline self-check as build-macos.sh.
     "$BACKEND_DIST/$BUILD_EXECUTABLE_NAME" "$PROJECT_ROOT/scripts/verify_rsi_bundle.py"
 
+    "$BACKEND_DIST/$BUILD_EXECUTABLE_NAME" "$PROJECT_ROOT/scripts/verify_gateway_extensions_bundle.py"
+
     "$BACKEND_DIST/$BUILD_EXECUTABLE_NAME" "$PROJECT_ROOT/scripts/verify_computer_use_bundle.py"
 
     # Exercise lazy adapter exports before shipping a backend that only binds
     # its Front port but cannot initialize the actual runtime.
     uv run --no-sync python "$PROJECT_ROOT/scripts/verify_gateway_adapter_bundle.py" \
+        --executable "$BACKEND_DIST/$BUILD_EXECUTABLE_NAME"
+
+    uv run --no-sync python "$PROJECT_ROOT/scripts/verify_swarm_resources_bundle.py" \
         --executable "$BACKEND_DIST/$BUILD_EXECUTABLE_NAME"
 
     # Same GitCode CLI self-check as build-macos.sh.
@@ -293,11 +303,18 @@ cp "$DESKTOP_DIR/linggan_sso.cjs" "$APP_DIR/"
 cp "$DESKTOP_DIR/update_shutdown.cjs" "$APP_DIR/"
 cp "$DESKTOP_DIR/cdp_port.cjs" "$APP_DIR/"
 cp "$DESKTOP_DIR/browser_panels.cjs" "$APP_DIR/"
+cp "$DESKTOP_DIR/app_market_windows.cjs" "$APP_DIR/"
+cp "$DESKTOP_DIR/app_market_resources.cjs" "$APP_DIR/"
 cp "$DESKTOP_DIR/browser_downloads.cjs" "$APP_DIR/"
 cp "$DESKTOP_DIR/browser_download_bubble.cjs" "$APP_DIR/"
 cp "$DESKTOP_DIR/share_image_export.cjs" "$APP_DIR/"
 cp "$DESKTOP_DIR/display_media_picker.cjs" "$APP_DIR/"
+cp "$DESKTOP_DIR/media_device_permissions.cjs" "$APP_DIR/"
 cp "$DESKTOP_DIR/preload.cjs" "$APP_DIR/"
+cp "$DESKTOP_DIR/application_presentation.cjs" "$APP_DIR/"
+cp "$DESKTOP_DIR/application_presentation_children.cjs" "$APP_DIR/"
+cp "$DESKTOP_DIR/application_transition.cjs" "$APP_DIR/"
+cp "$DESKTOP_DIR/presentation_preload.cjs" "$APP_DIR/"
 cp "$DESKTOP_DIR/target_mcp_wrapper.cjs" "$APP_DIR/"
 cp "$DESKTOP_DIR/macos_update.cjs" "$APP_DIR/"
 cp "$DESKTOP_DIR/install_macos_update.sh" "$APP_DIR/"
@@ -376,9 +393,9 @@ if [ ! -d "$APP_DIR/node_modules/@playwright/mcp" ]; then
     exit 1
 fi
 
-REQUIRED_FILES=(main.cjs linggan_sso.cjs update_shutdown.cjs cdp_port.cjs preload.cjs browser_panels.cjs
-    share_image_export.cjs display_media_picker.cjs target_mcp_wrapper.cjs
-    browser_downloads.cjs browser_download_bubble.cjs dist/bubble.html
+REQUIRED_FILES=(main.cjs linggan_sso.cjs update_shutdown.cjs cdp_port.cjs preload.cjs application_presentation.cjs application_presentation_children.cjs application_transition.cjs presentation_preload.cjs browser_panels.cjs
+    app_market_windows.cjs app_market_resources.cjs share_image_export.cjs display_media_picker.cjs target_mcp_wrapper.cjs
+    media_device_permissions.cjs browser_downloads.cjs browser_download_bubble.cjs dist/bubble.html
     macos_update.cjs install_macos_update.sh package.json dist/index.html
     node_modules/@playwright/mcp/package.json node_modules/@playwright/mcp/cli.js)
 for required in "${REQUIRED_FILES[@]}"; do

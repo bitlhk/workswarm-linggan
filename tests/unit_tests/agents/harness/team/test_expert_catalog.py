@@ -105,7 +105,7 @@ async def test_catalog_does_no_blocking_file_io(roots: dict, monkeypatch: pytest
 
 @pytest.mark.asyncio
 async def test_group_allowlist_keeps_concurrent_request_contexts_separate(roots, monkeypatch):
-    from jiuwenswarm.enterprise.capabilities.experts import allowlist as package_allowlist
+    from jiuwenswarm.enterprise.capabilities.experts import request_packages as package_allowlist
 
     marketplace, local, _ = roots["agent_group"]
     for name in ("alpha", "beta"):
@@ -126,7 +126,7 @@ async def test_group_allowlist_keeps_concurrent_request_contexts_separate(roots,
 
 @pytest.mark.asyncio
 async def test_locate_group_denies_before_resolving_a_package(roots, monkeypatch):
-    from jiuwenswarm.enterprise.capabilities.experts import allowlist as package_allowlist
+    from jiuwenswarm.enterprise.capabilities.experts import request_packages as package_allowlist
 
     def denied(kind, name):
         raise ValueError("package not allowed")

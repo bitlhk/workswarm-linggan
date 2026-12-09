@@ -53,6 +53,26 @@ async def test_query_consumption_needs_no_outer_extra_or_permission_carrier(admi
 
 
 @pytest.mark.asyncio
+async def test_query_replaces_its_replayed_copy_without_dropping_an_older_identical_message(admission):
+    from jiuwenswarm.agents.harness.common.session_ops_service import _build_context_messages_from_history
+
+    a = admission
+    restored, _ = _build_context_messages_from_history([
+        {"role": "user", "channel_id": "web", "request_id": "older", "content": "你好"},
+        {"role": "assistant", "event_type": "chat.final", "content": "你好，有什么可以帮你？"},
+        {"role": "user", "channel_id": "web", "request_id": "current", "content": "你好"},
+    ])
+    a.ctx.context.set_messages(restored)
+    a.ctx.inputs.parts[:] = ["wrapped current query"]
+
+    await a.guard.on_user_message(a.ctx)
+
+    assert a.ctx.context.get_messages() == restored[:-1]
+    assert a.ctx.inputs.parts == ["wrapped current query"]
+    assert a.ctx.context.history_recovery_covered == {"current"}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("request_id", [None, 123, [], "", " ", "x" * 257])
 async def test_invalid_request_identity_never_enters_snapshot_coverage(admission, request_id):
     a = admission
@@ -210,6 +230,31 @@ async def test_only_a_continuation_result_installed_in_the_native_window_is_cove
     messages = restored.get_context(session_id=a.stored.sid).get_messages()
     assert len([message for message in messages if getattr(message, "tool_call_id", None) == call.id]) == 1
     assert len([message for message in messages if message.content == "UNCONSUMED-INPUT"]) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("replaced", [False, True])
+async def test_discarded_result_identity_does_not_cover_a_different_native_window(admission, replaced):
+    from jiuwenswarm.server.runtime.session import context_snapshot as snapshots
+    a = admission
+    call, discarded = continuation_result(a)
+    a.stored.write([user("queued", "UNCONSUMED-INPUT")])
+    await snapshots.save_context_snapshot(context_engine=a.engine, session=a.stored.session)
+    await a.guard.after_tool_call(a.ctx)
+    assert discarded.metadata["jiuwenswarm_request_ids"] == ["current"]
+    # Core may omit a result or substitute a tracker note after a rail fails.
+    # The snapshot owner must inspect the installed window, not the old object.
+    if replaced:
+        await a.ctx.context.add_messages([
+            AssistantMessage(content="", tool_calls=[call]),
+            ToolMessage(content="replacement result", tool_call_id=call.id),
+        ])
+    await a.stored.session.commit_interrupt()
+    saved = snapshots.load_checkpoint_snapshot(a.stored.sid, a.delegate.disk[snapshots.SNAPSHOT_KEY])
+    assert not saved.covered_requests and saved.cursor.offset == 0
+    assert not a.ctx.context.history_recovery_covered
+    assert not any("current" in (message.metadata or {}).get("jiuwenswarm_request_ids", [])
+        for message in saved.contexts["default_context_id"]["messages"])
 
 
 @pytest.mark.asyncio

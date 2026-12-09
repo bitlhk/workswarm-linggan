@@ -13,7 +13,7 @@ const BROWSER_SETTING_COMPONENTS = new Map<string, SimpleSettingComponent>([
 const LOCALE_SETTING_COMPONENTS = new Map<string, SimpleSettingComponent>([['preferred_language', 'select']]);
 
 export function isSettingsSource(value: unknown): value is SettingsSource {
-  return value === 'config' || value === 'browser' || value === 'locale' || value === 'personalContext' || value === 'multimodal';
+  return value === 'config' || value === 'browser' || value === 'locale' || value === 'multimodal' || value === 'personalContext';
 }
 
 export function isSettingsSourceKey(source: SettingsSource, key: string): boolean {

@@ -10,10 +10,11 @@ import { useSettingsServices } from '../../services/SettingsServicesProvider';
 import { OpenAIAccountSettings, useOpenAIAccountController } from './OpenAIAccountField';
 import { ModelNameField } from './ModelNameField';
 import { ModelProviderSelect } from './ModelProviderSelect';
+import { getPresetApiBasePlaceholder } from './modelVendorLabels';
 import {
   CUSTOM_VENDOR_SELECTION,
   OPENAI_ACCOUNT_SELECTION,
-  SEMANTIC_GATEWAY_PRESET,
+  SEMANTIC_GATEWAY_VENDOR,
   applyModelProtocol,
   applyVendorSelection,
   createModelDraft,
@@ -130,7 +131,7 @@ export function ModelDialog({
   const account = values.vendor_selection === OPENAI_ACCOUNT_SELECTION;
   const preset = findVendorPreset(catalog, values.vendor_selection);
   const custom = values.vendor_selection === CUSTOM_VENDOR_SELECTION;
-  const semanticGateway = preset?.vendor_key === SEMANTIC_GATEWAY_PRESET.vendor_key;
+  const semanticGateway = preset?.vendor_key === SEMANTIC_GATEWAY_VENDOR;
   const reasoning = values.vendor_selection && !custom
     ? resolveModelReasoning(catalog, preset, values.model_name, values.protocol)
     : null;
@@ -254,7 +255,7 @@ export function ModelDialog({
       aliasSyncedFromModelName.current = next.model_name.trim();
     }
     const nextPreset = findVendorPreset(catalog, selection);
-    if (nextPreset?.vendor_key === SEMANTIC_GATEWAY_PRESET.vendor_key) {
+    if (nextPreset?.vendor_key === SEMANTIC_GATEWAY_VENDOR) {
       const label = next.model_name;
       const existingNames = new Set(
         models.filter((entry) => entry !== model).map(getModelDisplayName),
@@ -438,17 +439,29 @@ export function ModelDialog({
       options: protocolOptions,
       onChange: (value) => updateProtocol(value as ModelProtocol),
     });
-    if (custom) {
+    if (custom || !preset?.api_base) {
       formItems.push({
         name: 'api_base',
         label: t('settingsPanel.fields.api_base.title'),
         component: 'input',
         required: true,
-        placeholder: t('settingsPanel.fields.api_base.placeholder'),
+        placeholder: preset
+          ? getPresetApiBasePlaceholder(preset.vendor_key, t)
+          : t('settingsPanel.fields.api_base.placeholder'),
         onChange: () => {
+          form.setFieldValue('kv_cache_affinity', false);
           connectionChanged.current = true;
           invalidateConnectionState();
         },
+      });
+    }
+    if (custom && values.protocol === 'openai') {
+      formItems.push({
+        name: 'kv_cache_affinity',
+        label: t('settingsPanel.models.affinityCapability'),
+        component: 'switch',
+        switchLabel: t('settingsPanel.models.affinityCapability'),
+        description: t('settingsPanel.models.affinityCapabilityDescription'),
       });
     }
     formItems.push({
@@ -480,7 +493,7 @@ export function ModelDialog({
     helpTips: t('settingsPanel.models.modelIdHint'),
     onChange: (_modelName, nextValues) => {
       invalidateConnectionState();
-      applyModelDraft(nextValues);
+      applyModelDraft({ ...nextValues, kv_cache_affinity: false });
     },
     onBlur: (_modelName, nextValues) => {
       const previous = aliasSyncedFromModelName.current;

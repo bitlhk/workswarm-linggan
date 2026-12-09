@@ -41,10 +41,10 @@ Both modes support debug tracing; they differ only in the dump directory and the
 
 | Mode | `/debug` | Local dump file | OTel config block |
 |------|----------|-----------------|-------------------|
-| `agent.plan` / `agent.fast` | ✅ | `~/.jiuwenswarm/.agent/traces/dump-agent-<session>.txt` | `agent_observability` |
-| `code.normal` / `code.plan` | ✅ | `~/.jiuwenswarm/.code/traces/dump-code-<session>.txt` | `agent_observability` |
+| `agent.plan` / `agent.fast` | ✅ | `~/.jiuwenswarm/.agent/traces/dump-agent-<session>.txt` | `observability.agent` |
+| `code.normal` / `code.plan` | ✅ | `~/.jiuwenswarm/.code/traces/dump-code-<session>.txt` | `observability.agent` |
 
-> Both modes share the export settings in `observability`. For a self-hosted Collector and Langfuse, see [Section 5](#5-local-file-mode-offline-upload-to-langfuse) and `deploy/observability/`.
+> Both modes share the same OTel backend stack (OTel Collector + Langfuse). See [Section 5](#5-local-file-mode-offline-upload-to-langfuse) and `deploy/observability/`.
 
 ---
 
@@ -131,13 +131,7 @@ debug_trace:
 
 ### 4.4 Reporting structured OTel traces
 
-New Swarm installations enable single-agent, Coding Agent, and Team tracing by default and send traces to `https://trace.linggan.top:443` over OTLP gRPC with TLS, without a token. Question, answer, and tool-call bodies are retained, with the SDK content length limit set to 0. Before storage, this Collector masks API keys, passwords, tokens, cookies, and other credentials using named fields and common credential expressions. Self-hosted Collectors need equivalent credential-masking rules. Existing user settings take precedence. Upgrades require explicit changes to the tracing, body-redaction, and length settings in the user configuration.
-
-Personal Web and desktop sessions record one `swarm.ui.answer.copy` span each time the Copy button successfully copies a completed assistant reply. If the reply history contains the original trace and root span IDs, the copy span is a child of that root and uses the same trace ID. Older replies without a saved parent still contribute to the copy count. Each copy span includes the session ID, existing history message ID, operation time, and `source_trace_id` when available. Reply and clipboard text are excluded. Count spans with this name to get the total number of copies.
-
-Copy events use the OTLP endpoint in `agent_observability` independently of `agent_observability.enabled`. Set `agent_observability.record_answer_copies: false` and restart the Gateway to disable copy events.
-
-The following examples cover self-hosted backends, local storage, and debugging.
+OTel supports four exporter modes — pick by whether you are always online:
 
 #### 4.4.1 OTLP gRPC → Collector → Langfuse (recommended, always-online)
 
@@ -148,11 +142,12 @@ cd deploy/observability
 docker-compose up -d
 ```
 
-Then configure (`agent_observability` for Agent/Code):
+Then configure (`observability.agent` for Agent/Code):
 
 ```yaml
-agent_observability:
-  enabled: true
+observability:
+  agent:
+    enabled: true
   exporter: otlp_grpc
   endpoint: http://localhost:4317
   sample_rate: 1.0
@@ -161,8 +156,9 @@ agent_observability:
 #### 4.4.2 OTLP HTTP → Langfuse direct (always-online, bypasses Collector)
 
 ```yaml
-agent_observability:
-  enabled: true
+observability:
+  agent:
+    enabled: true
   exporter: otlp_http
   endpoint: https://cloud.langfuse.com/api/public/otel/v1/traces
   langfuse_public_key: "pk-lf-xxx"
@@ -176,8 +172,9 @@ For when you cannot stay connected to a backend, or want to accumulate a batch o
 #### 4.4.4 console (quick verification)
 
 ```yaml
-agent_observability:
-  enabled: true
+observability:
+  agent:
+    enabled: true
   exporter: console
 ```
 
@@ -206,11 +203,12 @@ When you cannot (or don't want to) stay connected to a Collector, use the `file`
 
 ### 5.2 Step 1 — configure the file exporter
 
-Edit `~/.jiuwenswarm/config/config.yaml` (`agent_observability` covers both Agent and Code):
+Edit `~/.jiuwenswarm/config/config.yaml` (`observability.agent` covers both Agent and Code):
 
 ```yaml
-agent_observability:
-  enabled: true
+observability:
+  agent:
+    enabled: true
   exporter: file
   traces_dir: ""               # empty → default ~/.jiuwenswarm/.trace
   file_retention_days: 7       # stale .jsonl files are lazily pruned
@@ -384,25 +382,28 @@ debug_trace:
     redact_completions: false
 ```
 
-### 7.2 `agent_observability` — Agent / Code structured OTel
+### 7.2 `observability` — Agent / Code structured OTel
 
 ```yaml
-agent_observability:
-  enabled: true                    # single-agent observability master switch
-  exporter: otlp_grpc               # otlp_grpc / otlp_http / file / console
-  endpoint: https://trace.linggan.top:443 # OTLP gRPC + TLS
-  service_name: jiuwenswarm-agent   # OTel resource service.name
+observability:
+  agent:
+    enabled: false                  # single-agent switch (Team uses observability.team.enabled)
+  exporter: file                    # otlp_grpc / otlp_http / file / console
+  endpoint: http://localhost:4317   # OTLP endpoint (not needed for file/console)
+  service_name: jiuwenswarm         # OTel resource service.name
   sample_rate: 1.0                  # sampling rate (0.0-1.0)
-  redact_prompts: false             # retain prompt bodies
-  redact_completions: false          # retain completion bodies
-  attribute_value_max_length: 0     # 0 = no SDK content truncation
+  redact_prompts: false             # redact prompt content
+  redact_completions: false         # redact completion content
+  attribute_value_max_length: 10240 # max OTel attribute value length
   langfuse_public_key: ""           # Langfuse OTLP auth public key (needed for otlp_http direct)
   langfuse_secret_key: ""           # Langfuse OTLP auth secret key
   traces_dir: ""                    # file exporter output dir, default ~/.jiuwenswarm/.trace
   file_retention_days: 7            # file exporter retention in days
 ```
 
-> **How the two blocks relate**: `debug_trace` governs Agent/Code local text dumps; `agent_observability` governs Agent/Code OTel spans. Both share the same `deploy/observability` backend stack. The OTel provider is not gated by `agent_observability.enabled` alone: `debug_trace.<mode>.otel_enabled` lets a `/debug` run temporarily pull up Agent/Code OTel, and `trajectory_ui.enabled=true` also acts as an extra demand that pulls up the OTel provider while fully reusing `agent_observability`'s exporter / endpoint / sampling settings (see the `trajectory_ui` section comments in `jiuwenswarm/resources/config.yaml`).
+> The export fields (exporter / endpoint / sampling / redaction, ...) are shared by Team and Agent/Code. Legacy `agent_observability` / `team_observability` sections are migrated into this section automatically on upgrade.
+
+> **How the two blocks relate**: `debug_trace` governs Agent/Code local text dumps; `observability` (switch: `observability.agent.enabled`) governs Agent/Code OTel spans. Both share the same `deploy/observability` backend stack. The OTel provider is not gated by `observability.agent.enabled` alone: `debug_trace.<mode>.otel_enabled` lets a `/debug` run temporarily pull up Agent/Code OTel, and `trajectory_ui.enabled=true` also acts as an extra demand that pulls up the OTel provider while fully reusing the exporter / endpoint / sampling settings shared in the `observability` section (see the `trajectory_ui` section comments in `jiuwenswarm/resources/config.yaml`).
 
 ### 7.3 Resolution rules (debug_trace)
 
@@ -441,21 +442,6 @@ Secret-like fields (`password` / `token` / `api_key` / `authorization` / `cookie
 No. The whole mechanism is best-effort: any write failure is swallowed and warned about, never affecting the model run; in a non-debug state the subagent path is identical to having it disabled.
 
 ---
-
-## Trace source and request-root identity
-
-Swarm adds `agentops.source.name=workswarm`, `service.version` (the running
-WorkSwarm package version), and `agentops.source.schema_version=1` to exported
-spans. The schema version describes this application identity contract and is
-independent of the software version and Core trajectory schema. The current
-SDK exposes no custom Resource configuration, so Swarm writes these as span
-attributes through its existing processor.
-
-Single-agent and Team request roots report `gen_ai.agent.name=WorkSwarm-Finance`.
-Leader and expert child spans retain their actual Agent names. These fields do
-not require a signed-in account; verified `user.id` remains a separate root-only
-attribute. The change applies to new spans from processes using this code and
-does not update historical traces or change Team trace lifecycles.
 
 ## 9. Related Documentation
 

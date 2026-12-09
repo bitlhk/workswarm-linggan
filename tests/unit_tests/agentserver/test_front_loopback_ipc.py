@@ -285,6 +285,10 @@ async def test_auth_connection_limit_logs_once_and_preserves_credentials(monkeyp
 
 
 async def test_stopping_during_auth_reclaims_worker_and_listener(monkeypatch, harmony_runtime):
+    from jiuwenswarm.server.supervisor.identity import code_identity
+
+    # Observe authentication after computing the real dependency fingerprint.
+    await asyncio.to_thread(code_identity)
     monkeypatch.setenv("JIUWENSWARM_RUNTIME_IPC", "front_loopback")
     monkeypatch.setattr(worker_process, "build_worker_command", lambda *args, **kwargs:
                         [sys.executable, "-c", "import time; time.sleep(20)"])
@@ -341,7 +345,7 @@ async def test_attached_service_drains_dispatch_before_runtime_shutdown(monkeypa
             events.append("dispatch")
             await ws.send(json.dumps({"request_id": request.request_id, "is_stream": True,
                                       "body": {"event_type": "chat.delta", "content": "first"}}))
-            from jiuwenswarm.common.e2a.constants import E2A_WIRE_SERVER_PUSH_KEY
+            from e2a.constants import E2A_WIRE_SERVER_PUSH_KEY
 
             await ws.send(json.dumps({"request_id": request.request_id, "is_stream": True,
                                       "metadata": {E2A_WIRE_SERVER_PUSH_KEY: True},
@@ -355,7 +359,7 @@ async def test_attached_service_drains_dispatch_before_runtime_shutdown(monkeypa
         async def shutdown(self):
             events.append("runtime-shutdown")
 
-    async def load(_host, _port, _signals, dispatcher, loaded):
+    async def load(_host, _port, _signals, dispatcher, loaded, trace_state=None):
         runtime = Runtime()
         loaded["runtime"] = runtime
         await dispatcher.bind_runtime(runtime)

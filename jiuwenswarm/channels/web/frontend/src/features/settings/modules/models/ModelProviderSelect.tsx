@@ -9,7 +9,7 @@ import { Loading } from '../../../../components/ui';
 import {
   CUSTOM_VENDOR_SELECTION,
   OPENAI_ACCOUNT_SELECTION,
-  SEMANTIC_GATEWAY_PRESET,
+  SEMANTIC_GATEWAY_VENDOR,
   vendorSelectionKey,
   type ModelProtocol,
 } from './modelAdapters';
@@ -85,10 +85,12 @@ export function ModelProviderSelect({
   const [position, setPosition] = useState<ProviderMenuPosition | null>(null);
 
   const allOptions = useMemo<ProviderOption[]>(() => {
+    const semanticPreset = catalog.custom_api.find((preset) => preset.vendor_key === SEMANTIC_GATEWAY_VENDOR);
     const presets = groups.flatMap((group) =>
       group === 'other'
         ? []
         : catalog[group]
+            .filter((preset) => preset.vendor_key !== SEMANTIC_GATEWAY_VENDOR)
             .filter((preset) => protocol === 'openai' || preset.supports_anthropic)
             .map((preset) => ({
               kind: 'preset' as const,
@@ -99,11 +101,11 @@ export function ModelProviderSelect({
     );
     return [
       ...presets,
-      ...(includeSemanticGateway && groups.includes('other') ? [{
+      ...(includeSemanticGateway && semanticPreset && protocol === 'openai' && groups.includes('other') ? [{
         kind: 'preset' as const,
-        value: vendorSelectionKey(SEMANTIC_GATEWAY_PRESET.plan, SEMANTIC_GATEWAY_PRESET.vendor_key),
+        value: vendorSelectionKey(semanticPreset.plan, semanticPreset.vendor_key),
         plan: 'other' as const,
-        preset: SEMANTIC_GATEWAY_PRESET,
+        preset: semanticPreset,
       }] : []),
       ...(includeOpenAIAccount
         ? ([{ kind: 'account', value: OPENAI_ACCOUNT_SELECTION, plan: 'other' }] satisfies ProviderOption[])

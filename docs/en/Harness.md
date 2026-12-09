@@ -137,6 +137,8 @@ Different modes are an important runtime policy layer in Harness. `AgentMode` cu
 
 JiuwenSwarm supports plan approval for both single agents and teams in the Work and Code profiles. Finishing plan generation preserves the pending approval. Execute leaves plan mode and starts implementation; Skip ends only the current turn and keeps plan mode active; revision feedback continues planning. Background queries, such as asset lists and authorization status, neither switch plan mode nor emit plan-exit notifications.
 
+Web teams leave plan mode and start implementation in the same approval resume. A successful plan exit saves the session in normal mode.
+
 ### 3.5 Context & Memory: Context Engineering and Memory System
 
 Context & Memory ensures the model sees the right information at the right time. Harness uses an extended `SystemPromptBuilder` to manage static prompt sections, such as `identity`, `safety`, `skills`, `tools`, `todo`, `task_tool`, `memory`, `workspace`, `context`, `completion_signal`, and `verification_contract`.
@@ -253,6 +255,8 @@ JiuwenSwarm video tools use the separate `models.video` model configuration:
 - Local videos are encoded as data URLs; calls can limit `max_tokens`, `temperature`, and `timeout_seconds`.
 
 Multimodal model configuration can be passed explicitly or constructed from environment variables. `VisionModelConfig.from_env()` reads variables such as `VISION_API_KEY`, `VISION_BASE_URL`, and `VISION_MODEL`; `AudioModelConfig.from_env()` reads variables such as `AUDIO_API_KEY`, `AUDIO_BASE_URL`, `AUDIO_TRANSCRIPTION_MODEL`, and `AUDIO_QUESTION_ANSWERING_MODEL`. When `enable_read_image_multimodal=True`, reading an image through `read_file` can include native multimodal input. When it is disabled, `read_file` returns only image metadata and suggests using vision tools.
+
+In JiuwenSwarm, an omitted `react.enable_read_image_multimodal` or a legacy `null` is treated as `false`. Only an explicit `auto` enables probing. Environment values such as `true`, `false`, and `auto` are accepted as strings, with case and surrounding whitespace ignored.
 
 In JiuwenSwarm, Work and default Code share multimodal configuration resolution, tool construction, registration, and hot reload:
 

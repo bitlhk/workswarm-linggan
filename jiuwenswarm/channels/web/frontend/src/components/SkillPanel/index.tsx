@@ -1,4 +1,10 @@
+import { gatewayFetch } from '../../services/gatewayFetch';
 import { matchesAssetName } from '../../features/assetNameSearch';
+import {
+  AssetTransferError,
+  assetIssueKey,
+  exportAssetToLocalFile,
+} from '../../features/assetTransfer';
 import { CatalogCacheNotice } from '../marketplace/CatalogCacheNotice';
 /**
  * SkillPanel 组件
@@ -274,6 +280,7 @@ export function SkillPanel({
   const [enableFilterOpen, setEnableFilterOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [detailMenuOpen, setDetailMenuOpen] = useState(false);
+  const [exportingSkill, setExportingSkill] = useState(false);
   const [synthesizeTooltip, setSynthesizeTooltip] = useState<{ left: number; top: number } | null>(null);
 
   // 挂载/激活时序标记
@@ -491,7 +498,7 @@ export function SkillPanel({
           success: boolean;
           cancelled?: boolean;
           pending?: boolean;
-          skill?: { name: string };
+          skill?: { name: string; display_name?: string };
           detail?: string;
           detail_key?: string;
           message?: string;
@@ -544,7 +551,12 @@ export function SkillPanel({
         if (data.pending) {
           throw new Error(t('skills.errors.installFailedHint'));
         }
-        showMessage('success', t('skills.messages.installed', { name: data.skill?.name || skill.name }));
+        showMessage(
+          'success',
+          t('skills.messages.installed', {
+            name: skill.display_name || data.skill?.display_name || data.skill?.name || skill.name,
+          }),
+        );
         await fetchSkills();
       } catch (error) {
         console.error(error);
@@ -688,13 +700,14 @@ export function SkillPanel({
   }, []);
 
   // 新建会话并将技能选中到输入框：只有集群技能进集群模式，其余（普通技能、技能包等）固定单 agent
-  const handleGoToChat = useCallback((skillName: string, skillType?: string) => {
+  const handleGoToChat = useCallback((skillName: string, skillType?: string, resetAttachmentDrafts = false) => {
     window.dispatchEvent(
       new CustomEvent('jiuwen:new-conversation', {
         detail: {
           skillName,
           mode: skillType === 'swarm_skill' ? ('team' as const) : ('agent' as const),
           preserveDraft: true,
+          resetAttachmentDrafts,
         },
       }),
     );
@@ -733,7 +746,7 @@ export function SkillPanel({
       window.dispatchEvent(
         new CustomEvent('jiuwen:new-conversation', {
           detail: {
-            skillName: 'skill-creator',
+            skillName: 'workswarm-builtin',
             suffixText: t('skills.chatPrompts.editSkill'),
             secondSkillName: skillName,
             ...(skillType === 'swarm_skill' ? { mode: 'team' as const } : {}),
@@ -755,7 +768,7 @@ export function SkillPanel({
     window.dispatchEvent(
       new CustomEvent('jiuwen:new-conversation', {
         detail: {
-          skillName: 'skill-creator',
+          skillName: 'workswarm-builtin',
           suffixText: t('skills.chatPrompts.createSkill'),
           mode: 'agent' as const,
           metadata: { scene: 'create_skill' },
@@ -784,7 +797,7 @@ export function SkillPanel({
     async (file: File): Promise<string> => {
       const form = new FormData();
       form.append('file', file);
-      const uploadResp = await fetch('/file-api/skills/upload-temp', { method: 'POST', body: form });
+      const uploadResp = await gatewayFetch('/file-api/skills/upload-temp', { method: 'POST', body: form });
       const uploadData = await uploadResp.json();
       if (!uploadResp.ok || !uploadData.path) {
         throw createUploadError(uploadData.code, uploadResp.status);
@@ -794,15 +807,32 @@ export function SkillPanel({
     [createUploadError],
   );
 
+  /** 释放两阶段上传的临时文件；失败由服务端 TTL 兜底，不打断用户流程 */
+  const discardTempFile = useCallback(async (path: string) => {
+    try {
+      const response = await gatewayFetch('/file-api/skills/upload-discard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path }),
+      });
+      if (!response.ok) {
+        console.warn(`discard skill upload failed: HTTP ${response.status}`);
+      }
+    } catch (error) {
+      console.warn('discard skill upload failed', error);
+    }
+  }, []);
+
   /** 上传技能 .zip 包：先上传到临时目录，再通过 WebSocket 调用 skills.import_upload */
   const handleSkillUpload = useCallback(
     async (file: File) => {
       setActionTarget('import_local');
       setMessage(null);
       setMessageType(null);
+      let tempPath: string | undefined;
       try {
         // Step 1: 上传文件到服务端临时目录
-        const tempPath = await uploadTempFile(file);
+        tempPath = await uploadTempFile(file);
 
         // Step 2: 通过 WebSocket 调用 skills.import_upload
         const doImport = async (overwrite: boolean) => {
@@ -853,10 +883,22 @@ export function SkillPanel({
         console.error(error);
         showErrorToast(error, 'skills.errors.importFailedHint');
       } finally {
+        // 不等待释放请求，避免网络异常时把上传按钮的 loading 态拖住
+        if (tempPath) void discardTempFile(tempPath);
         setActionTarget(null);
       }
     },
-    [uploadTempFile, fetchSkills, fetchSkillDetail, t, withSession, showMessage, setMessage, setMessageType],
+    [
+      uploadTempFile,
+      discardTempFile,
+      fetchSkills,
+      fetchSkillDetail,
+      t,
+      withSession,
+      showMessage,
+      setMessage,
+      setMessageType,
+    ],
   );
 
   /** 知识转技能：先上传文件到临时目录（如有），再通过 WebSocket 调用 skills.create_from_knowledge */
@@ -980,6 +1022,33 @@ export function SkillPanel({
       setSearch(nextSearch);
     },
     [activeTab, enterpriseEdition, search, invalidateHubFetch, setMarketplaceSubView],
+  );
+
+  // 统一资产导出：assets.export → 短效链接下载保存；错误按 ASSET_* 契约码映射 i18n。
+  const handleExportSkill = useCallback(
+    async (skillName: string, skillType?: string) => {
+      if (!skillName || exportingSkill) return;
+      setExportingSkill(true);
+      showMessage('loading', t('skills.actions.exportingSkill', { name: skillName }));
+      try {
+        const result = await exportAssetToLocalFile({
+          kind: skillType === 'skillpack' ? 'skillpack' : 'skill',
+          local_id: skillName,
+        });
+        if (result.outcome === 'cancelled') {
+          showMessage('success', t('skills.actions.exportCancelled'));
+        } else {
+          showMessage('success', t('skills.actions.exportSuccess', { name: skillName }));
+        }
+      } catch (error) {
+        const key =
+          error instanceof AssetTransferError ? assetIssueKey(error.code) : assetIssueKey(error);
+        showMessage('error', t(key, { name: skillName }));
+      } finally {
+        setExportingSkill(false);
+      }
+    },
+    [exportingSkill, showMessage, t],
   );
 
   const handleUninstall = useCallback(
@@ -1484,6 +1553,7 @@ export function SkillPanel({
     [t],
   );
 
+  const graphRefreshDisabled = activeTab === 'graph' && (!isConnected || !symphonyEnabled || graphReading);
   const renderFixedHeader = () => (
     // 固定区（header/toolbar）：page-shell 限宽 1400px 居中，与下方滚动列共用内容线
     <div className="page-shell flex-none">
@@ -1512,11 +1582,9 @@ export function SkillPanel({
             }
           }}
           className={`flex items-center gap-2 py-1.5 rounded-lg text-sm text-text-weak ${
-            activeTab === 'graph' && graphReading
-              ? 'cursor-not-allowed opacity-70'
-              : 'hover:text-text'
+            graphRefreshDisabled ? 'cursor-not-allowed opacity-70' : 'hover:text-text'
           }`}
-          disabled={activeTab === 'graph' && graphReading}
+          disabled={graphRefreshDisabled}
           data-testid="skill-panel-refresh-btn"
         >
           <RefreshIcon className={`w-4 h-4 ${activeTab === 'graph' && graphReading ? 'animate-spin' : ''}`} />
@@ -1685,6 +1753,7 @@ export function SkillPanel({
     <SkillGraphTab
       isActive={isActive}
       isConnected={isConnected}
+      symphonyEnabled={symphonyEnabled}
       symphonySaving={symphonySaving}
       symphonyEnabledDraft={symphonyEnabledDraft}
       onUpdateSymphonyEnabled={(enabled) => void updateSymphonyEnabled(enabled)}
@@ -1778,6 +1847,8 @@ export function SkillPanel({
           onBack={handleBackOneLevel}
           onEditSkill={handleEditSkill}
           onUninstall={handleUninstall}
+          onExportSkill={handleExportSkill}
+          exportingSkill={exportingSkill}
           onToggleSkillDisabled={toggleSkillDisabled}
           onGoToChat={handleGoToChat}
           onOpenPackMember={handleOpenPackMember}

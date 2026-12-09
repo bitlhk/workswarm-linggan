@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import io
 import json
+import tempfile
 import re
 import tarfile
 import zlib
@@ -172,3 +173,65 @@ async def list_linggan_plugins() -> list[dict[str, str]]:
                     raise ValueError("Invalid Linggan platform catalog cursor.")
                 seen_cursors.add(cursor)
     return sorted(packages.values(), key=lambda package: package["name"])
+
+
+async def import_plugin_package_from_source(params: dict) -> dict:
+    """Accept a local path or a pinned npm reference on the plugin import RPC."""
+    from jiuwenswarm.server.runtime import extension_package_manager as packages
+
+    source = params.get("path") if isinstance(params, dict) else None
+    if not isinstance(source, str) or not source.startswith(NPM_IMPORT_PREFIX):
+        return await packages.import_plugin_package_checked(params)
+    with tempfile.TemporaryDirectory(prefix="jiuwenswarm_npm_plugin_") as tmp:
+        archive = Path(tmp) / "workswarm.zip"
+        linggan = source.startswith(LINGGAN_NPM_IMPORT_PREFIX)
+        prefix = LINGGAN_NPM_IMPORT_PREFIX if linggan else NPM_IMPORT_PREFIX
+        reference = source.removeprefix(prefix)
+        await download_workswarm_zip(reference, archive, linggan=linggan)
+        if not linggan:
+            return await packages.import_plugin_package_checked({"path": str(archive)})
+        name, version = parse_npm_reference(reference)
+        return await packages.import_plugin_package_checked(
+            {"path": str(archive)},
+            origin={"registry": "linggan", "package": name, "version": version},
+        )
+
+
+def local_linggan_packages() -> dict[str, dict]:
+    from jiuwenswarm.server.runtime import extension_package_manager as packages
+
+    root = packages.get_local_root(packages._PLUGIN_PACKAGE_KIND)
+    return {
+        entry["origin"]["package"]: entry
+        for entry in packages.read_plugin_marketplace_entries()
+        if isinstance(entry.get("origin"), dict)
+        and entry["origin"].get("registry") == "linggan" and isinstance(entry["origin"].get("package"), str)
+        and isinstance(entry["origin"].get("version"), str) and isinstance(entry.get("id"), str)
+        and entry.get("source") == "local" and (root / entry["id"]).is_dir()
+    }
+
+
+async def list_linggan_plugin_cards() -> list[dict]:
+    """Join the registry catalog to the current workspace's plugin state."""
+    from jiuwenswarm.server.runtime import extension_package_manager as packages
+
+    catalog = await list_linggan_plugins()
+    local_packages = local_linggan_packages()
+    for package in catalog:
+        entry = local_packages.get(package["name"])
+        if entry is None:
+            continue
+        package_id = entry["id"]
+        local_version = entry["origin"]["version"]
+        installed = bool(entry.get("installed"))
+        directory = packages.get_local_root(packages._PLUGIN_PACKAGE_KIND) / package_id
+        manifest = packages.read_package_manifest(directory) or {}
+        package["local"] = {
+            "id": package_id,
+            "version": local_version,
+            "installed": installed,
+            "connection_state": packages._package_connection_state(manifest, installed=installed),
+            "update_available": installed and is_npm_upgrade(local_version, package["version"]),
+        }
+    return catalog
+

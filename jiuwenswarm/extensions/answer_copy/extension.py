@@ -122,9 +122,19 @@ class AnswerCopyPlugin(ApplicationPluginExtension):
         self._provider: TracerProvider | None = None
 
     async def initialize(self, config: ExtensionConfig) -> None:
-        settings = config.config.get("agent_observability") or {}
-        if isinstance(settings, Mapping):
-            self._settings = settings
+        from jiuwenswarm.common.observability_config import (
+            observability_export_settings,
+            resolve_observability_section,
+        )
+
+        settings = resolve_observability_section(config.config)
+        if not settings:
+            # Gateway 0.1.1 stores its routing config separately from AgentServer.
+            # Copy feedback uses the same effective exporter as the conversation.
+            from jiuwenswarm.common.config import get_config
+
+            settings = resolve_observability_section(await asyncio.to_thread(get_config))
+        self._settings = observability_export_settings(settings)
 
     async def shutdown(self) -> None:
         if self._provider is not None:

@@ -16,6 +16,8 @@ files:
   - scripts/build-macos.sh
   - scripts/build-electron-exe.sh
   - tests/unit_tests/scripts/test_memory_bundle.py
+  - pyproject.toml
+  - uv.lock
 designs: []
 design_note: 按已确认的发布包故障进行局部打包修复，不改变 Memory 的公共接口或运行时配置契约。
 ---
@@ -82,6 +84,23 @@ ReuseBackend 也执行校验，FrontendOnly 保持原有跳过后端验证的语
 旧安装包不会因本仓源码修改自动修复。Memory 长期应评估将启动必需模块改为静态导入，并另行发布。
 
 
+## develop 分支同步（2026-11-18）
+
+基于 upstream/develop 的 371ddd7913bc0a947240f8ac9564a8f1e9073fb3 创建 20261118develop，
+迁移 release 修复时保留 develop 的原有 Office 收集和 macOS 签名配置，文档索引按 develop 的生成器重建。
+三个新增实现/测试文件与 release 内容一致。
+
+develop 原本将 JiuwenMemory 锁定为 0.2.0，缺少本次 0.2.1 视频装配契约。因此将 pyproject.toml 下限
+同步为 >=0.2.1，uv.lock 仅替换 Memory 包版本、官方发行摘要及对应 requirement 元数据；
+其余依赖结构经解析比较保持一致。uv lock --check --offline 通过（336 packages）。
+
+在隔离环境安装 develop 锁定的 e2a 和 agent-gateway，并确保当前虚拟环境的包优先于复用的旧依赖目录。
+Memory 回归、Gateway 冻结门禁回归及官方 SDK pin/extra 契约检查共 20 passed。
+此前因缺 e2a、以及旧 Gateway 在 PYTHONPATH 中优先导致的采集/两项子进程失败，已通过按基线准备环境后重跑解决。
+Memory 仍使用官方 0.2.1 发行缓存，其他未新装依赖继续复用已有环境；本次不是完整 uv sync 重建。
+本节不将 release 的定向冻结包结果扩展为 develop 的完整冻结/安装器验证。
+
+
 ## 检视与静态报告修订（2026-11-18）
 
 - 静态报告两项 G.EXP.04：将跨多行的模块清单生成器改为完整字面 tuple，将环境过滤字典推导改为普通 for；33 项模块内容、顺序及包根逐项比较不变，环境过滤回归通过。未运行格式化或静态检查工具，专有检查器结果仍需 CI 复核。
@@ -89,5 +108,3 @@ ReuseBackend 也执行校验，FrontendOnly 保持原有跳过后端验证的语
 - 新增五个桌面构建入口的门禁覆盖检查，并在 Windows 实际执行 batch 门禁片段，用 uv 替身验证成功继续、失败阻断和含空格路径传参；不运行完整安装器构建。
 - 检视第 3 条已按当前两分支核对：pyproject.toml 均为 JiuwenMemory>=0.2.1，uv.lock 均锁定 0.2.1。该意见对应先前旧候选，当前无需再修改依赖。
 - develop 的 Memory 与 Gateway 回归共 22 passed。独立只读复查确认常量及环境过滤语义不变，未发现行为缺陷；随后调整新增测试的导入顺序与参数换行。
-
-- release 分支的 Memory、Gateway 与 CLI 打包回归共 23 passed，uv lock --check --offline 通过；完整安装器未重建。

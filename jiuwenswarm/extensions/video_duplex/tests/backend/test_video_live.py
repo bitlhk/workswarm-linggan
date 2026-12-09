@@ -30,6 +30,7 @@ from jiuwenswarm.extensions.video_duplex.tests.backend.task_bridge_support impor
 )
 
 from jiuwenswarm.common.asr_client import AsrError
+from jiuwenswarm.common.schema.message import ReqMethod
 from jiuwenswarm.extensions.video_duplex.backend import (
     joyai_action_helper,
     joyai_provider,
@@ -268,7 +269,13 @@ async def test_video_runtime_remains_available_when_plugin_page_is_disabled(monk
 async def test_full_duplex_conversation_events_append_visible_session_history(monkeypatch) -> None:
     channel = _video_channel()
     records = []
-    monkeypatch.setattr(video_live, "append_history_record", lambda **record: records.append(record))
+
+    async def capture(_client, method, params, session_id, _owner, **_kwargs):
+        assert method is ReqMethod.VIDEO_CONVERSATION_APPEND
+        records.append({"session_id": session_id, **params})
+        return {}
+
+    monkeypatch.setattr(video_live, "task_agent_query", capture)
 
     await channel.handlers["video.conversation.append"](
         object(),
@@ -284,19 +291,19 @@ async def test_full_duplex_conversation_events_append_visible_session_history(mo
     )
 
     assert channel.responses[-1][1]["payload"] == {
+        "accepted": True,
         "persisted": True,
         "event_id": "event-1",
     }
     assert records == [{
         "session_id": "visible-session",
-        "request_id": "video-duplex-event-1",
-        "channel_id": "video_duplex",
+        "event_id": "event-1",
         "role": "assistant",
         "content": "这是全双工回答。",
         "timestamp": 1_700_000_000.25,
         "event_type": "chat.final",
         "extra": None,
-        "mode": "agent",
+        "wait_for_persistence": False,
     }]
 
 
@@ -305,8 +312,8 @@ async def test_full_duplex_history_rejects_new_session_placeholder(monkeypatch) 
     channel = _video_channel()
     monkeypatch.setattr(
         video_live,
-        "append_history_record",
-        lambda **_record: pytest.fail("placeholder session must not be persisted"),
+        "task_agent_query",
+        lambda *_args, **_kwargs: pytest.fail("placeholder session must not be persisted"),
     )
 
     await channel.handlers["video.conversation.append"](
@@ -329,7 +336,13 @@ async def test_full_duplex_history_rejects_new_session_placeholder(monkeypatch) 
 async def test_full_duplex_tool_answer_persists_its_presentation(monkeypatch) -> None:
     channel = _video_channel()
     records = []
-    monkeypatch.setattr(video_live, "append_history_record", lambda **record: records.append(record))
+
+    async def capture(_client, method, params, session_id, _owner, **_kwargs):
+        assert method.value == "video.conversation.append"
+        records.append({"session_id": session_id, **params})
+        return {}
+
+    monkeypatch.setattr(video_live, "task_agent_query", capture)
     for presentation in ("tool_result", "unknown", None):
         await channel.handlers["video.conversation.append"](
             object(), "history-request",
@@ -3950,7 +3963,6 @@ TOOL_CALL = {**THINKING, "seq": 2, "kind": "tool_call", "summary": "screenshot()
 @pytest.mark.parametrize("source", ["ask_user_interrupt", "permission_interrupt", "confirm_interrupt"])
 async def test_recovered_task_card_follows_original_runtime(tmp_path, monkeypatch, source):
     from unittest.mock import AsyncMock
-    from jiuwenswarm.common.schema.message import ReqMethod
     from jiuwenswarm.extensions.video_duplex.tests.backend.task_bridge_support import until
     from jiuwenswarm.extensions.video_duplex.backend import task_adapter
     from jiuwenswarm.extensions.video_duplex.backend.tasks import service as module

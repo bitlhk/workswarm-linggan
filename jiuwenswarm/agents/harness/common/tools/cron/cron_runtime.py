@@ -380,6 +380,11 @@ class _CronToolsCronBackend(CronToolBackend):
     async def run_now(self, job_id: str) -> str:
         run_result = await self._with_route(None, self._cron_tools.run_now(job_id))
         if isinstance(run_result, dict):
+            # CronTools 的 ack 形状是 {"action": ..., "data": {"run_id": ...}}；
+            # 顶层 run_id 仅兼容旧实现，未拿到 ack（data 为 None）时保持空串。
+            data = run_result.get("data")
+            if isinstance(data, dict):
+                return str(data.get("run_id") or run_result.get("run_id") or "")
             return str(run_result.get("run_id") or "")
         return str(run_result or "")
 
@@ -500,11 +505,14 @@ def _extract_legacy_params(
             at_raw = str(schedule.get("at") or "").strip()
             if at_raw:
                 try:
-                    from jiuwenswarm.runtime.cron.cron_expr import iso_to_seven_field_cron
-                    cron_expr = iso_to_seven_field_cron(at_raw, timezone=timezone)
+                    from jiuwenswarm.runtime.cron.cron_expr import iso_to_one_shot_cron
+                    # A DST fall-back instant may come back evaluated in UTC;
+                    # then the job must carry that timezone, not the local one.
+                    cron_expr, timezone = iso_to_one_shot_cron(at_raw, timezone=timezone)
                     logger.info(
-                        "[CronRuntimeBridge] _extract_legacy_params: converted kind=at '%s' to cron_expr='%s'",
-                        at_raw, cron_expr,
+                        "[CronRuntimeBridge] _extract_legacy_params: converted kind=at '%s' "
+                        "to cron_expr='%s' timezone='%s'",
+                        at_raw, cron_expr, timezone,
                     )
                 except Exception as conv_exc:
                     raise ValueError(

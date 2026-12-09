@@ -43,6 +43,7 @@ import './ServicesPanel.css';
 const POLL_INTERVAL_MS = 5000;
 /** 图谱节点数刷新间隔：stream_graph 为全量流式拉取，开销大于轻量状态轮询，独立用更长周期。 */
 const GRAPH_REFRESH_INTERVAL_MS = 15000;
+const MAX_VISIBLE_ITEM_ERRORS = 5;
 
 function runTimestampValue(value: string | null | undefined): number {
   const timestamp = value ? new Date(value).getTime() : Number.NEGATIVE_INFINITY;
@@ -576,9 +577,15 @@ const ServiceCard = memo(function ServiceCard({
   const lastRunCompleted = lastRunState === 'succeeded';
   const lastRunPartial = lastRunState === 'partial_succeeded';
   const lastRunCancelled = lastRunState === 'cancelled';
-  const errorText = resultRun?.last_error ?? lastError;
+  const itemErrors = lastRunState === 'failed' || lastRunPartial
+    ? (resultRun?.item_errors ?? []).slice(0, MAX_VISIBLE_ITEM_ERRORS)
+    : [];
+  const errorText = [
+    lastRunFailed ? resultRun?.last_error ?? lastError : null,
+    ...itemErrors.map((item) => `“${item.item_ref}” ${item.message}`),
+  ].filter(Boolean).join('\n');
   // 失败提示只在非采集/非停止时展示：采集中旧失败标记不应残留（与 statusKey 优先级一致）
-  const showFailedHint = !isStopping && !isCollecting && lastRunFailed && !!errorText;
+  const showFailedHint = !isStopping && !isCollecting && !!errorText;
 
   const statusKey = isStopping
     ? 'stateStopping'
@@ -614,11 +621,23 @@ const ServiceCard = memo(function ServiceCard({
             : null,
         ].filter(Boolean).join(' · ')
     : '';
-  const capacity = terminalRun ? resultRun.capacity_maintenance : undefined;
+  const usage = terminalRun && (lastRunCompleted || lastRunPartial) && resultRun.no_new_content !== true
+    ? resultRun.token_usage
+    : undefined;
+  let usageText = '';
+  if (usage?.total_tokens === null || (usage?.total_tokens === 0 && usage.incomplete)) {
+    usageText = t('personalContext.services.tokenUsageUnavailable');
+  } else if (usage && Number.isSafeInteger(usage.total_tokens) && usage.total_tokens >= 0) {
+    const total = usage.total_tokens;
+    const amount = total >= 1000 ? `${Number((total / 1000).toFixed(1))}K` : String(total);
+    usageText = t('personalContext.services.tokenUsage', { amount });
+  }
+  const capacity = terminalRun && resultRun.no_new_content !== true ? resultRun.capacity_maintenance : undefined;
   const resultText = [
     collectionResultText,
     capacity?.removed_count ? t('personalContext.services.capacityRemoved', { count: capacity.removed_count }) : '',
     capacity && capacity.status !== 'succeeded' ? t('personalContext.services.capacityIncomplete') : '',
+    usageText,
   ].filter(Boolean).join(' · ');
 
   const percent = progress?.progress_percent;

@@ -113,6 +113,10 @@ before deployment; never alias or copy grants from an older workbench by name.
 
 While startup configuration is loading, the navigation and a workspace skeleton remain visible behind a translucent waiting layer. The background cannot be operated and business pages remain unmounted until initialization succeeds, then the actual page appears automatically.
 
+Disabled external messaging channels, including Feishu, DingTalk and WeCom, do not load or prefetch their SDKs. Their SDKs load only when the corresponding channel is enabled. Plugins, connectors and MCP remain available.
+
+New Linggan configurations disable the RSI and reverse-engineering experimental entries by default. Users can enable them in Settings; upgrades preserve saved choices.
+
 ## MCP session expiry
 
 Session recovery defaults to enabled for Streamable HTTP servers in
@@ -132,3 +136,15 @@ disconnect passes a default 2.5-second teardown budget to the SDK, and Streamabl
 HTTP session-termination DELETE waits at most 1.5 seconds. Cancelling disconnect
 also stops the SDK connection owner. These cleanup limits are separate from the
 existing per-call deadlines and verified-expiry recovery rules.
+
+## Linggan configuration and telemetry on 0.2.10
+
+Edition defaults live in `jiuwenswarm/resources/editions/linggan.yaml`; the shared template remains unchanged from upstream. New installations use the edition defaults. Migration fills missing settings while preserving saved endpoints, switches, content policies and length limits. Non-Linggan builds and AgentOS deployments do not apply this overlay.
+
+Trace export, runtime plugin/connector versions and tool ownership remain available. Copy feedback also remains enabled by default: it associates identifiers with the original answer trace without sending copied text. With split Gateway configuration, feedback reads the conversation's effective telemetry settings. Set `observability.record_answer_copies: false` in user configuration to disable copy feedback.
+
+The backend vendor catalog supplies Semantic Gateway under Other, retaining `Auto-sr` and the default endpoint; users enter an API key and choose a context window. Desktop declaration and service-readiness retries share a 30-second budget and stop when the connection context changes. Frozen macOS backends initialize native TLS before application startup and fail on invalid certificate settings.
+
+## Bundled workbench integration
+
+The Linggan edition provides its account entry and gateway audit panel through the bundled native application extension `linggan-workbench`. It ships with desktop builds, has no entry or user-plugin toggle in My Extensions, and mounts its UI after the backend declares it available. Electron login, credential caching, and model, tool, and Trace runtime initialization retain their respective process boundaries.

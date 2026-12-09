@@ -366,8 +366,7 @@ class ArkSpecificInterestMatcher:
             later,
             provider_config=self._config.safe_provenance(),
         )
-        cached = await asyncio.to_thread(
-            self._cached_label,
+        cached = self._cached_label(
             earlier,
             later,
             request_id=request_id,
@@ -375,8 +374,7 @@ class ArkSpecificInterestMatcher:
         if cached is not None:
             return cached
 
-        operation_id = await asyncio.to_thread(
-            self._record_attempt,
+        operation_id = self._record_attempt(
             earlier,
             later,
             request_id=request_id,
@@ -443,11 +441,10 @@ class ArkSpecificInterestMatcher:
                 "propensity_reason": "not_applicable",
                 "payload": payload,
                 "created_at": time.time(),
-            },
+            }
         )
         if not recorded:
-            cached = await asyncio.to_thread(
-                self._cached_label,
+            cached = self._cached_label(
                 earlier,
                 later,
                 request_id=request_id,

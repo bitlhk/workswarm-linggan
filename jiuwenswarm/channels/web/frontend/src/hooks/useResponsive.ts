@@ -72,7 +72,7 @@ export function useResponsivePanelResize({
   const [sidebarAutoCollapsed, setSidebarAutoCollapsed] = useState(false);
   const stateRef = useRef({ isTeamAreaExpanded, conversationSidebarCollapsed, mode });
   stateRef.current = { isTeamAreaExpanded, conversationSidebarCollapsed, mode };
-  const prevRef = useRef({ isTeamAreaExpanded, conversationSidebarCollapsed });
+  const prevRef = useRef({ isTeamAreaExpanded: false, conversationSidebarCollapsed });
 
   useLayoutEffect(() => {
     if (!isTeamAreaExpanded) {
@@ -140,38 +140,59 @@ export function useResponsivePanelResize({
 /* ── 业务：Welcome 气泡定位 ── */
 
 export interface WelcomeBubblePositionParams {
-  scrollRef: RefObject<HTMLDivElement>;
+  panelRef: RefObject<HTMLDivElement>;
   bubbleRef: RefObject<HTMLDivElement>;
   active: boolean;
 }
 
-export function useWelcomeBubblePosition({ scrollRef, bubbleRef, active }: WelcomeBubblePositionParams) {
-  useLayoutEffect(() => {
+const BUBBLE_RIGHT_BREAKPOINTS: Array<{ minWidth: number; right: number }> = [
+  { minWidth: 1130, right: -114 },
+  { minWidth: 1000, right: -55 },
+  { minWidth: 800, right: -10 },
+];
+
+const BUBBLE_DEFAULT_RIGHT = -10;
+
+export function useWelcomeBubblePosition({ panelRef, bubbleRef, active }: WelcomeBubblePositionParams) {
+  useEffect(() => {
     if (!active) return;
-    const scroll = scrollRef.current;
+    const panel = panelRef.current;
+    if (!panel || typeof ResizeObserver === 'undefined') return;
+
+    const updateBubblePosition = () => {
+      const bubble = bubbleRef.current;
+      if (!bubble) return;
+      const width = panel.offsetWidth;
+      const matched = BUBBLE_RIGHT_BREAKPOINTS.find((bp) => width >= bp.minWidth);
+      const rightValue = matched ? matched.right : BUBBLE_DEFAULT_RIGHT;
+      bubble.style.right = `${rightValue}px`;
+      const composer = bubble.offsetParent;
+      const viewport = bubble.closest('.chat-scroll');
+      if (composer && viewport) {
+        // Keep the bubble inside the visible page without moving the composer.
+        const minimumTop = viewport.getBoundingClientRect().top + 12 - composer.getBoundingClientRect().top;
+        bubble.style.top = `${Math.max(-155, minimumTop)}px`;
+      }
+    };
+
+    const raf = requestAnimationFrame(updateBubblePosition);
+
+    const observer = new ResizeObserver(updateBubblePosition);
+    observer.observe(panel);
     const bubble = bubbleRef.current;
-    const composer = bubble?.parentElement;
-    if (!scroll || !bubble || !composer || typeof ResizeObserver === 'undefined') return;
-
-    const updatePosition = () => {
-      const inset = 8;
-      const composerTop = composer.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-      const minTop = inset - composerTop;
-      const maxTop = scroll.clientHeight - inset - bubble.offsetHeight - composerTop;
-      bubble.style.top = `${Math.max(minTop, Math.min(-155, maxTop))}px`;
-    };
-
-    updatePosition();
-    const observer = new ResizeObserver(updatePosition);
-    observer.observe(scroll);
-    observer.observe(composer);
-    observer.observe(bubble);
-    scroll.addEventListener('scroll', updatePosition, { passive: true });
+    if (bubble) {
+      observer.observe(bubble);
+      if (bubble.parentElement) observer.observe(bubble.parentElement);
+      const welcome = bubble.closest('.chat-welcome');
+      if (welcome) observer.observe(welcome);
+      const suggestions = welcome?.querySelector('.chat-suggestions');
+      if (suggestions) observer.observe(suggestions);
+    }
     return () => {
+      cancelAnimationFrame(raf);
       observer.disconnect();
-      scroll.removeEventListener('scroll', updatePosition);
     };
-  }, [scrollRef, bubbleRef, active]);
+  }, [panelRef, bubbleRef, active]);
 }
 
 

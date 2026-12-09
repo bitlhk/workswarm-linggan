@@ -169,9 +169,10 @@ const { useChatStore, useSessionStore, useWorkspaceStore, usePlanStore, useTeamS
   await import('../node_modules/.cache/input-area-permission-merge/stores/index.js');
 const { default: i18n } = await import('../node_modules/.cache/input-area-permission-merge/i18n/index.js');
 const { setTeamOrganizationUiEnabled } = await import('../node_modules/.cache/input-area-permission-merge/features/teamOrganization/featureConfig.js');
-const { isMultiModelCollaborationEnabled, setMultiModelCollaborationEnabled } =
-  await import('../node_modules/.cache/input-area-permission-merge/features/multiModelCollaboration/featureConfig.js');
 const { webClient } = await import('../node_modules/.cache/input-area-permission-merge/services/webClient.js');
+const { useGoalStore } = await import('../node_modules/.cache/input-area-permission-merge/stores/index.js');
+const { beginPromptSubmit, endPromptSubmit, isPromptSubmitInFlight, queueActionAfterModeCommit } =
+  await import('../node_modules/.cache/input-area-permission-merge/features/sessionMode/modeSwitchGate.js');
 const { useSessionAssetsStore } =
   await import('../node_modules/.cache/input-area-permission-merge/features/sessionAssets/sessionAssets.js');
 
@@ -333,6 +334,23 @@ test('web plus opens browser picker directly without a server file dialog', asyn
   });
 });
 
+test('browser picker shows a preparing card until the picker returns or is cancelled', async () => {
+  await mount({}, async () => {
+    const input = byId('chat-panel-input-file-input');
+    input.click = () => {};
+    await click(byId('chat-panel-input-attach-trigger'));
+    await click(byId('chat-panel-input-attach-menu-file'));
+
+    const preparing = byId('chat-panel-input-attachment-preparing');
+    assert.ok(preparing.textContent?.includes(i18n.t('chat.inputAttachment.preparingFiles')));
+
+    await act(async () => {
+      input.dispatchEvent(new dom.window.Event('cancel'));
+    });
+    assert.equal(document.querySelectorAll('[data-testid="chat-panel-input-attachment-preparing"]').length, 0);
+  });
+});
+
 test('desktop plus accepts a document above 100 MiB as a path without reading its content', async () => {
   const pick = { kind: 'document', path: '/fixtures/large.txt', filename: 'large.txt', size: 101 * 1024 * 1024 };
   window.pywebview = { api: { select_local_files: async () => [pick] } };
@@ -396,6 +414,94 @@ for (const [filename, mime, limit] of [['image.png', 'image/png', 10], ['documen
   }
 }
 
+for (const [size, allowed] of [
+  [50 * 1024 * 1024, true],
+  [50 * 1024 * 1024 + 1, false],
+  [51 * 1024 * 1024, false],
+]) {
+  test(`enterprise document picker ${allowed ? 'accepts' : 'rejects'} ${size} bytes`, async () => {
+    window.__JIUWENSWARM_EDITION__ = 'enterprise';
+    try {
+      await mount({}, async ({ props, render }) => {
+        const received = [];
+        props.onPersistDocuments = async (_text, items) => {
+          received.push(...items);
+          return { media_items: items.map((item) => ({ ...item, path: `/uploads/${item.filename}` })) };
+        };
+        await render();
+        await click(byId('chat-panel-input-attach-trigger'));
+        assert.match(byId('chat-panel-input-attach-menu-file').getAttribute('data-tooltip'), /50 MiB/);
+        await click(byId('chat-panel-input-attach-menu-file'));
+
+        const file = new dom.window.File(['fixture'], 'document.txt', { type: 'text/plain' });
+        // Stub File.size here; the OBS preflight test exercises real encoded length.
+        Object.defineProperty(file, 'size', { value: size });
+        const input = byId('chat-panel-input-file-input');
+        Object.defineProperty(input, 'files', { value: [file] });
+        await act(async () => {
+          input.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+          if (allowed) {
+            for (let attempts = 0; received.length === 0 && attempts < 100; attempts += 1) {
+              await new Promise((resolve) => setTimeout(resolve, 5));
+            }
+          }
+        });
+        assert.equal(received.length, allowed ? 1 : 0);
+        if (!allowed) {
+          assert.match(document.body.textContent, /size exceeds limit: document\.txt \(max 50 MiB\)/);
+          await click(byId('chat-panel-input-attachment-retry'));
+          assert.equal(received.length, 0);
+        }
+      });
+    } finally {
+      delete window.__JIUWENSWARM_EDITION__;
+    }
+  });
+}
+
+test('enterprise welcome composer rejects a 51 MiB document before the first send', async () => {
+  window.__JIUWENSWARM_EDITION__ = 'enterprise';
+  try {
+    await mount({ sessionId: 'new' }, async () => {
+      const file = new dom.window.File(['fixture'], 'document.txt', { type: 'text/plain' });
+      Object.defineProperty(file, 'size', { value: 51 * 1024 * 1024 });
+      const input = byId('chat-panel-input-file-input');
+      Object.defineProperty(input, 'files', { value: [file] });
+      await act(async () => input.dispatchEvent(new dom.window.Event('change', { bubbles: true })));
+      assert.match(document.body.textContent, /size exceeds limit: document\.txt \(max 50 MiB\)/);
+      await typeInput('Read this document');
+      assert.ok(byId('chat-panel-input-send').disabled);
+    });
+  } finally {
+    delete window.__JIUWENSWARM_EDITION__;
+  }
+});
+
+test('enterprise OBS preflight measures decoded bytes at the 50 MiB boundary', async () => {
+  const { persistEnterpriseAttachments } = await import('../node_modules/.cache/input-area-permission-merge/services/obsUpload.js');
+  const originalFetch = globalThis.fetch;
+  const transfers = [];
+  const records = [{ path: '/uploads/document.txt', filename: 'document.txt' }];
+  globalThis.fetch = async (_url, options) => {
+    transfers.push(options.method);
+    return { ok: true, json: async () => ({ ok: true, url: 'https://example.invalid/attachment', name: 'document.txt' }) };
+  };
+  const request = async (method) => method === 'file.import_url' ? { files: records } : { media_items: records };
+  const max = 50 * 1024 * 1024;
+  const encodedPrefix = 'AAAA'.repeat(Math.floor(max / 3));
+  const upload = (base64Data) => persistEnterpriseAttachments(
+    request, '', 'enterprise-attachment', [{ filename: 'document.txt', base64Data }], 'document',
+  );
+  try {
+    await assert.rejects(upload(encodedPrefix + 'AAAA'), /File exceeds 50 MiB/);
+    assert.deepEqual(transfers, []);
+    assert.deepEqual(await upload(encodedPrefix + 'AAA='), { media_items: records });
+    assert.deepEqual(transfers, ['POST', 'DELETE']);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('native image picks above 10 MiB are rejected before persist', async () => {
   await mount({}, async ({ props, render, inputAreaRef }) => {
     props.onPersistMedia = async () => assert.fail('oversized image must not upload');
@@ -419,12 +525,12 @@ async function mount(
   useChatStore.getState().ensureRuntime(sessionId);
   useChatStore.getState().setActiveSessionId(sessionId);
   const previousWorkspace = useWorkspaceStore.getState();
-  const previousCollaboration = isMultiModelCollaborationEnabled();
-  setMultiModelCollaborationEnabled(false);
   useWorkspaceStore.setState({ workMode: 'work', projects: [], selectedProject: null });
   await i18n.changeLanguage(language);
   const saved = [];
   const switched = [];
+  // Whether the next mode switch commits; a refused one leaves the mode as it was.
+  const switchControl = { commits: true };
   const inputAreaRef = createRef();
   const props = {
     onSubmit() {},
@@ -434,9 +540,11 @@ async function mount(
       media_items: mediaItems.map((item) => ({ ...item, path: `C:/test/${item.filename}` })),
     }),
     onPersistDocuments: async () => ({}),
-    onSwitchMode: (next) => {
+    onSwitchMode: async (next) => {
       switched.push(next);
+      if (!switchControl.commits) return false;
       useSessionStore.getState().setMode(sessionId, next);
+      return true;
     },
     isProcessing: false,
     permissionProfile: profile,
@@ -450,7 +558,7 @@ async function mount(
   const unmountInputArea = async () => act(async () => root.render(null));
   try {
     await render();
-    await run({ saved, switched, props, render, unmountInputArea, sessionId, inputAreaRef });
+    await run({ saved, switched, switchControl, props, render, unmountInputArea, sessionId, inputAreaRef });
   } finally {
     await act(async () => {
       for (const button of document.querySelectorAll('[data-testid="chat-panel-input-attachment-remove"]')) {
@@ -463,9 +571,49 @@ async function mount(
     useSessionStore.getState().removeRuntime(sessionId);
     usePlanStore.getState().removeRuntime(sessionId);
     useWorkspaceStore.setState(previousWorkspace, true);
-    setMultiModelCollaborationEnabled(previousCollaboration);
   }
 }
+
+test('enterprise welcome composer shows upload failure for an empty document and preserves the draft', async () => {
+  window.__JIUWENSWARM_EDITION__ = 'enterprise';
+  try {
+    await mount({ sessionId: 'new' }, async ({ props, render }) => {
+      const sent = [];
+      props.onSubmit = (text, attachments) => sent.push({ text, attachments });
+      await render();
+      await typeInput('Check this document');
+      const input = byId('chat-panel-input-file-input');
+      async function waitForDocumentRead() {
+        for (let attempt = 0; attempt < 50; attempt += 1) {
+          const status = document.querySelector('[data-testid="chat-panel-input-attachment-status"]');
+          if (status?.getAttribute('data-variant') !== 'uploading') break;
+          await act(async () => new Promise((resolve) => setTimeout(resolve, 5)));
+        }
+      }
+      async function chooseDocument(content) {
+        const file = new dom.window.File([content], 'document.txt', { type: 'text/plain' });
+        Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+        await act(async () => input.dispatchEvent(new dom.window.Event('change', { bubbles: true })));
+        await waitForDocumentRead();
+      }
+      await chooseDocument('');
+      assert.equal(byId('chat-panel-input-attachment-status', 'error').textContent, i18n.t('chat.uploadFailed'));
+      assert.ok(byId('chat-panel-input-send').disabled);
+      await click(byId('chat-panel-input-attachment-retry'));
+      await waitForDocumentRead();
+      assert.ok(byId('chat-panel-input-attachment-status', 'error'));
+      assert.equal(byId('chat-panel-input').textContent, 'Check this document');
+      assert.equal(sent.length, 0);
+      await click(byId('chat-panel-input-attachment-remove'));
+      await chooseDocument('test');
+      await click(byId('chat-panel-input-send'));
+      assert.equal(sent[0]?.text, 'Check this document');
+      assert.equal(sent[0]?.attachments[0]?.base64Data, 'dGVzdA==');
+    });
+  } finally {
+    delete window.__JIUWENSWARM_EDITION__;
+  }
+});
 
 test('pasted image in a historical session restores after InputArea unmounts on the new conversation', async () => {
   await mount({}, async ({ inputAreaRef, sessionId, render, unmountInputArea }) => {
@@ -1142,8 +1290,43 @@ for (const mode of ['agent', 'auto_harness']) {
   });
 }
 
-test('team hides the permission selector without overwriting the persisted profile', async () => {
-  await mount({ mode: 'team', profile: 'automatic' }, async ({ saved, sessionId }) => {
+for (const workMode of ['work', 'code']) {
+  test(`new autonomous ${workMode} Team offers all three profiles`, async () => {
+    await mount({ mode: 'team', profile: 'automatic', sessionId: 'new' }, async ({ saved, sessionId, render }) => {
+      await act(async () => {
+        useWorkspaceStore.setState({ workMode });
+        useSessionStore.getState().setTeamDispatchMode(sessionId, 'autonomous');
+      });
+      await render();
+      const trigger = byId('chat-panel-permission-selector-trigger');
+      assert.equal(trigger.dataset.variant, 'automatic');
+      assert.equal(trigger.disabled, false);
+      await click(trigger);
+      const options = [...document.querySelectorAll('[data-testid="chat-panel-permission-selector-option"]')];
+      assert.deepEqual(options.map((option) => option.dataset.variant), ['default', 'automatic', 'full_access']);
+      assert.deepEqual(saved, []);
+    });
+  });
+  test(`historical autonomous ${workMode} Team hides the global profile`, async () => {
+    await mount({ mode: 'team' }, async ({ saved, sessionId, props, render }) => {
+      await act(async () => {
+        useWorkspaceStore.setState({ workMode });
+        useSessionStore.getState().setTeamDispatchMode(sessionId, 'autonomous');
+      });
+      for (const profile of ['default', 'automatic', 'full_access']) {
+        props.permissionProfile = profile;
+        await render();
+        assert.equal(document.querySelector('[data-testid="chat-panel-permission-selector-trigger"]'), null);
+      }
+      assert.deepEqual(saved, []);
+    });
+  });
+}
+
+test('scheduled team hides the permission selector without overwriting the persisted profile', async () => {
+  await mount({ mode: 'team', profile: 'automatic' }, async ({ saved, sessionId, render }) => {
+    await act(async () => useSessionStore.getState().setTeamDispatchMode(sessionId, 'scheduled'));
+    await render();
     assert.equal(document.querySelector('[data-testid="chat-panel-permission-selector-trigger"]'), null);
     await act(async () => useSessionStore.getState().setMode(sessionId, 'agent'));
     assert.equal(byId('chat-panel-permission-selector-trigger').dataset.variant, 'automatic');
@@ -1337,36 +1520,24 @@ test('work landing plus menu still offers more than file attachment', async () =
 });
 
 for (const workMode of ['design', 'work', 'code']) {
-  for (const enabled of [false, true]) {
-    test(`${workMode} composer respects its routing with a model group and collaboration=${enabled}`, async () => {
-      await mount({ sessionId: 'new' }, async ({ props, render, sessionId }) => {
-        const sent = [];
-        const selection = { type: 'model_group', id: 'saved-group' };
-        props.onSubmit = (...args) => sent.push(args);
-        await act(async () => {
-          useWorkspaceStore.setState({ workMode });
-          useSessionStore.getState().setSelectedModelSelection(sessionId, selection);
-          setMultiModelCollaborationEnabled(enabled);
-        });
-        await render();
-        await typeInput('send this draft');
-        const blocked = workMode !== 'design' && !enabled;
-        assert.equal(byId('chat-panel-input-send').disabled, blocked);
-        await click(byId('chat-panel-input-send'));
-        if (blocked) {
-          await act(async () => byId('chat-panel-input').dispatchEvent(
-            new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
-          ));
-          assert.deepEqual(sent, []);
-          assert.equal(byId('chat-panel-input').textContent, 'send this draft');
-        } else {
-          assert.equal(sent.length, 1);
-          assert.equal(sent[0][0], 'send this draft');
-        }
-        assert.deepEqual(useSessionStore.getState().getRuntime(sessionId).selectedModelSelection, selection);
+  test(`${workMode} composer submits normally with a selected model group`, async () => {
+    await mount({ sessionId: 'new' }, async ({ props, render, sessionId }) => {
+      const sent = [];
+      const selection = { type: 'model_group', id: 'saved-group' };
+      props.onSubmit = (...args) => sent.push(args);
+      await act(async () => {
+        useWorkspaceStore.setState({ workMode });
+        useSessionStore.getState().setSelectedModelSelection(sessionId, selection);
       });
+      await render();
+      await typeInput('send this draft');
+      assert.equal(byId('chat-panel-input-send').disabled, false);
+      await click(byId('chat-panel-input-send'));
+      assert.equal(sent.length, 1);
+      assert.equal(sent[0][0], 'send this draft');
+      assert.deepEqual(useSessionStore.getState().getRuntime(sessionId).selectedModelSelection, selection);
     });
-  }
+  });
 }
 
 test('design landing with a saved model group hides stop and refuses a follow-up prompt', async () => {
@@ -1500,7 +1671,7 @@ test('actual Owner composer remains disabled after stop and metadata refresh whi
     });
     const handleCancel = loadCallback('App.tsx', 'handleCancel', {
       sessionIdRef: { current: sessionId }, NEW_CONVERSATION_ID: 'new',
-      useGoalStore: { getState: () => ({ runtimes: {} }) },
+      useGoalStore: { getState: () => ({ runtimes: {} }) }, useChatStore,
       mode: 'team', organizationOwnerStopTarget, cancel, pause: () => assert.fail('Owner paused'),
     });
     props.onCancel = () => {
@@ -1542,4 +1713,376 @@ test('actual Owner composer remains disabled after stop and metadata refresh whi
       });
     }
   });
+});
+
+// ---- Ordering between an in-place mode switch and prompts (one tab) ----
+
+for (const mode of ['agent', 'team']) {
+  test(`${mode}: a prompt submitted while a mode switch is pending waits in the queue`, async () => {
+    await mount({ mode }, async ({ props, render, sessionId }) => {
+      const sent = [];
+      props.onSubmit = (...args) => sent.push(args);
+      props.onInterrupt = () => assert.fail('a held prompt must not interrupt');
+      await act(async () => useChatStore.getState().setModeSwitchPending(sessionId, true));
+      try {
+        await render();
+        await typeInput('sent right after the switch');
+        await click(byId('chat-panel-input-send'));
+        assert.deepEqual(sent, [], 'nothing may reach the server before the switch settles');
+        const queue = useChatStore.getState().getRuntime(sessionId).taskQueue;
+        assert.deepEqual(queue.map((task) => [task.content, task.status]), [['sent right after the switch', 'queued']]);
+      } finally {
+        await act(async () => useChatStore.getState().setModeSwitchPending(sessionId, false));
+      }
+    });
+  });
+}
+
+test('team: an idle composer without a pending switch still submits directly', async () => {
+  await mount({ mode: 'team' }, async ({ props, render, sessionId }) => {
+    const sent = [];
+    props.onSubmit = (text) => sent.push(text);
+    await render();
+    await typeInput('ordinary team input');
+    await click(byId('chat-panel-input-send'));
+    assert.deepEqual(sent, ['ordinary team input']);
+    assert.deepEqual(useChatStore.getState().getRuntime(sessionId).taskQueue, []);
+  });
+});
+
+test('a pending mode switch locks the mode control', async () => {
+  await mount({}, async ({ render, sessionId, switched }) => {
+    await act(async () => useChatStore.getState().setModeSwitchPending(sessionId, true));
+    try {
+      await render();
+      await click(byId('chat-panel-mode-select-trigger'));
+      assert.equal(document.querySelector('[data-testid="chat-panel-mode-select-menu"]'), null);
+      assert.deepEqual(switched, []);
+    } finally {
+      await act(async () => useChatStore.getState().setModeSwitchPending(sessionId, false));
+    }
+    await render();
+    await click(byId('chat-panel-mode-select-trigger'));
+    await click(byId('chat-panel-mode-select-option', 'team'));
+    assert.deepEqual(switched, ['team']);
+  });
+});
+
+for (const commits of [false, true]) {
+  test(`a mode switch that ${commits ? 'commits drops' : 'is refused keeps'} the selected skills and their chips`, async () => {
+    await mount({ sessionId: 'mode-switch-skills' }, async ({ sessionId, switched, switchControl }) => {
+      switchControl.commits = commits;
+      await act(async () => useSessionStore.getState().addSelectedSkill(sessionId, 'test-skill'));
+      assert.ok(byId('chat-panel-input').querySelector('[data-skill="test-skill"]'));
+      await click(byId('chat-panel-mode-select-trigger'));
+      await click(byId('chat-panel-mode-select-option', 'team'));
+      assert.deepEqual(switched, ['team']);
+      const kept = commits ? [] : ['test-skill'];
+      assert.deepEqual(useSessionStore.getState().getRuntime(sessionId).selectedSkills, kept);
+      assert.equal(Boolean(byId('chat-panel-input').querySelector('[data-skill="test-skill"]')), !commits);
+    });
+  });
+}
+
+test('a mode switch picked from an open menu is dropped once a prompt is being sent', async () => {
+  await mount({}, async ({ sessionId, switched }) => {
+    await click(byId('chat-panel-mode-select-trigger'));
+    const option = byId('chat-panel-mode-select-option', 'team');
+    beginPromptSubmit(sessionId);
+    try {
+      await click(option);
+    } finally {
+      endPromptSubmit(sessionId);
+    }
+    assert.deepEqual(switched, [], 'the prompt pressed first keeps the mode it was sent in');
+  });
+});
+
+test('a goal submitted while a mode switch is pending is held with its draft', async () => {
+  await mount({}, async ({ props, render, sessionId }) => {
+    const goals = [];
+    props.onSetGoal = (...args) => goals.push(args);
+    props.onSubmit = () => assert.fail('a held goal must not be submitted');
+    await act(async () => {
+      useGoalStore.getState().setArmed(sessionId, true);
+      useChatStore.getState().setModeSwitchPending(sessionId, true);
+    });
+    try {
+      await render();
+      await typeInput('finish the report');
+      await click(byId('chat-panel-input-send'));
+      assert.deepEqual(goals, []);
+      assert.deepEqual(useChatStore.getState().getRuntime(sessionId).taskQueue, []);
+      assert.equal(byId('chat-panel-input').textContent, 'finish the report', 'the draft stays for a later send');
+    } finally {
+      await act(async () => {
+        useChatStore.getState().setModeSwitchPending(sessionId, false);
+        useGoalStore.getState().setArmed(sessionId, false);
+      });
+    }
+  });
+});
+
+function loadSwitchSessionModeInPlace({
+  outcome, drained, toasts, sessionId, rememberedMode, expectedModeReply = { mode: 'agent.work.normal' }, observeDrain,
+}) {
+  const observed = { pendingDuringCommit: undefined, modes: [], expectedMode: undefined, reads: 0, remembered: new Map() };
+  if (rememberedMode) observed.remembered.set(sessionId, rememberedMode);
+  const switchSessionModeInPlace = loadCallback('App.tsx', 'switchSessionModeInPlace', {
+    sessionModeCommitsRef: { current: new Set() },
+    useChatStore,
+    useSessionStore,
+    useWorkspaceStore,
+    commitSessionMode: async (_request, input) => {
+      observed.pendingDuringCommit = useChatStore.getState().getRuntime(sessionId)?.modeSwitchPending;
+      observed.expectedMode = input.expectedMode;
+      return outcome;
+    },
+    request: async (method, params) => {
+      assert.equal(method, 'mode.get');
+      assert.deepEqual(params, { session_id: sessionId });
+      observed.reads += 1;
+      if (expectedModeReply.error) throw expectedModeReply.error;
+      return expectedModeReply;
+    },
+    sessionExecutionMode: (id) => observed.remembered.get(id),
+    rememberSessionExecutionMode: (id, mode) => observed.remembered.set(id, mode),
+    // The buggy project-derived expectation uses the project's code profile.
+    resolveOutgoingMode: (_id, mode) => `${mode}.code.normal`,
+    stripPlanSuffix: (mode) => mode.split('.')[0],
+    setMode: (id, mode) => observed.modes.push([id, mode]),
+    queueActionAfterModeCommit,
+    drainTaskQueueIfIdle: (id) => {
+      if (observeDrain) observeDrain(id);
+      drained.push(id);
+    },
+    t: (key) => key,
+    toast: { open: (options) => toasts.push(options.dataVariant) },
+  });
+  return { switchSessionModeInPlace, observed };
+}
+
+test('a committed mode switch releases the queue in the new mode', async () => {
+  const sessionId = 'mode-switch-commit-drains';
+  const chat = useChatStore.getState();
+  chat.ensureRuntime(sessionId);
+  try {
+    chat.addToTaskQueue(sessionId, 'waiting prompt');
+    const drained = [];
+    const toasts = [];
+    const { switchSessionModeInPlace, observed } = loadSwitchSessionModeInPlace({
+      outcome: { status: 'committed', mode: 'team.work.normal', changed: true }, drained, toasts, sessionId,
+    });
+    assert.equal(await switchSessionModeInPlace(sessionId, 'agent', 'team'), true);
+    assert.equal(observed.pendingDuringCommit, true, 'prompts are held while mode.set is in flight');
+    assert.equal(chat.getRuntime(sessionId).modeSwitchPending, false);
+    assert.deepEqual(observed.modes, [[sessionId, 'team']]);
+    assert.deepEqual(drained, [sessionId]);
+    assert.equal(chat.getRuntime(sessionId).queuePaused, false);
+    assert.deepEqual(toasts, []);
+    assert.equal(observed.reads, 1, 'the first switch asks the server for its canonical mode');
+    assert.equal(observed.expectedMode, 'agent.work.normal');
+    assert.equal(observed.remembered.get(sessionId), 'team.work.normal');
+  } finally {
+    chat.removeRuntime(sessionId);
+  }
+});
+
+test('a committed switch drops the previous mode skills before the queue drains', async () => {
+  const sessionId = 'mode-switch-skills-before-drain';
+  const chat = useChatStore.getState();
+  const session = useSessionStore.getState();
+  chat.ensureRuntime(sessionId);
+  session.ensureRuntime(sessionId);
+  try {
+    session.addSelectedSkill(sessionId, 'workswarm-builtin');
+    chat.addToTaskQueue(sessionId, 'waiting prompt');
+    const skillsAtDrain = [];
+    const { switchSessionModeInPlace } = loadSwitchSessionModeInPlace({
+      outcome: { status: 'committed', mode: 'team.code.normal', changed: true },
+      drained: [], toasts: [], sessionId,
+      observeDrain: (id) => skillsAtDrain.push([...(useSessionStore.getState().getRuntime(id)?.selectedSkills ?? [])]),
+    });
+    assert.equal(await switchSessionModeInPlace(sessionId, 'agent', 'team'), true);
+    assert.deepEqual(skillsAtDrain, [[]], 'the queued prompt must not carry skills from the old mode');
+    assert.deepEqual(useSessionStore.getState().getRuntime(sessionId)?.selectedSkills, []);
+  } finally {
+    session.removeRuntime(sessionId);
+    chat.removeRuntime(sessionId);
+  }
+});
+
+test('the switch CAS expects the server-reported mode, not the project-derived route', async () => {
+  const sessionId = 'mode-switch-expected-legacy';
+  const chat = useChatStore.getState();
+  chat.ensureRuntime(sessionId);
+  try {
+    const { switchSessionModeInPlace, observed } = loadSwitchSessionModeInPlace({
+      outcome: { status: 'committed', mode: 'team.code.normal', changed: true },
+      drained: [], toasts: [], sessionId,
+      expectedModeReply: { mode: 'agent.work.normal' },
+    });
+    assert.equal(await switchSessionModeInPlace(sessionId, 'agent', 'team'), true);
+    assert.equal(observed.expectedMode, 'agent.work.normal', 'the stored route wins over agent.code.normal');
+    assert.equal(observed.reads, 1);
+  } finally {
+    chat.removeRuntime(sessionId);
+  }
+});
+
+test('a remembered server mode is used without another mode.get', async () => {
+  const sessionId = 'mode-switch-expected-remembered';
+  const chat = useChatStore.getState();
+  chat.ensureRuntime(sessionId);
+  try {
+    const { switchSessionModeInPlace, observed } = loadSwitchSessionModeInPlace({
+      outcome: { status: 'committed', mode: 'team.work.normal', changed: true },
+      drained: [], toasts: [], sessionId,
+      rememberedMode: 'agent.work.normal',
+    });
+    assert.equal(await switchSessionModeInPlace(sessionId, 'agent', 'team'), true);
+    assert.equal(observed.expectedMode, 'agent.work.normal');
+    assert.equal(observed.reads, 0, 'a remembered mode needs no read-back');
+  } finally {
+    chat.removeRuntime(sessionId);
+  }
+});
+
+test('a failed mode.get falls back to the project-derived expectation', async () => {
+  const sessionId = 'mode-switch-expected-read-failed';
+  const chat = useChatStore.getState();
+  chat.ensureRuntime(sessionId);
+  try {
+    const { switchSessionModeInPlace, observed } = loadSwitchSessionModeInPlace({
+      outcome: { status: 'committed', mode: 'team.code.normal', changed: true },
+      drained: [], toasts: [], sessionId,
+      expectedModeReply: { error: Object.assign(new Error('worker closed'), { code: 'WORKER_CLOSED' }) },
+    });
+    assert.equal(await switchSessionModeInPlace(sessionId, 'agent', 'team'), true);
+    assert.equal(observed.expectedMode, 'agent.code.normal');
+  } finally {
+    chat.removeRuntime(sessionId);
+  }
+});
+
+for (const outcome of [
+  { status: 'busy' },
+  { status: 'failed', code: 'BAD_REQUEST', error: new Error('refused') },
+  { status: 'uncertain', error: new Error('lost') },
+  { status: 'not_applied', mode: 'agent.work.normal' },
+]) {
+  test(`a mode switch that ends ${outcome.status} keeps waiting prompts queued and paused`, async () => {
+    const sessionId = `mode-switch-${outcome.status}-pauses`;
+    const chat = useChatStore.getState();
+    chat.ensureRuntime(sessionId);
+    try {
+      chat.addToTaskQueue(sessionId, 'waiting prompt');
+      const drained = [];
+      const toasts = [];
+      const { switchSessionModeInPlace } = loadSwitchSessionModeInPlace({ outcome, drained, toasts, sessionId });
+      assert.equal(await switchSessionModeInPlace(sessionId, 'agent', 'team'), false);
+      const runtime = chat.getRuntime(sessionId);
+      assert.equal(runtime.modeSwitchPending, false);
+      assert.deepEqual(drained, [], 'nothing is sent in a mode the user did not expect');
+      assert.equal(runtime.queuePaused, true);
+      assert.deepEqual(runtime.taskQueue.map((task) => task.content), ['waiting prompt']);
+      assert.deepEqual(toasts, [outcome.status]);
+    } finally {
+      chat.removeRuntime(sessionId);
+    }
+  });
+}
+
+test('a mode switch reports whether this Session switched in place', async () => {
+  const sessionId = 'mode-switch-result';
+  const chat = useChatStore.getState();
+  chat.ensureRuntime(sessionId);
+  const load = (overrides) => loadCallback('App.tsx', 'handleSwitchMode', {
+    sessionIdRef: { current: sessionId },
+    useChatStore,
+    isPromptSubmitInFlight,
+    useSessionStore: { getState: () => ({ getRuntime: () => ({ mode: 'agent' }) }) },
+    NEW_CONVERSATION_ID: 'new',
+    setMode: () => {},
+    canSwitchSessionModeInPlace: () => true,
+    isEnterprise: () => false,
+    getWebTransport: () => 'websocket',
+    switchSessionModeInPlace: async () => true,
+    enterNewConversation: () => {},
+    ...overrides,
+  });
+  try {
+    assert.equal(await load({})('team'), true);
+    assert.equal(await load({ switchSessionModeInPlace: async () => false })('team'), false);
+    assert.equal(await load({ sessionIdRef: { current: 'new' } })('team'), true, 'a draft switches at once');
+    const opened = [];
+    const fresh = load({ canSwitchSessionModeInPlace: () => false, enterNewConversation: (mode) => opened.push(mode) });
+    assert.equal(await fresh('team'), false, 'a fresh conversation leaves this Session as it was');
+    assert.deepEqual(opened, ['team']);
+    chat.setProcessing(sessionId, true);
+    assert.equal(await load({})('team'), false);
+  } finally {
+    chat.removeRuntime(sessionId);
+  }
+});
+
+test('a mode switch is refused from the moment a prompt is submitted', async () => {
+  const sessionId = 'mode-switch-after-prompt';
+  const chat = useChatStore.getState();
+  chat.ensureRuntime(sessionId);
+  const switches = [];
+  const handleSwitchMode = loadCallback('App.tsx', 'handleSwitchMode', {
+    sessionIdRef: { current: sessionId },
+    useChatStore,
+    isPromptSubmitInFlight,
+    useSessionStore: { getState: () => ({ getRuntime: () => ({ mode: 'agent' }) }) },
+    NEW_CONVERSATION_ID: 'new',
+    setMode: () => assert.fail('a saved Session switches in place'),
+    canSwitchSessionModeInPlace: () => true,
+    isEnterprise: () => false,
+    getWebTransport: () => 'websocket',
+    switchSessionModeInPlace: (...args) => switches.push(args),
+    enterNewConversation: () => assert.fail('a saved Session switches in place'),
+  });
+  let releaseFlush;
+  const sentPrompts = [];
+  const handleSendMessage = loadCallback('components/ChatPanel/index.tsx', 'handleSendMessage', {
+    takeNextInputSubmission: () => ({ provenance: { input_origin: 'manual_free_text' }, settle() {} }),
+    activeSessionId: sessionId,
+    beginPromptSubmit,
+    endPromptSubmit,
+    // A plugin flush keeps the prompt between "send pressed" and the actual send.
+    flushApplicationConversationHistory: () => new Promise((resolve) => { releaseFlush = resolve; }),
+    toast: { open: () => assert.fail('the flush succeeds') },
+    t: (key) => key,
+    setIsSending() {},
+    // The real send path marks the Session busy before its first await.
+    onSendMessage: (content) => {
+      sentPrompts.push(content);
+      chat.setProcessing(sessionId, true);
+      return Promise.resolve(sessionId);
+    },
+    visibleTopicSlateRef: { current: null },
+    acceptingDynamicRef: { current: false },
+    ensureTopicStarterExposureAcknowledged: async () => {},
+    sendTopicStarterEvent: async () => {},
+    buildDirectInputEvent: () => ({}),
+    setTopicStarterErrorKey() {},
+  });
+  try {
+    const submitted = handleSendMessage('prompt pressed first');
+    handleSwitchMode('team');
+    assert.deepEqual(switches, [], 'refused while the prompt is still being prepared');
+    releaseFlush();
+    await submitted;
+    assert.deepEqual(sentPrompts, ['prompt pressed first']);
+    assert.equal(isPromptSubmitInFlight(sessionId), false);
+    handleSwitchMode('team');
+    assert.deepEqual(switches, [], 'refused while the prompt runs');
+    chat.setProcessing(sessionId, false);
+    handleSwitchMode('team');
+    assert.deepEqual(switches, [[sessionId, 'agent', 'team']]);
+  } finally {
+    chat.removeRuntime(sessionId);
+  }
 });

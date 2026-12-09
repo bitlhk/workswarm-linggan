@@ -12,7 +12,7 @@ import { I18nextProvider } from 'react-i18next';
 const frontend = fileURLToPath(new URL('../', import.meta.url));
 const temp = mkdtempSync(path.join(frontend, '.uag-audit-test-'));
 const outfile = path.join(temp, 'card.mjs');
-buildSync({ entryPoints: [path.join(frontend, 'src/components/ToolPanel/UagAuditPanel.tsx')], outfile,
+buildSync({ entryPoints: [path.resolve(frontend, '../../../extensions/linggan/frontend/UagAuditPanel.tsx')], outfile,
   bundle: true, packages: 'external', platform: 'node', format: 'esm', jsx: 'automatic', loader: { '.css': 'empty' } });
 const { UagAuditCard, isReceipt } = await import(pathToFileURL(outfile));
 const i18n = createInstance();

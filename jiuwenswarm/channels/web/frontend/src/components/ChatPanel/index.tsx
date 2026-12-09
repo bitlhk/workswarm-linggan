@@ -29,7 +29,14 @@ import {
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { isEnterprise } from '../../edition';
-import { useChatStore, useHarnessStore, useSessionStore, useTodoStore, useWorkspaceStore } from '../../stores';
+import { clearAgentGroupUnavailable } from '../../features/agentManagement/agentGroupAvailability';
+import {
+  useChatStore,
+  useHarnessStore,
+  useSessionStore,
+  useTodoStore,
+  useWorkspaceStore,
+} from '../../stores';
 import {
   AgentMode,
   MediaItem,
@@ -48,11 +55,11 @@ import { MessageList } from './MessageList';
 import { ContextCompressionLines } from './MessageItem';
 import { activeMoaPhase, MoaProgress } from './MoaProgress';
 import { InputArea, type InputAreaHandle } from './InputArea';
+import { WebUIHost, type WebUIStyleOverrides } from '../../features/webui';
+import { WelcomeHeading, WelcomeMascot } from './WelcomeBrand';
 import ChatOverviewIcon from '../../assets/chat-overview.svg?react';
 import PanelCollapseIcon from '../../assets/panel-collapse.svg?react';
 import lineUpIcon from '../../assets/lineUp.svg';
-import beeFlyingIcon from '../../assets/bee-flying.webp';
-import beeStaticIcon from '../../assets/bee-static.png';
 import homeBanner from '../../assets/home-banner.svg';
 import { NEW_CONVERSATION_ID } from '../../multi-session/state/newConversationLifecycle';
 import loadSendIcon from '../../assets/load-send.svg';
@@ -71,6 +78,8 @@ import { isTeamLeaderMember, type TeamMemberIdentity } from '../../utils/teamMem
 import { writeClipboard } from '../../utils/writeClipboard';
 import { TeamMemberAvatar } from '../TeamMemberAvatar';
 import './ChatPanel.css';
+import { WorkspaceQuotaBanner } from '../WorkspacePanel/WorkspaceQuotaBanner';
+import { useWorkspaceQuotaEnabled } from '../../features/workspace/useWorkspaceQuotaEnabled';
 import { CodeChangesCard } from '../../features/code-mode/CodeChangesCard';
 import { useCodeTurnDiffHistory } from '../../features/code-mode/useCodeTurnDiffHistory';
 import { turnDiffKey } from '../../features/code-mode/turnChangeState';
@@ -90,6 +99,7 @@ import {
 } from '../../features/workspace/localFilePicker';
 import { useDesktopLocalFilePickerReady, useWelcomeBubblePosition } from '../../hooks';
 import { flushApplicationConversationHistory } from '../../applicationPlugins/ApplicationPluginOutlet';
+import { beginPromptSubmit, endPromptSubmit, queueDrainsInMode } from '../../features/sessionMode/modeSwitchGate';
 import { toast } from '../ui/Toast/toastStore';
 import { useOrganizationConversationKey } from '../../features/teamOrganization/conversation';
 import { useOrganizationProcessing } from '../../features/teamOrganization/processing';
@@ -111,6 +121,11 @@ import {
   type TopicStarterTopic,
   type TopicStarterVisibleSlate,
 } from '../../features/topicStarterVisibility';
+
+const pluginHeaderActionStyles: WebUIStyleOverrides = {
+  Button: { className: 'chat-panel-header__plugin-action shrink-0' },
+  Box: { unstyled: true, className: 'flex min-w-0 items-center gap-2' },
+};
 
 export interface ChatHistoryPagerProps {
   loadedBatchSeq: number;
@@ -159,7 +174,8 @@ interface ChatPanelProps {
   onDiscardMedia?: (sessionId: string, path: string) => Promise<unknown>;
   onInterrupt: (newInput?: string) => void;
   onCancel: () => void;
-  onSwitchMode: (mode: AgentMode) => void;
+  /** Resolves true only when the current Session itself switched to `mode`. */
+  onSwitchMode: (mode: AgentMode) => Promise<boolean>;
   isProcessing: boolean;
   isConnected: boolean;
   onUserAnswer: (
@@ -181,6 +197,10 @@ interface ChatPanelProps {
   historyPager?: ChatHistoryPagerProps | null;
   /** 历史会话首屏恢复中：保持聊天布局，避免短暂退回欢迎态 */
   isHistoryRestoring?: boolean;
+  /** Show an already-created empty conversation with the regular bottom composer. */
+  conversationCreated?: boolean;
+  npcSession?: boolean;
+  headerActions?: React.ReactNode;
   /** 右侧面板展开状态：展开时隐藏对话框上方的活跃成员，null 表示面板隐藏 */
   teamAreaExpanded?: boolean | null;
   autoFocusKey?: string | null;
@@ -282,7 +302,7 @@ function SuggestionCard({
           listedAtLabel ? t('chat.topicStarter.hotListListedAt', { time: listedAtLabel }) : '',
         ].filter(Boolean).join(' · ')
       : [
-          source?.source_kind === 'news_report' ? '资讯' : '近期',
+          source?.source_kind === 'news_report' ? t('chat.topicStarter.newsReport') : t('chat.topicStarter.recent'),
           sourceSite,
           typeof source?.published_at === 'string' ? source.published_at.slice(5, 10).replace('-', '/') : '',
         ].filter(Boolean).join(' · ');
@@ -323,7 +343,7 @@ function SuggestionCard({
               </div>
             </details>
           ) : (
-            <a data-testid="chat-panel-topic-source" data-variant={topic.title} className="chat-suggestion-card__source" href={sourceUrl} target="_blank" rel="noreferrer" aria-label={`打开原文：${sourceBadge}`}>
+            <a data-testid="chat-panel-topic-source" data-variant={topic.title} className="chat-suggestion-card__source" href={sourceUrl} target="_blank" rel="noreferrer" aria-label={t('chat.topicStarter.openOriginal', { source: sourceBadge })}>
               {sourceBadge} <span aria-hidden="true">↗</span>
             </a>
           )}
@@ -410,7 +430,7 @@ function ActiveTeamGroupEntry({
   );
 }
 
-/** 单 Agent 模式的消息队列卡片，展示在输入框上方 */
+/** 单 Agent 与 Team 模式的消息队列卡片，展示在输入框上方 */
 export function AgentActivityCard({
   isProcessing: _isProcessing,
   onSendTask,
@@ -438,7 +458,9 @@ export function AgentActivityCard({
   const setInputValue = useChatStore((s) => s.setInputValue);
 
   const isAgentMode = mode === 'agent';
-  const visibleTaskQueue = isAgentMode ? taskQueue : [];
+  // Team mode also shows the queue: prompts wait there for a pending mode switch,
+  // and items queued in Agent mode stay visible after switching.
+  const visibleTaskQueue = queueDrainsInMode(mode) ? taskQueue : [];
 
   // 有等待任务时自动展开
   useEffect(() => {
@@ -513,6 +535,8 @@ export function AgentActivityCard({
     e.stopPropagation();
     const sid = useChatStore.getState().activeSessionId;
     if (!sid) return;
+    // Steering waits for a pending mode switch like every other queued prompt.
+    if (useChatStore.getState().getRuntime(sid)?.modeSwitchPending) return;
     onSendTask?.(content, mediaItems, { queuedTaskId: taskId });
   };
 
@@ -716,11 +740,25 @@ export function AgentActivityCard({
                   <div className="team-event-group-row__avatar" style={{ display: 'flex', alignItems: 'center' }}>
                     <img src={lineUpIcon} alt="" className="w-4 h-4" />
                   </div>
-                  <span
-                    className="team-event-group-row__member"
-                    style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                  >
-                    {task.content}
+                  <span className="chat-input-task-copy" data-testid="chat-panel-task-queue-item-copy">
+                    <span
+                      className="team-event-group-row__member"
+                      style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    >
+                      {task.content}
+                    </span>
+                    {['failed', 'unknown'].includes(task.status) && (
+                      <span
+                        className="chat-input-task-feedback"
+                        data-testid="chat-panel-task-queue-item-feedback"
+                        data-variant={task.status}
+                        role="status"
+                      >
+                        {task.status === 'unknown'
+                          ? t('chat.taskDeliveryUnknown')
+                          : t('chat.taskDeliveryFailed', { error: task.error || t('network.supplementFailed') })}
+                      </span>
+                    )}
                   </span>
                   {(task.mediaItems?.length ?? 0) > 0 && (
                     <span
@@ -743,15 +781,18 @@ export function AgentActivityCard({
                   )}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-                  <button
-                    type="button"
-                    className="chat-input-task-action chat-input-task-action--send"
-                    data-testid="chat-panel-task-queue-item-send"
-                    title={t('chat.sendTask')}
-                    onClick={(e) => handleSendTask(e, task.id, task.content, task.mediaItems)}
-                  >
-                    <img src={loadSendIcon} alt="" className="w-3.5 h-3.5" />
-                  </button>
+                  {/* Steering a queued prompt into the running turn is an Agent-mode feature. */}
+                  {isAgentMode && (
+                    <button
+                      type="button"
+                      className="chat-input-task-action chat-input-task-action--send"
+                      data-testid="chat-panel-task-queue-item-send"
+                      title={t('chat.sendTask')}
+                      onClick={(e) => handleSendTask(e, task.id, task.content, task.mediaItems)}
+                    >
+                      <img src={loadSendIcon} alt="" className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="chat-input-task-action chat-input-task-action--edit"
@@ -808,22 +849,6 @@ function getTeamMessageIdentity(message: Message): string {
     event.timestamp || '',
     event.content,
   ].join(':');
-}
-
-function WelcomeHeading() {
-  const { i18n } = useTranslation();
-  const workMode = useWorkspaceStore((state) => state.workMode);
-  const isZh = i18n.language.startsWith('zh');
-  const suffix = workMode === 'design'
-    ? (isZh ? '轻松解决每个设计问题！' : 'solves every design problem!')
-    : (isZh ? '轻松解决工作每个问题！' : 'makes work easier!');
-
-  return (
-    <>
-      <span className="chat-welcome__heading-highlight">WorkSwarm</span>
-      <span>{suffix}</span>
-    </>
-  );
 }
 
 function GroupCreateWelcomeHeading() {
@@ -1123,52 +1148,7 @@ function scrollToBottom(el: HTMLDivElement): void {
   el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
 }
 
-const BEE_ANIMATION_DURATION = 4536;
 const WELCOME_BUBBLE_HIDE_DELAY = 3000;
-
-function BeeBanner({
-  className,
-  altText,
-  onTrigger,
-  onLeave,
-}: {
-  className: string;
-  altText: string;
-  onTrigger: () => void;
-  onLeave: () => void;
-}) {
-  const [isPlaying, setIsPlaying] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const handleMouseEnter = useCallback(() => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-    }
-    setIsPlaying(true);
-    onTrigger();
-    timerRef.current = setTimeout(() => {
-      setIsPlaying(false);
-      timerRef.current = null;
-    }, BEE_ANIMATION_DURATION);
-  }, [onTrigger]);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
-
-  return (
-    <img
-      className={className}
-      src={isPlaying ? beeFlyingIcon : beeStaticIcon}
-      alt={altText}
-      data-testid="chat-panel-welcome-banner"
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={onLeave}
-    />
-  );
-}
 
 /**
  * The chat surface stays mounted while the user inspects trajectory data.
@@ -1204,6 +1184,9 @@ export const ChatPanel = React.memo(function ChatPanel({
   topicStarterProjectId = null,
   historyPager = null,
   isHistoryRestoring = false,
+  conversationCreated = false,
+  npcSession = false,
+  headerActions,
   teamAreaExpanded = false,
   autoFocusKey = null,
   onNavigateToSkills,
@@ -1232,6 +1215,7 @@ export const ChatPanel = React.memo(function ChatPanel({
   onToggleDiagnosis,
 }: ChatPanelProps) {
   const { t } = useTranslation();
+  const workspaceQuotaEnabled = useWorkspaceQuotaEnabled();
   const workMode = useWorkspaceStore((state) => state.workMode);
   const activeSessionId = useChatStore((s) => s.activeSessionId);
   const conversationId = useOrganizationConversationKey(activeSessionId);
@@ -1240,9 +1224,6 @@ export const ChatPanel = React.memo(function ChatPanel({
   const isProcessing = conversationId === activeSessionId
     ? sessionIsProcessing || organizationIsProcessing
     : expertIsProcessing;
-  const agentGroupUnavailable = useChatStore(
-    (s) => s.runtimes[activeSessionId ?? '']?.agentGroupUnavailable ?? false,
-  );
   const messages = useChatStore((s) => s.runtimes[conversationId]?.messages ?? []);
   const isThinking = useChatStore((s) => s.runtimes[conversationId]?.isThinking ?? false);
   const toolExecutionOrder = useChatStore((s) => s.runtimes[conversationId]?.toolExecutionOrder ?? []);
@@ -1265,10 +1246,19 @@ export const ChatPanel = React.memo(function ChatPanel({
   const boundGroupId = useSessionStore((s) => s.runtimes[conversationId]?.agentGroupBinding ?? null);
   const boundGroupIdentity = useAgentGroupVisualIdentity(boundGroupId)?.identity ?? null;
   const teamGroupIdentity = storedTeamGroupIdentity ?? boundGroupIdentity;
-  const [agentGroupDeletedNoticeOpen, setAgentGroupDeletedNoticeOpen] = useState(false);
+  // Reinstalling the AgentGroup must re-enable the conversations the uninstall
+  // blocked. The install action clears the store directly (the chat surface is
+  // unmounted on the management page); this listener keeps other dispatchers
+  // working while the chat surface is mounted.
   useEffect(() => {
-    setAgentGroupDeletedNoticeOpen(agentGroupUnavailable);
-  }, [agentGroupUnavailable, activeSessionId]);
+    const onAvailabilityChanged = (event: Event) => {
+      const changedId = (event as CustomEvent<{ id?: unknown }>).detail?.id;
+      const changed = typeof changedId === 'string' ? changedId.trim() : '';
+      if (changed) clearAgentGroupUnavailable(changed);
+    };
+    window.addEventListener('agent-group-availability-changed', onAvailabilityChanged);
+    return () => window.removeEventListener('agent-group-availability-changed', onAvailabilityChanged);
+  }, []);
   const hasHarnessProgress = useHarnessStore(
     (s) => mode === 'auto_harness' && (s.runtimes[activeSessionId ?? '']?.stageResults.length ?? 0) > 0,
   );
@@ -1276,6 +1266,7 @@ export const ChatPanel = React.memo(function ChatPanel({
     (s) => s.runtimes[activeSessionId ?? '']?.teamHumanShareCommands ?? [],
   );
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const panelShellRef = useRef<HTMLDivElement>(null);
   const composeRef = useRef<HTMLDivElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const inputAreaRef = useRef<InputAreaHandle>(null);
@@ -1295,7 +1286,7 @@ export const ChatPanel = React.memo(function ChatPanel({
   const hasTimelineContent = messages.length > 0 || toolExecutionOrder.length > 0;
   // 还在等你点选时，不能退回首页欢迎语。提问卡片要留在普通聊天页里。
   const hasConversation = Boolean(
-    isHistoryRestoring || historyPager || hasTimelineContent || hasPendingQuestion,
+    npcSession || conversationCreated || isHistoryRestoring || historyPager || hasTimelineContent || hasPendingQuestion,
   );
   const isGroupCreateWelcome = welcomeVariant === 'group-create';
   const historyLoadedBatchSeq = historyPager?.loadedBatchSeq ?? 0;
@@ -1344,7 +1335,8 @@ export const ChatPanel = React.memo(function ChatPanel({
   const readyWhileHiddenRef = useRef(false);
   const [topicStarterErrorKey, setTopicStarterErrorKey] = useState<string | null>(null);
   // Disabled still shows packaged cold-start cards; personalized generation waits on the switch.
-  const visibleTopicSlate = dynamicSlate?.visitId === topicStarterVisitId
+  const topicStartersEnabled = !isEnterprise();
+  const visibleTopicSlate = topicStartersEnabled && dynamicSlate?.visitId === topicStarterVisitId
     ? dynamicSlate.slate : null;
   const visibleTopicSlateId = visibleTopicSlate?.slateId;
   const acceptingDynamicRef = useRef(false);
@@ -1373,7 +1365,7 @@ export const ChatPanel = React.memo(function ChatPanel({
   } = promptSuggestionBox;
   const nextInputSuggestionKey = nextInputSuggestions.map(item => item.suggestionId).join('\n');
   const shouldShowChatHeader = hasConversation;
-  const composerDockVisible = composerDocked && hasConversation;
+  const composerDockVisible = composerDocked && hasConversation && !npcSession;
   // Report the composer's measured height so the docked trajectory view can
   // keep its last records clear of it. A collapsed or undocked composer covers
   // nothing, so it reports zero rather than its laid-out size.
@@ -1405,19 +1397,20 @@ export const ChatPanel = React.memo(function ChatPanel({
   const shouldShowHumanShare = mode === 'team' && teamHumanShareCommands.length > 0;
   const [humanShareOpen, setHumanShareOpen] = React.useState(false);
   const isAuthorized = useAuthStore((state) => state.islogin);
+  const showFreeModelsCampaign = !isEnterprise() && !isAuthorized;
   const [bubbleVisible, setBubbleVisible] = useState(false);
   const [topicBubbleActive, setTopicBubbleActive] = useState(false);
   const showTopicBubble = topicBubbleActive && recommendationState === 'disabled';
   const [freeModelsPromptDismissed, setFreeModelsPromptDismissed] = useState(false);
   const bubbleHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleBubbleShow = useCallback(() => {
-    if (!isAuthorized && freeModelsPromptDismissed && !showTopicBubble) return;
+    if (showFreeModelsCampaign && freeModelsPromptDismissed && !showTopicBubble) return;
     if (bubbleHideTimerRef.current) {
       clearTimeout(bubbleHideTimerRef.current);
       bubbleHideTimerRef.current = null;
     }
     setBubbleVisible(true);
-  }, [freeModelsPromptDismissed, isAuthorized, showTopicBubble]);
+  }, [freeModelsPromptDismissed, showFreeModelsCampaign, showTopicBubble]);
   const handleBubbleLeave = useCallback(() => {
     if (bubbleHideTimerRef.current) {
       clearTimeout(bubbleHideTimerRef.current);
@@ -1674,10 +1667,11 @@ export const ChatPanel = React.memo(function ChatPanel({
     return () => observer.disconnect();
   }, [activeSessionId, historyLoadingMore, historyPrepending, updateHistoryLayoutSnapshot]);
 
+  // 根据 chat-panel 宽度动态调整 welcome bubble 的 right 值
   useWelcomeBubblePosition({
-    scrollRef: scrollContainerRef,
+    panelRef: panelShellRef,
     bubbleRef,
-    active: !hasConversation && bubbleVisible,
+    active: !hasConversation,
   });
 
   // 检测鼠标滚轮事件，即使没有滚动条也能触发加载更多
@@ -1721,6 +1715,7 @@ export const ChatPanel = React.memo(function ChatPanel({
   }, [activeSessionId, rememberSessionScrollTop, restoreSessionScrollTop]);
 
   useEffect(() => {
+    if (!topicStartersEnabled) return;
     const handleTopicPageVisibility = () => {
       const visible = document.visibilityState === 'visible';
       setPageVisible(visible);
@@ -1732,7 +1727,7 @@ export const ChatPanel = React.memo(function ChatPanel({
     };
     document.addEventListener('visibilitychange', handleTopicPageVisibility);
     return () => document.removeEventListener('visibilitychange', handleTopicPageVisibility);
-  }, []);
+  }, [topicStartersEnabled]);
 
   useLayoutEffect(() => {
     const el = scrollContainerRef.current;
@@ -1768,16 +1763,6 @@ export const ChatPanel = React.memo(function ChatPanel({
     const currentSessionId = activeSessionId ?? '';
     const el = scrollContainerRef.current;
     if (!el) return;
-
-    if (!hasConversation) {
-      stickToBottomUntilStableRef.current = false;
-      if (lastSessionIdRef.current !== currentSessionId) {
-        el.scrollTop = 0;
-        lastSessionIdRef.current = currentSessionId;
-        userScrolledUpRef.current = false;
-      }
-      return;
-    }
 
     // 切换 session 时恢复记忆位置；第一次访问则默认滚到底部
     if (lastSessionIdRef.current !== currentSessionId) {
@@ -1815,7 +1800,6 @@ export const ChatPanel = React.memo(function ChatPanel({
     }
   }, [
     activeSessionId,
-    hasConversation,
     messages,
     isThinking,
     contextCompressionRuntime,
@@ -1856,23 +1840,28 @@ export const ChatPanel = React.memo(function ChatPanel({
     [sendTopicStarterEvent],
   );
 
-  useEffect(() => useChatStore.subscribe((state, previous) => {
-    if (!activeSessionId || hasConversation || state.activeSessionId !== activeSessionId) return;
-    const input = state.runtimes[activeSessionId]?.inputValue;
-    const previousInput = previous.runtimes[activeSessionId]?.inputValue;
-    if (previousInput && !input && !visibleTopicSlateRef.current && !acceptingDynamicRef.current) {
-      interactedRecommendationVisitRef.current = null;
-      acceptingDynamicRef.current = true;
-      setRecommendationRefresh(value => value + 1);
-    }
-  }), [activeSessionId, hasConversation]);
+  useEffect(() => {
+    if (!topicStartersEnabled) return;
+    return useChatStore.subscribe((state, previous) => {
+      if (!activeSessionId || hasConversation || state.activeSessionId !== activeSessionId) return;
+      const input = state.runtimes[activeSessionId]?.inputValue;
+      const previousInput = previous.runtimes[activeSessionId]?.inputValue;
+      if (previousInput && !input && !visibleTopicSlateRef.current && !acceptingDynamicRef.current) {
+        interactedRecommendationVisitRef.current = null;
+        acceptingDynamicRef.current = true;
+        setRecommendationRefresh(value => value + 1);
+      }
+    });
+  }, [activeSessionId, hasConversation, topicStartersEnabled]);
 
   // v6 展示只读预计算池，后台 Ark 配置与会话回答模型相互独立。因此新欢迎页
   // WebChannel ready 后立即请求，不等待模型列表，也不把会话 model_name 传给 Topic Starter。
   // 连接恢复会重新进入该 effect，避免页面先启动时的一次失败永久留下静态入口。
   useEffect(() => {
-    acceptingDynamicRef.current = Boolean(activeSessionId && !hasConversation && interactedRecommendationVisitRef.current !== topicStarterVisitId);
-    if (!isConnected || !activeSessionId || hasConversation) {
+    acceptingDynamicRef.current = topicStartersEnabled && Boolean(
+      activeSessionId && !hasConversation && interactedRecommendationVisitRef.current !== topicStarterVisitId,
+    );
+    if (!topicStartersEnabled || !isConnected || !activeSessionId || hasConversation) {
       return;
     }
     const requestSessionId = activeSessionId;
@@ -1969,7 +1958,16 @@ export const ChatPanel = React.memo(function ChatPanel({
       unsubscribeReady();
       unsubscribeControl();
     };
-  }, [activeSessionId, hasConversation, isConnected, topicStarterProjectId, topicStarterVisitId, recommendationRefresh, workMode]);
+  }, [
+    activeSessionId,
+    hasConversation,
+    isConnected,
+    topicStarterProjectId,
+    topicStarterVisitId,
+    recommendationRefresh,
+    workMode,
+    topicStartersEnabled,
+  ]);
 
 
   useEffect(() => {
@@ -2052,16 +2050,26 @@ export const ChatPanel = React.memo(function ChatPanel({
       const queued = options && 'queuedTaskId' in options;
       // Capture submission provenance before awaiting the history flush.
       const nextInput = queued ? null : takeNextInputSubmission(content);
+      // From here the prompt counts as sent: a mode switch must not overtake it
+      // while the flush below is awaited. The send path sets the processing
+      // flag synchronously, which takes over once the marker ends.
+      const submittingSessionId = activeSessionId;
+      beginPromptSubmit(submittingSessionId);
       try {
         if (activeSessionId) await flushApplicationConversationHistory(activeSessionId);
       } catch (error) {
+        endPromptSubmit(submittingSessionId);
         nextInput?.settle(false);
         toast.open({ content: error instanceof Error ? error.message : t('network.requestFailed'), variant: 'error' });
         return;
       }
       if (queued || !nextInput) {
         setIsSending(true);
-        onSendMessage(content, mediaItems, options);
+        try {
+          onSendMessage(content, mediaItems, options);
+        } finally {
+          endPromptSubmit(submittingSessionId);
+        }
         return;
       }
       const slate = visibleTopicSlateRef.current;
@@ -2071,7 +2079,13 @@ export const ChatPanel = React.memo(function ChatPanel({
           ? ensureTopicStarterExposureAcknowledged(slate).then(() => sendTopicStarterEvent(buildDirectInputEvent(slate)))
           : Promise.resolve();
       setIsSending(true);
-      const sent = Promise.resolve(onSendMessage(content, mediaItems, nextInput.provenance)).then(
+      let sending: ReturnType<typeof onSendMessage>;
+      try {
+        sending = onSendMessage(content, mediaItems, nextInput.provenance);
+      } finally {
+        endPromptSubmit(submittingSessionId);
+      }
+      const sent = Promise.resolve(sending).then(
         sessionId => nextInput.settle(Boolean(sessionId)),
         error => {
           nextInput.settle(false);
@@ -2292,6 +2306,7 @@ export const ChatPanel = React.memo(function ChatPanel({
 
   return (
     <div
+      ref={panelShellRef}
       className={`chat-panel-shell flex flex-col h-full ${teamAreaExpanded === false ? 'chat-panel-shell--team-floating' : ''} ${composerDockVisible ? 'chat-panel-shell--composer-docked' : ''} ${composerDockVisible && composerCollapsed ? 'chat-panel-shell--composer-collapsed' : ''}`}
       data-testid="chat-panel"
       onDragEnter={handleDesktopFileDragEnter}
@@ -2312,8 +2327,10 @@ export const ChatPanel = React.memo(function ChatPanel({
       {shouldShowChatHeader && (
         <div className="chat-panel-header" data-testid="chat-panel-header">
           <div className="chat-panel-header__meta" data-testid="chat-panel-header-meta">
-            <div className="chat-panel-header__title" title={sessionTitle} data-testid="chat-panel-header-title">
-              {sessionTitle}
+            <div className="flex min-w-0 items-center gap-2" data-testid="chat-panel-header-title-row">
+              <div className="chat-panel-header__title" title={sessionTitle} data-testid="chat-panel-header-title">
+                {sessionTitle}
+              </div>
             </div>
             {sessionProjectName && (
               <div
@@ -2325,6 +2342,12 @@ export const ChatPanel = React.memo(function ChatPanel({
                 <span>{sessionProjectName}</span>
               </div>
             )}
+            <WebUIHost
+              slotId="conversation.header.title.after"
+              sessionId={activeSessionId}
+              layout="row"
+              className="chat-panel-header__plugin-title"
+            />
           </div>
           <div className="chat-panel-header__actions" data-testid="chat-panel-header-actions">
             {diagnosisEntryAvailable && onToggleDiagnosis && (
@@ -2340,6 +2363,14 @@ export const ChatPanel = React.memo(function ChatPanel({
                 <ClipboardList size={16} strokeWidth={2} aria-hidden />
               </button>
             )}
+            <WebUIHost
+              slotId="conversation.header.actions"
+              sessionId={activeSessionId}
+              layout="row"
+              className="chat-panel-header__plugin-actions"
+              instanceClassName="flex min-w-0 items-center gap-2"
+              styles={pluginHeaderActionStyles}
+            />
             {composerDockVisible && onToggleComposerCollapsed && (
               <button
                 type="button"
@@ -2361,6 +2392,7 @@ export const ChatPanel = React.memo(function ChatPanel({
                   : <PanelBottomClose size={16} strokeWidth={2} aria-hidden />}
               </button>
             )}
+            {headerActions}
             {shouldShowShareExport && (
               <button
                 type="button"
@@ -2406,7 +2438,7 @@ export const ChatPanel = React.memo(function ChatPanel({
                 onClick={() => onToggleHeartbeatPanel?.()}
                 title={t('heartbeat.panel.title')}
               >
-                <Activity size={14} strokeWidth={2} />
+                <Activity size={18} strokeWidth={2} />
               </button>
             )}
             <button
@@ -2438,6 +2470,7 @@ export const ChatPanel = React.memo(function ChatPanel({
           </div>
         </div>
       )}
+      {workspaceQuotaEnabled ? <WorkspaceQuotaBanner /> : null}
       {hasHarnessProgress && (
         <div
           className="sticky top-0 z-10 px-3 pt-2 bg-bg/95 backdrop-blur-sm"
@@ -2484,7 +2517,7 @@ export const ChatPanel = React.memo(function ChatPanel({
                     <HumanShareCard commands={teamHumanShareCommands} onShare={() => setHumanShareOpen(true)} />
                   )}
                   {/* 内联审批卡片（演进审批 & 权限审批共用） */}
-                  <InlineQuestionCard onSubmit={onUserAnswer} />
+                  {!npcSession && <InlineQuestionCard onSubmit={onUserAnswer} />}
                   <ContextCompressionLines runtime={contextCompressionRuntime} summary={contextCompressionSummary} />
                   <MoaProgress phase={moaPhase} />
                 </>
@@ -2514,14 +2547,14 @@ export const ChatPanel = React.memo(function ChatPanel({
                 />
               )}
               <h2 className="chat-welcome__heading" data-testid="chat-panel-welcome-heading">
-                {isGroupCreateWelcome ? <GroupCreateWelcomeHeading /> : <WelcomeHeading />}
+                {isGroupCreateWelcome ? <GroupCreateWelcomeHeading /> : <WelcomeHeading workMode={workMode} />}
               </h2>
               <div className="chat-welcome__composer" data-testid="chat-panel-welcome-composer">
                 {!isGroupCreateWelcome && (
                   <>
                     <div
                       ref={bubbleRef}
-                      className={`chat-welcome__banner chat-welcome__banner--bubble${showTopicBubble || !isAuthorized ? ' chat-welcome__banner--bubble--campaign' : ''}${bubbleVisible ? ' chat-welcome__banner--bubble--visible' : ''}`}
+                      className={`chat-welcome__banner chat-welcome__banner--bubble${showTopicBubble || showFreeModelsCampaign ? ' chat-welcome__banner--bubble--campaign' : ''}${bubbleVisible ? ' chat-welcome__banner--bubble--visible' : ''}`}
                       data-testid="chat-panel-welcome-banner-bubble"
                       onMouseEnter={handleBubbleShow}
                       onMouseLeave={handleBubbleLeave}
@@ -2538,7 +2571,7 @@ export const ChatPanel = React.memo(function ChatPanel({
                             {t('chat.topicStarter.trySettings')}
                           </button>
                         </>
-                      ) : isAuthorized ? (
+                      ) : !showFreeModelsCampaign ? (
                         t('chat.welcomeBubbleText')
                       ) : (
                         <>
@@ -2569,7 +2602,7 @@ export const ChatPanel = React.memo(function ChatPanel({
                         </>
                       )}
                     </div>
-                    <BeeBanner
+                    <WelcomeMascot
                       className="chat-welcome__banner chat-welcome__banner--bee"
                       altText={t('chat.welcomeLogoAlt')}
                       onTrigger={() => {
@@ -2580,6 +2613,7 @@ export const ChatPanel = React.memo(function ChatPanel({
                     />
                   </>
                 )}
+                <WebUIHost slotId="conversation.input.above" className="chat-input-webui-above" />
                 <ActiveTeamGroupEntry isProcessing={isProcessing} teamAreaExpanded={teamAreaExpanded} />
                 <AgentActivityCard isProcessing={isProcessing} onSendTask={handleSendMessage} onContinueQueuedSessionMessages={onContinueQueuedSessionMessages} />
                 <InterruptResultBubble />
@@ -2609,8 +2643,9 @@ export const ChatPanel = React.memo(function ChatPanel({
                   onRefreshGoal={onRefreshGoal}
                   onClearGoal={onClearGoal}
                 />
+                <WebUIHost slotId="conversation.input.below" className="mt-1 px-1 min-h-10 max-h-none" />
               </div>
-              <div className="chat-suggestions" data-testid="chat-panel-welcome-suggestions">
+              {topicStartersEnabled && <div className="chat-suggestions" data-testid="chat-panel-welcome-suggestions">
                 {recommendationState !== 'disabled' && topicStarterShowsStatus(recommendationState, Boolean(visibleTopicSlate)) ? (
                   <div
                     className="chat-suggestions__title"
@@ -2653,7 +2688,7 @@ export const ChatPanel = React.memo(function ChatPanel({
                     />
                   );
                 })}
-              </div>
+              </div>}
               {isGroupCreateWelcome && (
                 <div className="chat-welcome__capabilities" data-testid="chat-panel-welcome-capabilities">
                   <span className="chat-welcome__capability">
@@ -2684,8 +2719,14 @@ export const ChatPanel = React.memo(function ChatPanel({
         </div>
       </div>
 
-      {hasConversation && (
+      {npcSession && (
+        <div className="shrink-0 px-4 py-3 text-center text-sm text-text-muted" data-testid="chat-panel-npc-read-only">
+          {t('chat.npcSessionReadOnly')}
+        </div>
+      )}
+      {hasConversation && !npcSession && (
         <div ref={composeRef} className="chat-compose" data-testid="chat-panel-compose">
+          <WebUIHost slotId="conversation.input.above" className="chat-input-webui-above" />
           <ActiveTeamGroupEntry isProcessing={isProcessing} teamAreaExpanded={teamAreaExpanded} />
           <AgentActivityCard isProcessing={isProcessing} onSendTask={handleSendMessage} onContinueQueuedSessionMessages={onContinueQueuedSessionMessages} />
           <InterruptResultBubble />
@@ -2726,24 +2767,12 @@ export const ChatPanel = React.memo(function ChatPanel({
             onClearGoal={onClearGoal}
             onDrainTaskQueueIfIdle={onDrainTaskQueueIfIdle}
           />
+          <WebUIHost slotId="conversation.input.below" className="mt-1 px-1 min-h-10 max-h-none" />
         </div>
       )}
       <div className="chat-ai-disclaimer" data-testid="chat-panel-ai-disclaimer">
         {t('share.aiNotice')}
       </div>
-      {agentGroupDeletedNoticeOpen && (
-        <div className="conversation-dialog" role="dialog" aria-modal="true" aria-label={t('chat.agentGroupDeletedTitle')} data-testid="agent-group-deleted-dialog">
-          <button type="button" className="conversation-dialog__backdrop" onClick={() => setAgentGroupDeletedNoticeOpen(false)} aria-label={t('common.close')} />
-          <div className="conversation-dialog__panel">
-            <button type="button" className="conversation-dialog__close" onClick={() => setAgentGroupDeletedNoticeOpen(false)} aria-label={t('common.close')}><X size={20} /></button>
-            <h2>{t('chat.agentGroupDeletedTitle')}</h2>
-            <p>{t('chat.agentGroupDeletedDescription')}</p>
-            <div className="conversation-dialog__actions">
-              <button type="button" className="is-primary" onClick={() => setAgentGroupDeletedNoticeOpen(false)}>{t('common.confirm')}</button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 });

@@ -1,3 +1,4 @@
+# Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 # JiuwenSwarm Electron 打包脚本 (Windows)
 # 用法:
 #   正式版:  .\scripts\build-electron-exe.ps1
@@ -564,6 +565,16 @@ try {
     }
     npm run build
     if ($LASTEXITCODE -ne 0) { $FrontendBuildExit = $LASTEXITCODE; throw "vite build failed" }
+    # Office task pane, served by the desktop at /office/ (inside the frontend dist built above).
+    Push-Location (Join-Path $ProjectRoot "packages\jiuwenswarm-office-addin")
+    try {
+        npm ci --prefer-offline --no-audit --no-fund
+        if ($LASTEXITCODE -ne 0) { $FrontendBuildExit = $LASTEXITCODE; throw "office add-in npm ci failed" }
+        npm run build:desktop
+        if ($LASTEXITCODE -ne 0) { $FrontendBuildExit = $LASTEXITCODE; throw "office add-in build failed" }
+    } finally {
+        Pop-Location
+    }
 } finally {
     Pop-Location
     if ($null -ne $PreviousElectronEnv) { $env:ELECTRON = $PreviousElectronEnv } else { Remove-Item Env:\ELECTRON -ErrorAction SilentlyContinue }
@@ -621,7 +632,9 @@ if ($FrontendOnly) {
     Write-Host "`n[4/6] Reusing existing PyInstaller backend: $BackendDist" -ForegroundColor Yellow
 } else {
     Write-Host "`n[4/6] Running PyInstaller (backend)..." -ForegroundColor Yellow
-    uv run pyinstaller scripts\jiuwenswarm.spec --noconfirm
+    # Use an extended local path when collecting deeply nested runtime data.
+    $CollectDir = "\\?\$ProjectRoot\dist"
+    uv run pyinstaller scripts\jiuwenswarm.spec --noconfirm --distpath $CollectDir
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     if (-not (Test-Path (Join-Path $BackendDist $BuildExecutableNameWindows))) {
         throw "PyInstaller output not found: $BackendDist\$BuildExecutableNameWindows"
@@ -634,6 +647,12 @@ if ($FrontendOnly) {
     uv run --no-sync python $GatewayVerifier --executable $FrozenExe
     if ($LASTEXITCODE -ne 0) {
         throw "Frozen Gateway adapter bundle verification failed. See verifier output above."
+    }
+
+    $SwarmResourcesVerifier = Join-Path $ProjectRoot "scripts\verify_swarm_resources_bundle.py"
+    uv run --no-sync python $SwarmResourcesVerifier --executable $FrozenExe
+    if ($LASTEXITCODE -ne 0) {
+        throw "Frozen Swarm resources bundle verification failed. See verifier output above."
     }
 
     $A2UIVerifier = Join-Path $ProjectRoot "scripts\verify_a2ui_bundle.py"
@@ -656,6 +675,17 @@ if ($FrontendOnly) {
         -NoNewWindow
     if ($RsiVerifyProcess.ExitCode -ne 0) {
         throw "Frozen RSI bundle verification failed. See ~/.jiuwenswarm/logs/$BuildErrorLogName"
+    }
+
+    $ExtensionsVerifier = Join-Path $ProjectRoot "scripts\verify_gateway_extensions_bundle.py"
+    $ExtensionsVerifyProcess = Start-Process `
+        -FilePath $FrozenExe `
+        -ArgumentList @("`"$ExtensionsVerifier`"") `
+        -Wait `
+        -PassThru `
+        -NoNewWindow
+    if ($ExtensionsVerifyProcess.ExitCode -ne 0) {
+        throw "Frozen Gateway extensions bundle verification failed. See ~/.jiuwenswarm/logs/$BuildErrorLogName"
     }
 
     $CuaVerifier = Join-Path $ProjectRoot "scripts\verify_computer_use_bundle.py"
@@ -765,11 +795,18 @@ Copy-Item -Path (Join-Path $DesktopDir "linggan_sso.cjs") -Destination $AppDir -
 Copy-Item -Path (Join-Path $DesktopDir "update_shutdown.cjs") -Destination $AppDir -Force
 Copy-Item -Path (Join-Path $DesktopDir "cdp_port.cjs") -Destination $AppDir -Force
 Copy-Item -Path (Join-Path $DesktopDir "browser_panels.cjs") -Destination $AppDir -Force
+Copy-Item -Path (Join-Path $DesktopDir "app_market_windows.cjs") -Destination $AppDir -Force
+Copy-Item -Path (Join-Path $DesktopDir "app_market_resources.cjs") -Destination $AppDir -Force
 Copy-Item -Path (Join-Path $DesktopDir "browser_downloads.cjs") -Destination $AppDir -Force
 Copy-Item -Path (Join-Path $DesktopDir "browser_download_bubble.cjs") -Destination $AppDir -Force
 Copy-Item -Path (Join-Path $DesktopDir "share_image_export.cjs") -Destination $AppDir -Force
 Copy-Item -Path (Join-Path $DesktopDir "display_media_picker.cjs") -Destination $AppDir -Force
+Copy-Item -Path (Join-Path $DesktopDir "media_device_permissions.cjs") -Destination $AppDir -Force
 Copy-Item -Path (Join-Path $DesktopDir "preload.cjs") -Destination $AppDir -Force
+Copy-Item -Path (Join-Path $DesktopDir "application_presentation.cjs") -Destination $AppDir -Force
+Copy-Item -Path (Join-Path $DesktopDir "application_presentation_children.cjs") -Destination $AppDir -Force
+Copy-Item -Path (Join-Path $DesktopDir "application_transition.cjs") -Destination $AppDir -Force
+Copy-Item -Path (Join-Path $DesktopDir "presentation_preload.cjs") -Destination $AppDir -Force
 Copy-Item -Path (Join-Path $DesktopDir "target_mcp_wrapper.cjs") -Destination $AppDir -Force
 
 # Copy logo for window icon
@@ -879,7 +916,12 @@ $RequiredFiles = @(
     (Join-Path $AppDir "browser_downloads.cjs"),
     (Join-Path $AppDir "browser_download_bubble.cjs"),
     (Join-Path $AppDir "display_media_picker.cjs"),
+    (Join-Path $AppDir "media_device_permissions.cjs"),
     (Join-Path $AppDir "preload.cjs"),
+    (Join-Path $AppDir "application_presentation.cjs"),
+    (Join-Path $AppDir "application_presentation_children.cjs"),
+    (Join-Path $AppDir "application_transition.cjs"),
+    (Join-Path $AppDir "presentation_preload.cjs"),
     (Join-Path $AppDir "dist\index.html"),
     (Join-Path $AppDir "dist\bubble.html"),
     (Join-Path $AppDir "node_modules\@playwright\mcp\package.json"),
@@ -947,12 +989,29 @@ if (-not $Iscc) {
         throw "ISCC.exe was not found after installing Inno Setup 7. Install Inno Setup 7 and rerun the build."
     }
 }
-if (-not (Test-InnoSetup7OrNewer -IsccPath $Iscc)) {
+# The Office schema tree is the deepest payload path. Compress it before the
+# Inno Setup 6 MAX_PATH gate so the gate validates the payload that will
+# actually be packed, not the seed layout.
+$PayloadRoot = (Get-InnoSetupSourceRoot -ProjectRoot $ProjectRoot -SourceDir "$BuildDisplayName-Electron").TrimEnd('\')
+$OfficeSchemas = Join-Path $PayloadRoot 'resources\backend\_internal\jiuwenswarm\resources\agent\workspace\skills\workswarm-builtin\references\capabilities\ppt-creation\scripts\opc\schemas'
+if (Test-Path -LiteralPath $OfficeSchemas -PathType Container) {
+    $OfficeSchemas = (Resolve-Path -LiteralPath $OfficeSchemas).ProviderPath
+    $PayloadPrefix = (Resolve-Path -LiteralPath $PayloadRoot).ProviderPath.TrimEnd('\') + '\'
+    if (-not $OfficeSchemas.StartsWith($PayloadPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Office schemas are outside the Electron payload: $OfficeSchemas"
+    }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::CreateFromDirectory($OfficeSchemas, "$OfficeSchemas.zip")
+    Remove-Item -LiteralPath $OfficeSchemas -Recurse -Force
+}
+$InnoSupportsLongPaths = Test-InnoSetup7OrNewer -IsccPath $Iscc
+if (-not $InnoSupportsLongPaths) {
     # Inno Setup 6 fails late ("The system cannot find the path specified")
     # whenever a payload path exceeds MAX_PATH. The assembled app is final here,
-    # so validate it before compression and fail fast with an actionable message.
-    # This gate stays after the -SkipInstaller return above: directory-only
-    # builds must not resolve a compiler or care about payload path length.
+    # so validate it before invoking the compiler and fail fast with an
+    # actionable message. This gate stays after the -SkipInstaller return above:
+    # directory-only builds must not resolve a compiler or care about payload
+    # path length.
     $PayloadRoot = Get-InnoSetupSourceRoot -ProjectRoot $ProjectRoot -SourceDir "$BuildDisplayName-Electron"
     $MaxPathViolation = Find-MaxPathViolation -SourceRoot $PayloadRoot
     if ($null -ne $MaxPathViolation) {
@@ -1002,9 +1061,37 @@ if ($DoSign) {
         " /tr $TimestampUrl /td SHA256 /v " + '$f'
     $IsccArguments += "/Scertumsha256=$InnoSignCommand"
 }
-$IsccArguments += "$ProjectRoot\scripts\installer-electron.iss"
-& $Iscc @IsccArguments
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$InnoRoot = $ProjectRoot
+$InnoDrive = $null
+if (-not $InnoSupportsLongPaths) {
+    $LongestSourcePath = Get-ChildItem -LiteralPath $PayloadRoot -File -Recurse |
+        ForEach-Object { $_.FullName.Length } |
+        Measure-Object -Maximum
+    $MaxPayloadRelativePath = $LongestSourcePath.Maximum - $PayloadRoot.TrimEnd('\').Length - 1
+    $IsccArguments += "/DMaxPayloadRelativePath=$MaxPayloadRelativePath"
+    if ($LongestSourcePath.Maximum -gt 249) {
+        $UsedDrives = [System.IO.DriveInfo]::GetDrives().Name
+        $DriveName = 90..68 | ForEach-Object { "$([char]$_):\" } |
+            Where-Object { $_ -notin $UsedDrives } | Select-Object -First 1
+        if (-not $DriveName) {
+            throw 'Inno Setup needs a shorter checkout path or a free drive letter.'
+        }
+        $InnoDrive = $DriveName.TrimEnd('\')
+        & subst.exe $InnoDrive $ProjectRoot
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not map a short Inno Setup path for $ProjectRoot."
+        }
+        $InnoRoot = $DriveName
+    }
+}
+try {
+    $IsccArguments += Join-Path $InnoRoot 'scripts\installer-electron.iss'
+    & $Iscc @IsccArguments
+    $InnoExitCode = $LASTEXITCODE
+} finally {
+    if ($InnoDrive) { & subst.exe $InnoDrive /D }
+}
+if ($InnoExitCode -ne 0) { exit $InnoExitCode }
 
 if (-not (Test-Path -LiteralPath $InstallerPath -PathType Leaf)) {
     throw "Inno Setup completed without creating the expected installer: $InstallerPath"

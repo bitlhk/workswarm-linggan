@@ -20,6 +20,8 @@ export type ModelSelection =
 
 export interface Session {
   type?: 'chat' | 'group_chat';
+  /** Application NPC conversations are read-only in the Swarm chat surface. */
+  npc_session?: boolean;
   session_id: string;
   title: string;
   project_id: string;
@@ -48,7 +50,11 @@ export interface Session {
   updated_at: string;
   is_active?: boolean;
   is_processing?: boolean;
+  /** Front-persisted failure, retained across Worker and browser restarts. */
+  last_turn_error?: { request_id: string; error: string; code: string; timestamp: number } | null;
   organization_owner_stopped?: boolean;
+  /** Team runtime parked in Runner pool (RuntimeState.PAUSED); enterprise HTTP refresh source. */
+  is_paused?: boolean;
   queued_session_messages?: Array<{
     message_id: string;
     target_session_id: string;
@@ -139,6 +145,7 @@ export interface ChatInputProvenance {
 }
 
 export interface ModelEntry {
+  extensions?: { kv_cache?: { mode?: string; [key: string]: unknown }; [key: string]: unknown };
   /** Backend stable model ID. Zen free models may omit this field. */
   model_id?: string;
   model_name: string;

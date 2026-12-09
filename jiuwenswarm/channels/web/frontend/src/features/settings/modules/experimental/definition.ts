@@ -1,13 +1,18 @@
+// Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+
 import { settingsNavigationIcons } from '../../../../assets/settings';
 import type { SettingsModuleDefinition } from '../../registry/types';
 import {
   A2UISetting,
   ExternalCliCustomAgentsItem,
+  REASetting,
   RSISetting,
   TrajectoryDiagnosisSetting,
 } from './ExperimentalSettings';
 import { CollaborationVerifierInterval } from './MultiModelCollaborationSettings';
 import { A4PSettings } from './A4PSettings';
+// 当前版本不引入该特性：不在设置页挂载音乐生成模型配置入口。
+// import { MusicGenSettings } from '../agent/AgentSettings';
 
 export const experimentalModule: SettingsModuleDefinition = {
   id: 'experimental',
@@ -24,6 +29,11 @@ export const experimentalModule: SettingsModuleDefinition = {
       id: 'rsi',
       titleKey: 'settingsPanel.experimental.rsi',
       items: [{ id: 'rsi-enabled', component: 'custom', render: RSISetting }],
+    },
+    {
+      id: 'rea',
+      titleKey: 'settingsPanel.experimental.rea',
+      items: [{ id: 'rea-enabled', component: 'custom', render: REASetting }],
     },
     {
       id: 'a2ui',
@@ -62,6 +72,8 @@ export const experimentalModule: SettingsModuleDefinition = {
           id: 'kv-cache-affinity-enabled',
           component: 'switch',
           key: 'kv_cache_affinity_enabled',
+          optimistic: false,
+          errorDisplay: 'toast',
         },
       ],
     },
@@ -83,9 +95,11 @@ export const experimentalModule: SettingsModuleDefinition = {
             disabled: 'when-parent-unchecked',
             uncheckWithParent: true,
             items: [
+              { id: 'team-leader-goal-enabled', component: 'switch', key: 'team_leader_goal_enabled' },
               { id: 'team-task-verification-enabled', component: 'switch', key: 'team_task_verification_enabled' },
               { id: 'team-member-messaging-enabled', component: 'switch', key: 'team_member_messaging_enabled' },
               { id: 'team-member-subtasks-enabled', component: 'switch', key: 'team_member_subtasks_enabled' },
+              { id: 'team-code-todo-reminder-disabled', component: 'switch', key: 'team_code_todo_reminder_disabled' },
             ],
           },
         },
@@ -96,18 +110,15 @@ export const experimentalModule: SettingsModuleDefinition = {
       titleKey: 'settingsPanel.experimental.multiModelCollaboration',
       items: [
         {
-          id: 'multi-model-collaboration-enabled',
-          component: 'switch',
-          key: 'multi_model_collaboration_enabled',
-          subItems: {
-            show: 'when-parent-checked',
-            disabled: 'never',
-            items: [
-              { id: 'collaboration-jev-enabled', component: 'switch', key: 'moa_jev_enabled', errorDisplay: 'inline' },
-              { id: 'multi-model-verification', component: 'custom', render: CollaborationVerifierInterval },
-            ],
-          },
+          id: 'moa-execution-score-threshold', component: 'input',
+          key: 'moa_execution_score_threshold', errorDisplay: 'inline',
         },
+        {
+          id: 'moa-proposal-score-threshold', component: 'input',
+          key: 'moa_proposal_score_threshold', errorDisplay: 'inline',
+        },
+        { id: 'moa-persist-reference-proposals', component: 'switch', key: 'moa_persist_reference_proposals' },
+        { id: 'multi-model-verification', component: 'custom', render: CollaborationVerifierInterval },
       ],
     },
     {
@@ -143,6 +154,8 @@ export const experimentalModule: SettingsModuleDefinition = {
           component: 'switch',
           key: 'comfyui_workflow_enabled',
         },
+        // 当前版本不引入该特性：不展示音频生成模型配置与启用开关。
+        // { id: 'music-gen-settings', component: 'custom', render: MusicGenSettings },
       ],
     },
   ],

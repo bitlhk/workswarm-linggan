@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import threading
+import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -72,6 +73,21 @@ _CONTEXT_EVENTS = frozenset({
 
 def _identity(stat: os.stat_result) -> tuple[int, int, int, int, int]:
     return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+def _open_file_matches(opened: os.stat_result, named: os.stat_result) -> bool:
+    """Whether an open handle still names the same durable file bytes.
+
+    Compare only device, inode and size. On Windows, ``os.fstat`` and
+    ``Path.stat`` disagree on ``st_ctime_ns`` for the same path, so a full
+    identity equality falsely reports HISTORY_RESTORE_CHANGED on every read.
+    """
+
+    return (
+        opened.st_dev == named.st_dev
+        and opened.st_ino == named.st_ino
+        and opened.st_size == named.st_size
+    )
 
 
 def _is_voice(record: dict[str, Any]) -> bool:
@@ -142,37 +158,63 @@ def read_history_replay(
     """
     if not _READ_SLOTS.acquire(timeout=5):
         raise HistoryReplayError("History restore is busy; retry later", code="HISTORY_RESTORE_BUSY")
+    # A fresh full read can race a concurrent append (e.g. the incoming user
+    # record is written while a brand-new session's first message restores
+    # context), and the end-of-read identity check treats that as corruption.
+    # The append is short and monotonic, so a bounded re-read converges; cursor
+    # reads keep the strict single-attempt semantics.
+    attempts = 3 if cursor is None else 1
+    delay = 0.05
+    held = True
     try:
-        with lc.resource_lock("session", session_id):
-            lc.guard(session_id)
-            from jiuwenswarm.server.runtime.session.session_history import get_read_history_path
+        for attempt in range(attempts):
+            try:
+                with lc.resource_lock("session", session_id):
+                    lc.guard(session_id)
+                    from jiuwenswarm.server.runtime.session.session_history import get_read_history_path
 
-            path = get_read_history_path(session_id)
-            generation = int(lc.state("session", session_id).get("generation", 0))
-            if not path.exists():
-                identity = (0, 0, 0, 0, 0)
-                if cursor is not None:
-                    _check_cursor(cursor, path, generation, identity)
-                empty = HistoryReplayCursor(path, generation, identity, 0)
-                return HistoryReplayBatch([], empty, empty, 0)
-            identity = _identity(path.stat())
-            if cursor is not None:
-                _check_cursor(cursor, path, generation, identity)
-            start = cursor.offset if cursor is not None else 0
-            end_cursor = HistoryReplayCursor(path, generation, identity, identity[2])
-            if voice_only:
-                with _HEAD_LOCK:
-                    head = _HEADS.get(path)
-                if head is not None and head.identity == identity and head.voice_end <= start:
-                    return HistoryReplayBatch([], end_cursor, end_cursor, 0)
-            return _read_prefix(path, generation, identity, start, is_restorable,
-                                before_request_id, limits or HistoryReplayLimits())
+                    path = get_read_history_path(session_id)
+                    generation = int(lc.state("session", session_id).get("generation", 0))
+                    if not path.exists():
+                        identity = (0, 0, 0, 0, 0)
+                        if cursor is not None:
+                            _check_cursor(cursor, path, generation, identity)
+                        empty = HistoryReplayCursor(path, generation, identity, 0)
+                        return HistoryReplayBatch([], empty, empty, 0)
+                    identity = _identity(path.stat())
+                    if cursor is not None:
+                        _check_cursor(cursor, path, generation, identity)
+                    start = cursor.offset if cursor is not None else 0
+                    end_cursor = HistoryReplayCursor(path, generation, identity, identity[2])
+                    if voice_only:
+                        with _HEAD_LOCK:
+                            head = _HEADS.get(path)
+                        if head is not None and head.identity == identity and head.voice_end <= start:
+                            return HistoryReplayBatch([], end_cursor, end_cursor, 0)
+                    return _read_prefix(path, generation, identity, start, is_restorable,
+                                        before_request_id, limits or HistoryReplayLimits())
+            except HistoryReplayError as exc:
+                if attempt + 1 >= attempts or exc.code != "HISTORY_RESTORE_CHANGED":
+                    raise
+                # Give the global read slot back while backing off, so a
+                # concurrent restore is not queued behind a sleeping reader.
+                _READ_SLOTS.release()
+                held = False
+                time.sleep(delay)
+                delay *= 2
+                if not _READ_SLOTS.acquire(timeout=5):
+                    raise HistoryReplayError(
+                        "History restore is busy; retry later", code="HISTORY_RESTORE_BUSY"
+                    ) from exc
+                held = True
+        raise HistoryReplayError("History restore exhausted its retries", code="HISTORY_RESTORE_FAILED")
     except MemoryError as exc:
         raise HistoryReplayError("Insufficient memory for history restore", code="HISTORY_RESTORE_RESOURCE") from exc
     except (OSError, ValueError, TypeError, RecursionError) as exc:
         raise HistoryReplayError(f"History could not be read ({type(exc).__name__})") from exc
     finally:
-        _READ_SLOTS.release()
+        if held:
+            _READ_SLOTS.release()
 
 
 def try_prefetch_history_prefix(
@@ -302,11 +344,6 @@ def _read_prefix(
         records.append(record)
 
     with path.open("rb") as source:
-        opened_identity = _identity(os.fstat(source.fileno()))
-        # Match the device, inode and size across APIs. Windows can report
-        # different timestamps for the same file through a path and a handle.
-        if opened_identity[:3] != identity[:3]:
-            raise HistoryReplayError("History changed before restore", code="HISTORY_RESTORE_CHANGED")
         if path.suffix.lower() != ".jsonl":
             if start or end > limits.max_record_bytes:
                 raise HistoryReplayError("Legacy history requires bounded migration", code="HISTORY_RESTORE_LIMIT")
@@ -330,11 +367,29 @@ def _read_prefix(
                                              code="HISTORY_RESTORE_LIMIT")
                 if not raw.strip():
                     continue
-                record = json.loads(raw)
+                try:
+                    record = json.loads(raw)
+                except json.JSONDecodeError as exc:
+                    # A stat taken inside the writer's partial-line window makes
+                    # ``end`` cut the final line short. An unterminated bad line
+                    # at the durable boundary is that benign race, not
+                    # corruption: a retry reads the completed record. A
+                    # newline-terminated bad line is real corruption and stays
+                    # a hard failure.
+                    if offset + len(raw) == end and not raw.endswith(b"\n"):
+                        raise HistoryReplayError(
+                            f"History record at byte {offset} is incomplete", code="HISTORY_RESTORE_CHANGED"
+                        ) from exc
+                    raise
                 keep(record, len(raw), offset)
                 if _is_voice(record):
                     voice_end = source.tell()
-        if _identity(os.fstat(source.fileno())) != opened_identity or _identity(path.stat()) != identity:
+        named = path.stat()
+        opened = os.fstat(source.fileno())
+        # Named-path identity catches append/rewrite/touch during the read.
+        # Open-handle matching is intentionally weaker than full identity:
+        # Windows fstat/path.stat ctime diverge for an unchanged file.
+        if _identity(named) != identity or not _open_file_matches(opened, named):
             raise HistoryReplayError("History changed during restore", code="HISTORY_RESTORE_CHANGED")
     if voice_end is not None and path.suffix.lower() == ".jsonl":
         _remember(path, _HistoryHead(identity, voice_end))

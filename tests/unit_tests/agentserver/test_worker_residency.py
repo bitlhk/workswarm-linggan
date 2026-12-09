@@ -3,11 +3,15 @@
 """Worker execution residency, delivery and launch identity regressions."""
 
 from __future__ import annotations
+
 import asyncio
 import json
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
 import pytest
+
 from jiuwenswarm.common.schema.agent import AgentRequest
 from jiuwenswarm.common.schema.message import ReqMethod
 from jiuwenswarm.server.front.request_registry import DuplicateRequestError, RequestRegistry
@@ -18,7 +22,6 @@ from jiuwenswarm.server.worker.gateway_bridge import (
     ConnHolder, WorkerGatewayBridge, begin_delivery_tracking, begin_request_dispatch,
     begin_request_generation, end_delivery_tracking, end_request_dispatch, end_request_generation,
 )
-from unittest.mock import AsyncMock, Mock
 from jiuwenswarm.server.ipc.protocol import KIND_HELLO, KIND_SHUTDOWN, KIND_SHUTDOWN_DONE
 from jiuwenswarm.server.supervisor import identity
 from jiuwenswarm.server.worker import service, stub
@@ -277,16 +280,16 @@ async def test_unary_reply_waits_for_real_gateway_delivery(delivered):
         send = asyncio.create_task(bridge.send(json.dumps({"request_id": "create-1", "ok": True})))
         await asyncio.wait_for(conn.sent.wait(), 1)
         assert not send.done()
-        assert flags == []
+        assert not flags
         bridge.acknowledge({"kind": KIND_DELIVERY_ACK, "wire_id": conn.frames[0]["wire_id"],
                             "generation": generation, "delivered": delivered})
         if delivered:
             await send
-            assert flags == [True]
+            assert flags
         else:
             with pytest.raises(ConnectionError):
                 await send
-            assert flags == []
+            assert not flags
     finally:
         end_delivery_tracking(tracking)
         end_request_generation(gen_token)
@@ -436,6 +439,38 @@ async def test_empty_execution_snapshot_does_not_hide_accepted_warming_work():
     assert await dispatcher.drain(timeout=1)
 
 
+@pytest.mark.asyncio
+async def test_terminal_error_dispatch_does_not_report_processing_before_handler_finishes():
+    """A failed turn settles on chat.error even while its dispatch is still active.
+
+    The frontend queries session metadata right after the error; counting the
+    not-yet-retired dispatch as busy re-lights ``任务执行`` forever.
+    """
+    holder = ConnHolder()
+    conn = Connection()
+    generation = holder.open_session(conn)
+    bridge = WorkerGatewayBridge(holder)
+    dispatcher = WorkerDispatcher(bridge)
+    dispatcher._runtime = SimpleNamespace(
+        get_session_snapshot=lambda _: SimpleNamespace(executions=())
+    )
+    record = bridge.events.register(request("errored"), "errored")
+    bridge.events.append(
+        {"body": {"event_type": "chat.error", "error": "agent_group package not installed"}},
+        "errored",
+    )
+    assert record.active is True
+    assert record.terminal_settles_turn is True
+
+    query = request("metadata", method=ReqMethod.SESSION_GET_METADATA)
+    await dispatcher._subscribe_locked(
+        {"query_id": "after-error", "payload": dump_agent_request(query)}, conn, generation
+    )
+
+    assert conn.frames[-1]["payload"]["is_processing"] is False
+    assert bridge.events.snapshot(request())["is_processing"] is False
+
+
 def test_replay_is_bounded_and_caller_isolated_with_terminal_snapshot():
     store = WorkerEventStore(max_events=2)
     store.register(request(), "dispatch-1")
@@ -530,7 +565,7 @@ def test_replayed_frame_retains_authoritative_session_and_app_routing():
 
 def test_mailbox_push_and_execution_are_owned_by_target_session():
     from dataclasses import replace
-    from jiuwenswarm.common.e2a.constants import E2A_WIRE_SERVER_PUSH_KEY
+    from e2a.constants import E2A_WIRE_SERVER_PUSH_KEY
     from jiuwenswarm.runtime.execution_telemetry import observe_execution_entry
 
     bridge = WorkerGatewayBridge(ConnHolder())
@@ -663,6 +698,7 @@ async def test_resident_service_pins_identity_even_after_failed_first_hello(
             self.accepted = 0
             self.started = False
             self.closed = False
+            self.confirm_connection = Mock()
 
         async def start(self):
             self.started = True
@@ -680,7 +716,7 @@ async def test_resident_service_pins_identity_even_after_failed_first_hello(
 
     server = Server("unused")
 
-    async def load_runtime(_host, _port, _signals, _dispatcher, loaded):
+    async def load_runtime(_host, _port, _signals, _dispatcher, loaded, trace_state=None):
         loaded["runtime"] = runtime
         runtime_started.set()
         return runtime
@@ -778,7 +814,7 @@ async def test_resident_worker_startup_window_retries_without_spawning(monkeypat
     # is covered by the legacy compatibility and shutdown process tests.
     monkeypatch.setattr(resident_lifecycle, "worker_process",
         lambda *args, **kwargs: (SimpleNamespace(pid=123), 1.0))
-    conn = SimpleNamespace(close=AsyncMock(), recv=AsyncMock(return_value={
+    conn = SimpleNamespace(send=AsyncMock(), close=AsyncMock(), recv=AsyncMock(return_value={
         "kind": KIND_HELLO, "protocol": module.PROTOCOL_VERSION,
         "data_scope": "scope", "code_identity": "code", "stub": False,
         "instance": "original-worker",
@@ -798,6 +834,8 @@ async def test_resident_worker_startup_window_retries_without_spawning(monkeypat
         await supervisor._bring_up()
         assert supervisor._conn is conn
         assert supervisor._worker_instance == "original-worker"
+        conn.send.assert_any_await({"kind": module.KIND_STREAM_RETENTION, "generation": 1,
+                                   "worker_instance": "original-worker", "dispatch_ids": []})
     else:
         with pytest.raises(TimeoutError, match="IPC stayed busy"):
             await supervisor._bring_up()

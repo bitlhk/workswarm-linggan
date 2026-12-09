@@ -410,6 +410,7 @@ class DuplexController:
             # Keep these tasks for close_streams to report any close failure.
             await asyncio.gather(*answers, return_exceptions=True)
 
+
     async def close_streams(self) -> None:
         self._stopping_streams = True
         tasks = list(self._streams.values())

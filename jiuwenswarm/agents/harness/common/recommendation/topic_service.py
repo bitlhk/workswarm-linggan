@@ -49,7 +49,6 @@ from jiuwenswarm.agents.harness.common.recommendation.topic_product import (
     GLOBAL_POOL_TARGET_SIZE,
     HOT_LIST_SOURCE_KIND,
     INPUT_REVISION_RECEIPT_VERSION,
-    NEWS_ONLY_SUCCESSOR,
     POLICY_ID,
     TERMINAL_COMPONENT_IDS,
     InterestFeedback,
@@ -325,7 +324,7 @@ class TopicService:
         async with self._control_lock:
             save_recommendation_controls(enabled=False, deleted=True, now=self._now())
             await self.shutdown()
-            self.store.delete_recommendation_data()
+            await asyncio.to_thread(self.store.delete_recommendation_data)
             self._runs.clear()
             return self.configuration_status()
 
@@ -1405,8 +1404,8 @@ class TopicService:
             return results[0]
         return self._track(asyncio.create_task(prepare_history()))
 
+    @staticmethod
     def _candidate_input_changed(
-        self,
         context_scope: str,
         slot: _ScopeRun,
         *,

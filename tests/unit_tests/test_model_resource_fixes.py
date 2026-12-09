@@ -1,6 +1,7 @@
 """Regression coverage for the stable-ID model-pool contract."""
 
 from copy import deepcopy
+import json
 from importlib import import_module
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -30,6 +31,7 @@ async def test_legacy_models_list_keeps_editable_key_but_hides_login_key(monkeyp
         "model_client_config": {
             "model_name": "login", "api_base": "https://example.com/v1",
             "api_key": "test-login-key", "client_provider": "OpenAI",
+            "custom_headers": {"Authorization": "test-login-header"},
         },
     }]
     monkeypatch.setattr(models_handlers, "get_config", lambda: {"models": {"defaults": [], "groups": []}})
@@ -48,6 +50,7 @@ async def test_legacy_models_list_keeps_editable_key_but_hides_login_key(monkeyp
     assert local["has_api_key"]
     assert login["api_key"] == ""
     assert login["read_only"]
+    assert "custom_headers" not in login
     assert "test-login-key" not in str(response)
 
 
@@ -90,6 +93,37 @@ def test_upsert_preserves_omitted_secret_and_encrypts_rotation(catalog_state, mo
     assert saved["model_client_config"]["api_key"] == "enc:new"
     saved = config_module.upsert_model_resource({"model_id": "mdl_a", "model_client_config": {"api_key": "enc:new"}})
     assert saved["model_client_config"]["api_key"] == "enc:new"
+
+
+@pytest.mark.asyncio
+async def test_upsert_treats_blank_temperature_as_unset(catalog_state, monkeypatch):
+    """#6856: models.upsert must not persist or echo a literal empty string."""
+    from jiuwenswarm.common.config_panel import models_handlers
+
+    catalog_state["models"]["defaults"][0]["model_config_obj"] = {"temperature": 0.7}
+
+    saved = config_module.upsert_model_resource(
+        {"model_id": "mdl_a", "model_config_obj": {"temperature": ""}}
+    )
+    assert "temperature" not in saved["model_config_obj"]
+
+    # Flat frontend-style payloads must not raise on float("") either.
+    saved = config_module.upsert_model_resource({"model_id": "mdl_a", "temperature": ""})
+    assert "temperature" not in (saved.get("model_config_obj") or {})
+
+    monkeypatch.setattr(models_handlers, "get_config", lambda: deepcopy(catalog_state))
+    monkeypatch.setattr(
+        models_handlers, "get_default_models", lambda config: config["models"]["defaults"]
+    )
+    channel = SimpleNamespace(send_response=AsyncMock())
+    await models_handlers.models_list_handler(channel, SimpleNamespace(), "r", {}, "s")
+    row = channel.send_response.call_args.kwargs["payload"]["models"][0]
+    assert row["temperature"] is None
+
+    saved = config_module.upsert_model_resource(
+        {"model_id": "mdl_a", "model_config_obj": {"temperature": 0.3}}
+    )
+    assert saved["model_config_obj"]["temperature"] == 0.3
 
 
 @pytest.mark.asyncio
@@ -644,6 +678,35 @@ async def test_cron_migration_scopes_user_and_uses_store(catalog_state):
     })
 
 
+@pytest.mark.asyncio
+async def test_legacy_model_migration_is_skipped_on_agentos(monkeypatch):
+    from jiuwenswarm.common import model_migration
+
+    monkeypatch.setenv("JIUWENSWARM_RUNTIME_PROFILE", "agentos")
+    assert model_migration.migrate_legacy_model_selections() == {
+        "sessions": 0, "cron": 0, "ambiguous": 0,
+    }
+    store = SimpleNamespace(list_jobs=AsyncMock(), update_job=AsyncMock())
+    assert await model_migration.migrate_legacy_cron_selections(store) == 0
+    store.list_jobs.assert_not_awaited()
+
+
+def test_agentos_explicit_name_beats_session_selection(catalog_state, monkeypatch):
+    from jiuwenswarm.common.schema.agent import AgentRequest
+    from jiuwenswarm.server.runtime.agent_adapter.interface_deep import JiuWenSwarmDeepAdapter
+
+    monkeypatch.setenv("JIUWENSWARM_RUNTIME_PROFILE", "agentos")
+    adapter = object.__new__(JiuWenSwarmDeepAdapter)
+    adapter._session_instance_agent_definition = None
+    monkeypatch.setattr(adapter, "_session_stored_model_name", lambda _sid: "")
+    monkeypatch.setattr(
+        "jiuwenswarm.server.runtime.session.model_selection_store.get_session_model_selection",
+        lambda _sid: ModelSelection(type="model", id="mdl_a"),
+    )
+    request = AgentRequest(request_id="r", session_id="s", params={"model_name": "remote"})
+    assert adapter._requested_model_name(request) == "model:mdl_os"
+
+
 def test_migration_does_not_overwrite_newer_selection(tmp_path, monkeypatch):
     from jiuwenswarm.server.runtime.session import session_metadata as metadata
 
@@ -668,3 +731,62 @@ async def test_strict_file_store_rejects_corruption(tmp_path):
     assert await store.list_jobs() == []
     with pytest.raises(ValueError):
         await store.list_jobs(strict=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model_mode", ["auto", "manual"])
+async def test_session_selection_persists_and_returns_model_mode(monkeypatch, tmp_path, model_mode):
+    from jiuwenswarm.common.config_panel import model_resource_handlers
+    from jiuwenswarm.common.model_routing_registry import ModelSelectionResolver
+
+    from jiuwenswarm.common import external_providers, model_selection_store
+    from jiuwenswarm.server.runtime.session import lifecycle, session_metadata
+
+    for module in (model_selection_store, lifecycle, session_metadata):
+        monkeypatch.setattr(module, "get_agent_sessions_dir", lambda: tmp_path)
+    monkeypatch.setitem(external_providers._providers, "session_metadata", session_metadata)
+    session_metadata.init_session_metadata(
+        session_id="session-a", project_id="default", title="keep",
+        model_mode="manual" if model_mode == "auto" else "auto",
+        model_selection={"type": "model", "id": "old"},
+    )
+    monkeypatch.setattr(ModelSelectionResolver, "resolve", lambda self, selection: selection)
+    channel = SimpleNamespace(send_response=AsyncMock())
+    await model_resource_handlers.session_selection_handler(
+        channel, None, "request",
+        {
+            "model_mode": model_mode,
+            "model_selection": {"type": "model", "id": "model-a"},
+        },
+        "session-a",
+    )
+    response = channel.send_response.call_args.kwargs
+    assert response["ok"] is True
+    assert response["payload"]["model_mode"] == model_mode
+    saved = json.loads((tmp_path / "session-a" / "metadata.json").read_text(encoding="utf-8"))
+    assert saved["model_mode"] == model_mode
+    assert saved["model_selection"]["id"] == "model-a"
+    assert saved["title"] == "keep"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("params", [
+    {"model_mode": "default", "model_selection": {"type": "model", "id": "model-a"}},
+    {"model_mode": "auto"},
+    {"model_mode": "auto", "model_selection": {"type": "model_group", "id": "group-a"}},
+])
+async def test_session_selection_rejects_invalid_model_policy(monkeypatch, params):
+    from jiuwenswarm.common.config_panel import model_resource_handlers
+
+    from unittest.mock import Mock
+
+    persist = Mock()
+    monkeypatch.setattr("jiuwenswarm.common.model_selection_store.set_session_model_selection", persist)
+    channel = SimpleNamespace(send_response=AsyncMock())
+    await model_resource_handlers.session_selection_handler(
+        channel, None, "request", params, "session-a",
+    )
+    response = channel.send_response.call_args.kwargs
+    assert response["ok"] is False
+    assert response["code"] == "BAD_REQUEST"
+    persist.assert_not_called()

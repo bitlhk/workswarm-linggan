@@ -118,7 +118,7 @@ def analysis_prompt_with_references(prompt: str, refs: list[dict[str, Any]] | No
     prefix = text or "根据参考素材创作"
     return (
         f"{prefix}\n\n"
-        "REFERENCE_MEDIA (not a story beat; do not turn into a shot):\n"
+        "REFERENCE_MEDIA (not a story event; do not turn into a shot):\n"
         "Original files are the authority; do not reduce them to a style-only summary. "
         "Slots in attachment order:\n"
         f"{roster}"
@@ -495,19 +495,16 @@ def is_user_reference_node(node: dict[str, Any] | None) -> bool:
 
 
 def is_uploaded_media_node(node: dict[str, Any] | None) -> bool:
-    """True when a canvas media node is backed by user-uploaded content."""
+    """Identify upload-mode media, including inputs awaiting their first file."""
     if not isinstance(node, dict):
         return False
     cfg = node.get("config") if isinstance(node.get("config"), dict) else {}
     if is_user_reference_node(node):
         return True
-    if str(cfg.get("interaction_mode") or "").strip() != "upload":
-        return False
-    upload = cfg.get("upload") if isinstance(cfg.get("upload"), dict) else {}
-    output_ref = node.get("output_ref") if isinstance(node.get("output_ref"), dict) else {}
-    return bool(
-        str(upload.get("uri") or "").strip()
-        or str(output_ref.get("uri") or "").strip()
+    return str(cfg.get("interaction_mode") or "").strip() == "upload" and node.get("type") in (
+        NODE_TYPE_IMAGE,
+        NODE_TYPE_VIDEO,
+        NODE_TYPE_AUDIO,
     )
 
 
@@ -803,7 +800,7 @@ def attach_user_reference_nodes(graph: dict[str, Any]) -> list[str]:
                     cfg["character_source_reference"] = ref_id
                     hint = (
                         " A user reference image of this person is wired in. "
-                        "Derive the character sheet from it (face, wardrobe, palette) "
+                        "Derive the character sheet from it (face, clothing, palette) "
                         "instead of inventing a look."
                     )
                 elif target in scene_ids:

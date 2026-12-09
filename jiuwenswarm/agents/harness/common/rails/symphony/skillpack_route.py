@@ -174,11 +174,13 @@ class SkillPackRouter:
             if not revision:
                 return None
             eligible = self.eligible(snapshot)
-            selected_pack_ids = {
-                item.get("id") for item in snapshot.get("skills", [])
-                if isinstance(item, dict) and item.get("skill_type") == "skillpack"
-                and isinstance(item.get("id"), str) and item["id"] in selected
-            }
+            selected_pack_ids: set[str] = set()
+            for item in snapshot.get("skills", []):
+                if not isinstance(item, dict) or item.get("skill_type") != "skillpack":
+                    continue
+                identifier = item.get("id")
+                if isinstance(identifier, str) and identifier in selected:
+                    selected_pack_ids.add(identifier)
             if selected_pack_ids - eligible.keys():
                 return PackRoute(blocked=True, source="explicit_picker")
             selected_packs = [eligible[name] for name in selected if name in eligible]

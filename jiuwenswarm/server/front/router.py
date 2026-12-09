@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 CONTROL_METHODS = ALL_CONTROL_METHODS
 
+
 _HANDLE_SESSION = None
 _HANDLE_PROJECT = None
 _HANDLE_CONFIG = None
@@ -184,6 +185,7 @@ class MethodRouter:
 
         try:
             with bind_control_tenant(request):
+                await self._wait_for_failure_history(request)
                 if method in CONTROL_SESSION_METHODS:
                     _load_session_service()
                     response = await _HANDLE_SESSION(request)
@@ -225,6 +227,12 @@ class MethodRouter:
         wire = encode_response(response, response_id=request.request_id)
         await self._send(ws, send_lock, wire)
 
+    async def _wait_for_failure_history(self, request: AgentRequest) -> None:
+        backend = getattr(self._admission, "backend", None)
+        waiter = getattr(backend, "wait_for_failure_history", None)
+        if callable(waiter):
+            await waiter(request)
+
     async def _dispatch_history_stream(
         self,
         ws: Any,
@@ -232,7 +240,10 @@ class MethodRouter:
         send_lock: Any,
     ) -> None:
         from jiuwenswarm.enterprise.tenant.tenant_context import TenantContext
-        from jiuwenswarm.enterprise.tenant.tenant_identity import extract_tenant_key
+        from jiuwenswarm.enterprise.tenant.tenant_identity import (
+            extract_tenant_key,
+            extract_triple,
+        )
 
         _load_history_service()
         params = request.params if isinstance(request.params, dict) else {}
@@ -243,12 +254,16 @@ class MethodRouter:
         subagent_id = params.get("subagent_id")
         # Re-bind inside worker threads: control plane never hits Runtime bind.
         tenant_key = extract_tenant_key(request)
+        group_id, bot_id, user_id = extract_triple(request)
 
         def _load_history_page():
-            with TenantContext.scoped(tenant_key):
+            with TenantContext.scoped(
+                tenant_key, group_id=group_id, bot_id=bot_id, user_id=user_id
+            ):
                 return _LOAD_HISTORY_QUERY(params)
 
         try:
+            await self._wait_for_failure_history(request)
             data = await asyncio.to_thread(_load_history_page)
         except (_INVALID_HISTORY_CURSOR, _HISTORY_SNAPSHOT_CHANGED, _HISTORY_REPLAY_ERROR) as exc:
             error_code = (
@@ -343,7 +358,9 @@ class MethodRouter:
             sid = session_id.strip()
 
             def _load_todos():
-                with TenantContext.scoped(tenant_key):
+                with TenantContext.scoped(
+                    tenant_key, group_id=group_id, bot_id=bot_id, user_id=user_id
+                ):
                     return _LOAD_HISTORY_TODO_SNAPSHOT(sid)
 
             try:

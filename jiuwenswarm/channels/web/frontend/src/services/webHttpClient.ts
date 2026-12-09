@@ -16,6 +16,7 @@ import { buildRuntimeIdentityHeaders } from './runtimeScope';
 import { createSessionEventGate } from './sessionEventGate';
 import { PauseBufferHook, PAUSABLE_STREAM_EVENTS } from './webClient';
 import { withExpertUiLanguage } from './expertUiLanguage';
+import { withSwarmChatSurface } from './swarmChatSurface';
 import {
   isChatSseTerminal,
   isSteerReceiptSseTerminal,
@@ -31,6 +32,10 @@ export {
 
 import { hasManagerSessionCredentials, getManagerAccessToken, managerAuthenticatedFetch } from '../auth/manager/authSession';
 import { isLoginAuthSimulateEnabled } from '../auth/config';
+import { setTeamSessionLive } from './sessionLive';
+import { useChatStore } from '../stores/chatStore';
+import { useSessionStore } from '../stores/sessionStore';
+import { useWorkspaceStore } from '../stores/workspaceStore';
 
 type EventHandler = (event: WsEvent) => void;
 type TypedEventHandler<TPayload> = (event: WsEvent & { payload: TPayload }) => void;
@@ -40,6 +45,19 @@ type StateHandler = (state: WebConnectionState) => void;
 interface RuntimeAckPending {
   resolve: (value: unknown) => void;
   reject: (reason?: unknown) => void;
+}
+
+function turnOffLiveLamp(sessionId: string): void {
+  const runtime = useChatStore.getState().getRuntime(sessionId);
+  if (!runtime?.isProcessing) return;
+  useChatStore.getState().setProcessing(sessionId, false);
+  useChatStore.getState().setThinking(sessionId, false);
+  const sessionPatch = {
+    is_processing: false,
+    updated_at: new Date().toISOString(),
+  };
+  useSessionStore.getState().updateSession(sessionId, sessionPatch);
+  useWorkspaceStore.getState().patchSession(sessionId, sessionPatch);
 }
 
 const MAX_RECONNECT_ATTEMPTS = 5;
@@ -88,6 +106,14 @@ interface RouteRow {
 const ROUTES: Record<string, RouteRow> = {
   'media.persist': { verb: 'POST', path: '/sessions/{session_id}/media', kind: 'unary' },
   'media.discard': { verb: 'DELETE', path: '/sessions/{session_id}/media', kind: 'unary' },
+  // session.assets.remove 暂不提供 HTTP。 gateway中 DELETE 一条因协议枚举缺失不可达
+  'session.assets.list': { verb: 'GET', path: '/sessions/{session_id}/assets', kind: 'unary' },
+  'session.assets.register': { verb: 'POST', path: '/sessions/{session_id}/assets', kind: 'unary' },
+  'session.assets.rename': {
+    verb: 'PATCH',
+    path: '/sessions/{session_id}/assets/{asset_id}',
+    kind: 'unary',
+  },
   'document.persist': { verb: 'POST', path: '/sessions/{session_id}/documents', kind: 'unary' },
   'document.formats': { verb: 'GET', path: '/documents/formats', kind: 'unary' },
   'file.import_url': { verb: 'POST', path: '/sessions/{session_id}/files/import', kind: 'unary' },
@@ -111,6 +137,7 @@ const ROUTES: Record<string, RouteRow> = {
     path: '/projects/{project_id}/sessions/actions/delete-archived',
     kind: 'unary',
   },
+  'session.switch': { verb: 'POST', path: '/sessions/{session_id}/actions/switch', kind: 'unary' },
   'history.get': { verb: 'GET', path: '/sessions/{session_id}/history', kind: 'history-stream' },
   'chat.send': { verb: 'POST', path: '/chat/completions', kind: 'sse' },
   'chat.interrupt': { verb: 'POST', path: '/chat/{session_id}/actions/interrupt', kind: 'unary' },
@@ -138,6 +165,14 @@ const ROUTES: Record<string, RouteRow> = {
   'agent_templates.file.read': { verb: 'GET', path: '/agent-templates/{id}/files/content', kind: 'unary' },
   'agent_templates.install': { verb: 'POST', path: '/agent-templates/{id}/actions/install', kind: 'unary' },
   'agent_templates.uninstall': { verb: 'POST', path: '/agent-templates/{id}/actions/uninstall', kind: 'unary' },
+  'agent_groups.list': { verb: 'GET', path: '/agent-groups', kind: 'unary' },
+  'agent_groups.show': { verb: 'GET', path: '/agent-groups/{id}', kind: 'unary' },
+  'agent_groups.file.list': { verb: 'GET', path: '/agent-groups/{id}/files', kind: 'unary' },
+  'agent_groups.file.read': { verb: 'GET', path: '/agent-groups/{id}/files/content', kind: 'unary' },
+  'agent_groups.create': { verb: 'POST', path: '/agent-groups', kind: 'unary' },
+  'agent_groups.import_local': { verb: 'POST', path: '/agent-groups/actions/import-local', kind: 'unary' },
+  'agent_groups.install': { verb: 'POST', path: '/agent-groups/{id}/actions/install', kind: 'unary' },
+  'agent_groups.uninstall': { verb: 'POST', path: '/agent-groups/{id}/actions/uninstall', kind: 'unary' },
   'skills.installed': { verb: 'GET', path: '/skills/installed', kind: 'unary' },
   'skills.files.list': { verb: 'GET', path: '/skills/{name}/files', kind: 'unary' },
   'skills.files.get': { verb: 'GET', path: '/skills/{name}/files/content', kind: 'unary' },
@@ -162,6 +197,19 @@ const ROUTES: Record<string, RouteRow> = {
   'skills.enterprise.uninstall': { verb: 'POST', path: '/skills/enterprise/actions/uninstall', kind: 'unary' },
   'skills.enterprise.source.providers': { verb: 'GET', path: '/skills/enterprise/sources', kind: 'unary' },
   'skills.enterprise.source.search': { verb: 'GET', path: '/skills/enterprise/sources/search', kind: 'unary' },
+  // Connector marketplace (enterprise HTTP; paths align with gateway mapped + pod_rest_map).
+  'mcp.list': { verb: 'POST', path: '/mcp/actions/list', kind: 'unary' },
+  'mcp.sources.providers': { verb: 'POST', path: '/mcp/actions/sources-providers', kind: 'unary' },
+  'mcp.show': { verb: 'POST', path: '/mcp/actions/show', kind: 'unary' },
+  'mcp.install': { verb: 'POST', path: '/mcp/actions/install', kind: 'unary' },
+  'mcp.uninstall': { verb: 'POST', path: '/mcp/actions/uninstall', kind: 'unary' },
+  'mcp.connect': { verb: 'POST', path: '/mcp/actions/connect', kind: 'unary' },
+  'mcp.wait_auth': { verb: 'POST', path: '/mcp/actions/wait-auth', kind: 'unary' },
+  'mcp.cancel_connect': { verb: 'POST', path: '/mcp/actions/cancel-connect', kind: 'unary' },
+  'mcp.disconnect': { verb: 'POST', path: '/mcp/actions/disconnect', kind: 'unary' },
+  'mcp.register_custom': { verb: 'POST', path: '/mcp/actions/register-custom', kind: 'unary' },
+  'mcp.delete_custom': { verb: 'POST', path: '/mcp/actions/delete-custom', kind: 'unary' },
+  'mcp.save_credentials': { verb: 'POST', path: '/mcp/actions/save-credentials', kind: 'unary' },
   'skills.marketplace.list': { verb: 'GET', path: '/skills/marketplace', kind: 'unary' },
   'skills.marketplace.add': { verb: 'POST', path: '/skills/marketplace', kind: 'unary' },
   'skills.marketplace.remove': { verb: 'POST', path: '/skills/marketplace/actions/remove', kind: 'unary' },
@@ -202,6 +250,35 @@ const ROUTES: Record<string, RouteRow> = {
   'im.hosting.history': { verb: 'GET', path: '/im/hosting/targets/{id}/history', kind: 'unary' },
   'im.hosting.login.start': { verb: 'POST', path: '/im/hosting/login/start', kind: 'unary' },
   'im.hosting.login.status': { verb: 'GET', path: '/im/hosting/login/status', kind: 'unary' },
+  'a4p.config.get': { verb: 'GET', path: '/a4p/config', kind: 'unary' },
+  'a4p.config.update': { verb: 'PUT', path: '/a4p/config', kind: 'unary' },
+  'a4p.authorization.pending': { verb: 'GET', path: '/a4p/authorization/pending', kind: 'unary' },
+  'a4p.authorization.complete': {
+    verb: 'POST',
+    path: '/a4p/authorization/actions/complete',
+    kind: 'unary',
+  },
+  'a4p.authorization.reject': {
+    verb: 'POST',
+    path: '/a4p/authorization/actions/reject',
+    kind: 'unary',
+  },
+  'a4p.authorization.reprepare': {
+    verb: 'POST',
+    path: '/a4p/authorization/actions/reprepare',
+    kind: 'unary',
+  },
+  'team.list': { verb: 'GET', path: '/teams', kind: 'unary' },
+  'team.history.get': { verb: 'GET', path: '/sessions/{session_id}/team/history', kind: 'unary' },
+  'team.snapshot': { verb: 'GET', path: '/sessions/{session_id}/team/snapshot', kind: 'unary' },
+  'team.stop': { verb: 'POST', path: '/teams/actions/stop', kind: 'unary' },
+  'team.delete': { verb: 'DELETE', path: '/teams/{team_name}', kind: 'unary' },
+  'team.quota.get': { verb: 'GET', path: '/teams/quota', kind: 'unary' },
+  // 统一资产导入导出：包体经 /file-api/assets/upload-temp 上传、
+  // /file-api/download 短效链接下载，此处只登记控制面 RPC，
+  // 路径与服务端 pod_rest_map 的声明一致。
+  'assets.export': { verb: 'POST', path: '/assets/export', kind: 'unary' },
+  'assets.import': { verb: 'POST', path: '/assets/import', kind: 'unary' },
 };
 
 const PATH_PLACEHOLDER = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
@@ -486,10 +563,14 @@ export function sseFrameToWsEvent(frame: SseFrame): WsEvent | null {
     payload,
     isEnterprise() ? frame.id : undefined
   );
+  // Lifecycle consumers attribute rounds from the payload. Only fill a missing
+  // status identity: question/control request IDs have a separate meaning.
+  const statusNeedsRequestId = eventName === 'chat.processing_status' && requestId &&
+    !(typeof payload.request_id === 'string' && payload.request_id.trim());
   return {
     type: 'event',
     event: eventName,
-    payload,
+    payload: statusNeedsRequestId ? { ...payload, request_id: requestId } : payload,
     ...(requestId ? { request_id: requestId } : {}),
   };
 }
@@ -532,7 +613,7 @@ function isSseContentType(contentType: string | null | undefined): boolean {
 }
 
 /**
- * HTTP unary ``chat.interrupt`` 把 ``accepted`` 与 ``interrupt_result`` 合在同一 JSON body。
+ * HTTP unary ``chat.interrupt`` 等待最终 ``interrupt_result``，而不只返回 ``accepted`` ACK。
  * 只在 Gateway 明确给出 ``event_type`` 时映射为 WS 事件，前端不伪造 success。
  */
 export function interruptUnaryToEvents(payload: unknown, requestId?: string): WsEvent | null {
@@ -542,8 +623,7 @@ export function interruptUnaryToEvents(payload: unknown, requestId?: string): Ws
   return {
     type: 'event',
     event: 'chat.interrupt_result',
-    // HTTP 合成事件补上 interrupt 请求 id：interrupt_result 处理器按
-    // event.request_id 清理 pendingInterruptRequestIdsRef，缺失会缓慢泄漏。
+    // Correlate the synthesized event with the HTTP interrupt request.
     ...(requestId ? { request_id: requestId } : {}),
     payload: { ...payload },
   };
@@ -568,8 +648,13 @@ export class WebHttpClient {
   private sseInflight = new Map<string, { controller: AbortController; sessionId: string }>();
   /** 被后续 chat.send 顶掉的 SSE，abort 后不得再发 interrupt / 不得当发送失败。 */
   private sseSuperseded = new Set<string>();
+  /** Only a pending interrupt for the current turn may update its session. */
+  private pendingInterrupts = new Map<string, string>();
   /** chat.send + awaitRuntimeAccepted：等本请求 SSE 上的 runtime.accepted / chat.error。 */
   private runtimeAckPending = new Map<string, RuntimeAckPending>();
+  /** 企业版团队会话订阅。不进 sseInflight，chat.send 不会把它中止。 */
+  private sessionLiveGeneration = 0;
+  private sessionLive: { sessionId: string; controller: AbortController } | null = null;
   private connectAbort: AbortController | null = null;
   private reconnectTimer: number | null = null;
   private reconnectAttempts = 0;
@@ -659,6 +744,11 @@ export class WebHttpClient {
     return this.sessionEventGate.suspend(sessionId);
   }
 
+  /** 丢弃已缓冲的会话事件，不再回放（用于账号切换后清理上一个账号的数据）。 */
+  discardSessionEvents(sessionId: string): void {
+    this.sessionEventGate.discard(sessionId);
+  }
+
   disconnect(_reason = 'User disconnect'): Promise<void> {
     this.manualClose = true;
     this.clearReconnectTimer();
@@ -667,6 +757,7 @@ export class WebHttpClient {
     this.rejectAllRuntimeAckPending(
       this.createWebError(i18n.t('network.connectionUnavailable'), 'WS_CLOSED', undefined, true)
     );
+    this.closeSessionLive();
     this.abortInflight();
     this.connectPromise = null;
     this.updateState('closed');
@@ -690,7 +781,11 @@ export class WebHttpClient {
 
     const requestId = this.generateRequestId();
     options.onRequestId?.(requestId);
-    const requestParams = withExpertUiLanguage(method, params);
+    const snapshotSessionId = method === 'session.get_metadata' ? pickHeaderString(params?.session_id) : undefined;
+    const snapshotRuntime = snapshotSessionId ? useChatStore.getState().getRuntime(snapshotSessionId) : undefined;
+    const snapshotRevision = snapshotRuntime?.turnRevision ?? 0;
+    const snapshotSettlement = snapshotRuntime?.interruptSettledEpoch ?? null;
+    const requestParams = withSwarmChatSurface(method, withExpertUiLanguage(method, params));
     let assembled;
     try {
       assembled = assembleWebRest(method, requestParams, getGatewayHttpBase());
@@ -749,17 +844,25 @@ export class WebHttpClient {
 
     try {
       const chatSessionId = pickHeaderString(params?.session_id);
+      const resumeSameReply = isEnterprise()
+        && method === 'chat.send'
+        && typeof params?.query === 'string'
+        && params.query.trim() === '';
       if (assembled.kind === 'sse') {
         // STEER 是注入父 execution 的短回执：Gateway 不会取消父流，正文仍从父
         // SSE 下发。若此处 abort 同 session 旧 SSE，父连接被掐掉 → 实时无输出、
         // processing_status(false) 也丢，UI 一直「执行中」（刷新 history 才有字）。
-        if (!isSteerSessionInputParams(params)) {
+        if (!isSteerSessionInputParams(params) && !resumeSameReply) {
+          if (chatSessionId) this.pendingInterrupts.delete(chatSessionId);
           this.abortSseInflight({ exceptRequestId: requestId, sessionId: chatSessionId });
         }
         this.sseInflight.set(requestId, {
           controller,
           sessionId: chatSessionId ?? '',
         });
+      }
+      if (method === 'chat.interrupt' && chatSessionId) {
+        this.pendingInterrupts.set(chatSessionId, requestId);
       }
       const headers: Record<string, string> = {
         ...this.identityHeaders(requestId, params ?? {}),
@@ -830,9 +933,23 @@ export class WebHttpClient {
       // 不会进入 pumpSse，必须在这里卸下，否则后续 abortSseInflight 会把
       // 该 id 永久留在 sseSuperseded。
       this.sseInflight.delete(requestId);
+      const canPublishSnapshot = !controller.signal.aborted && this.state === 'ready';
+      if (snapshotSessionId && canPublishSnapshot && isRecord(payload)) {
+        if (isRecord(payload.runtime)) {
+          this.dispatchEvent({
+            type: 'event', event: 'runtime.snapshot',
+            payload: {
+              ...payload.runtime, session_id: snapshotSessionId,
+              runtime_recovery_revision: snapshotRevision,
+              runtime_recovery_settlement: snapshotSettlement,
+            },
+          });
+        }
+      }
       if (method === 'chat.interrupt') {
         const event = interruptUnaryToEvents(payload, requestId);
-        if (event) {
+        if (event && chatSessionId && this.pendingInterrupts.get(chatSessionId) === requestId) {
+          event.payload.session_id ??= chatSessionId;
           this.dispatchEvent(event);
           if (event.payload.success === true && interruptIntentOf(event.payload) === 'cancel') {
             this.abortSseInflight({
@@ -861,7 +978,7 @@ export class WebHttpClient {
       }
       if (options.signal?.aborted) {
         if (assembled.kind === 'sse' && typeof params?.session_id === 'string') {
-          void this.interruptChat(params.session_id, requestId);
+          void this.interruptChat(params.session_id);
         }
         throw this.createWebError(
           i18n.t('network.requestAborted'),
@@ -872,7 +989,7 @@ export class WebHttpClient {
       }
       if (error instanceof DOMException && error.name === 'AbortError') {
         if (assembled.kind === 'sse' && typeof params?.session_id === 'string') {
-          void this.interruptChat(params.session_id, requestId);
+          void this.interruptChat(params.session_id);
         }
         throw this.createWebError(
           i18n.t('network.requestTimeout'),
@@ -883,6 +1000,10 @@ export class WebHttpClient {
       }
       throw this.asWebError(error, requestId, true);
     } finally {
+      const sessionId = pickHeaderString(params?.session_id);
+      if (sessionId && this.pendingInterrupts.get(sessionId) === requestId) {
+        this.pendingInterrupts.delete(sessionId);
+      }
       options.signal?.removeEventListener('abort', onAbort);
     }
   }
@@ -1029,6 +1150,8 @@ export class WebHttpClient {
           !controller.signal.aborted &&
           !this.sseSuperseded.has(requestId)
         ) {
+          // Register the receipt before the idle event can start a queued turn.
+          void this.interruptChat(sessionId);
           this.dispatchEvent({
             type: 'event',
             event: 'chat.processing_status',
@@ -1042,8 +1165,6 @@ export class WebHttpClient {
               source: sawChatError ? 'http_error_eof' : 'http_abnormal_eof',
             },
           } as WsEvent);
-          // 多副本下任意存活 gateway 均可按 session 转发 cancel。
-          void this.interruptChat(sessionId, requestId);
         }
       } catch (error) {
         console.warn('[WebHttpClient] Failed to settle errored SSE', requestId, error);
@@ -1068,7 +1189,9 @@ export class WebHttpClient {
     }
   }
 
-  private async interruptChat(sessionId: string, requestId: string): Promise<void> {
+  private async interruptChat(sessionId: string): Promise<void> {
+    const requestId = this.generateRequestId();
+    this.pendingInterrupts.set(sessionId, requestId);
     try {
       const assembled = assembleWebRest(
         'chat.interrupt',
@@ -1078,7 +1201,7 @@ export class WebHttpClient {
       if (!assembled) {
         return;
       }
-      await this.authenticatedFetch(appendQuery(assembled.url, assembled.query), {
+      const response = await this.authenticatedFetch(appendQuery(assembled.url, assembled.query), {
         method: assembled.verb,
         headers: {
           ...this.identityHeaders(requestId, { session_id: sessionId }),
@@ -1086,8 +1209,18 @@ export class WebHttpClient {
         },
         body: JSON.stringify(assembled.jsonBody ?? { intent: 'cancel' }),
       });
+      const payload = await this.readUnaryPayload(response, requestId);
+      const event = interruptUnaryToEvents(payload, requestId);
+      if (event && this.pendingInterrupts.get(sessionId) === requestId) {
+        event.payload.session_id ??= sessionId;
+        this.dispatchEvent(event);
+      }
     } catch {
       // 打断失败不掩盖本次 abort
+    } finally {
+      if (this.pendingInterrupts.get(sessionId) === requestId) {
+        this.pendingInterrupts.delete(sessionId);
+      }
     }
   }
 
@@ -1130,7 +1263,7 @@ export class WebHttpClient {
         ok: false,
         error: {
           code: 'PROXY_ROUTING_ERROR',
-          message: `接口未命中后端服务（返回了 HTML 页面，状态码 ${response.status}）。请检查后端服务是否启动，以及统一门户接口前缀代理是否配置正确。`,
+          message: i18n.t('network.proxyRoutingError', { status: response.status }),
         },
       };
     }
@@ -1166,6 +1299,107 @@ export class WebHttpClient {
       return managerAuthenticatedFetch(input, init);
     }
     return fetch(input, init);
+  }
+
+  /** 企业版团队页订上这个会话。同一会话已在订就不动。 */
+  ensureSessionLive(sessionId: string): void {
+    const current = this.sessionLive;
+    if (current && current.sessionId === sessionId && !current.controller.signal.aborted) {
+      return;
+    }
+    this.closeSessionLive();
+    const generation = ++this.sessionLiveGeneration;
+    const controller = new AbortController();
+    this.sessionLive = { sessionId, controller };
+    setTeamSessionLive(sessionId, false);
+    void this.pumpSessionLive(sessionId, controller, generation);
+  }
+
+  closeSessionLive(): void {
+    this.sessionLiveGeneration += 1;
+    this.sessionLive?.controller.abort();
+    this.sessionLive = null;
+    setTeamSessionLive('', false);
+  }
+
+  private async pumpSessionLive(
+    sessionId: string,
+    controller: AbortController,
+    generation: number,
+  ): Promise<void> {
+    const url = joinGatewayUrl(
+      getGatewayHttpBase(),
+      `/sessions/${encodeURIComponent(sessionId)}/live`,
+    );
+    let connectedOnce = false;
+    while (!controller.signal.aborted && generation === this.sessionLiveGeneration) {
+      const requestId = this.generateRequestId();
+      let latestProcessing: boolean | null = null;
+      try {
+        const response = await this.authenticatedFetch(url, {
+          method: 'GET',
+          headers: {
+            ...this.identityHeaders(requestId, { session_id: sessionId }),
+            Accept: 'text/event-stream',
+          },
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted || generation !== this.sessionLiveGeneration) return;
+        if (!response.ok || !response.body) {
+          throw new Error('session live failed');
+        }
+        setTeamSessionLive(sessionId, true);
+        if (connectedOnce) {
+          // Live SSE reconnects independently of the control connection. Read
+          // the current execution so a missed start cannot leave it behind the
+          // previous round's settlement barrier. Never resubmit chat input.
+          void this.recoverSessionLive(sessionId, controller, generation).catch(() => {});
+        }
+        connectedOnce = true;
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (!controller.signal.aborted && generation === this.sessionLiveGeneration) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const consumed = consumeSseBuffer(buffer);
+          buffer = consumed.rest;
+          for (const frame of consumed.frames) {
+            const event = sseFrameToWsEvent(frame);
+            if (!event) continue;
+            if (event.event === 'chat.processing_status') {
+              latestProcessing = event.payload?.is_processing === true;
+            }
+            this.dispatchEvent(event);
+          }
+        }
+      } catch {
+        if (controller.signal.aborted || generation !== this.sessionLiveGeneration) return;
+      }
+      if (controller.signal.aborted || generation !== this.sessionLiveGeneration) return;
+      setTeamSessionLive(sessionId, false);
+      if (latestProcessing !== false) {
+        turnOffLiveLamp(sessionId);
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+    }
+  }
+
+  private async recoverSessionLive(
+    sessionId: string,
+    controller: AbortController,
+    generation: number,
+  ): Promise<void> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (controller.signal.aborted || generation !== this.sessionLiveGeneration) return;
+      const metadata = await this.request<Record<string, unknown>>(
+        'session.get_metadata', { session_id: sessionId }, { signal: controller.signal },
+      );
+      const runtime = isRecord(metadata) ? metadata.runtime : undefined;
+      if (!isRecord(runtime) || runtime.recovery_pending !== true) return;
+      if (attempt < 2) await new Promise((resolve) => window.setTimeout(resolve, 300));
+    }
   }
 
   /** 把定时任务监听流上的帧送进现有 chat.* 处理。 */
@@ -1305,6 +1539,7 @@ export class WebHttpClient {
     this.inflight.clear();
     this.sseInflight.clear();
     this.sseSuperseded.clear();
+    this.pendingInterrupts.clear();
   }
 
   private abortSseInflight(opts: { exceptRequestId?: string; sessionId?: string } = {}): void {

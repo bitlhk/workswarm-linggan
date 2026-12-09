@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useId, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, FieldError, Input, Select, Switch, type SelectOption } from '../../../components/ui';
+import { Button, FieldError, Input, Select, Switch, toast, type SelectOption } from '../../../components/ui';
 import { useAdaptiveTooltip } from '../../../hooks/useAdaptiveTooltip';
 import type { SettingItemDefinition } from '../registry/types';
 import { parseConfigBoolean } from '../services/settingsContract';
@@ -182,7 +182,10 @@ function SimpleSettingItem({
         disabled={controlDisabled || configuring || editingSubItems.size > 0 || unavailable}
         onChange={(next) => {
           if (next && Configuration && (source.requiresConfiguration?.(item.key) ?? true)) setConfiguring(true);
-          else void source.save(buildSwitchUpdates(next), item.id).catch(() => undefined);
+          else void source.save(
+            buildSwitchUpdates(next), item.id,
+            item.optimistic === undefined ? undefined : { optimistic: item.optimistic },
+          ).catch(() => undefined);
         }}
         data-testid="settings-switch"
         data-variant={item.id}
@@ -286,7 +289,7 @@ function SimpleSettingItem({
   );
 }
 
-function InlineFeedbackSettingItem({
+function FeedbackSettingItem({
   item,
   disabled,
   onEditingChange,
@@ -302,9 +305,18 @@ function InlineFeedbackSettingItem({
   const subscribe = useCallback((listener: () => void) => saveQueue.subscribe(listener), [saveQueue]);
   const saveStatus = useSyncExternalStore(subscribe, saveQueue.getSnapshot, saveQueue.getSnapshot);
   useEffect(() => registerInlineFeedback(item.id), [item.id, registerInlineFeedback]);
-  const error = saveStatus.status === 'error' && saveStatus.operation === item.id
-    ? { id: errorId, message: formatSettingsSaveError(saveStatus.error, t) }
+  const message = saveStatus.status === 'error' && saveStatus.operation === item.id
+    ? formatSettingsSaveError(saveStatus.error, t)
     : undefined;
+  useEffect(() => {
+    if (item.errorDisplay !== 'toast' || !message) return undefined;
+    const key = toast.open({
+      id: `settings-save-error:${item.id}`, content: message, variant: 'error',
+      testId: 'settings-item-error-toast', dataVariant: item.id,
+    });
+    return () => toast.close(key);
+  }, [item.errorDisplay, item.id, message]);
+  const error = item.errorDisplay === 'inline' && message ? { id: errorId, message } : undefined;
   return <SimpleSettingItem item={item} disabled={disabled} onEditingChange={onEditingChange} error={error} />;
 }
 
@@ -338,8 +350,8 @@ export function SettingItemRenderer({
     const CustomItem = item.render;
     return <CustomItem disabled={disabled} onEditingChange={reportCustomEditing} />;
   }
-  if (item.component === 'switch' && item.errorDisplay === 'inline') {
-    return <InlineFeedbackSettingItem item={item} disabled={disabled} onEditingChange={onEditingChange} />;
+  if (item.component === 'switch' && item.errorDisplay !== undefined) {
+    return <FeedbackSettingItem item={item} disabled={disabled} onEditingChange={onEditingChange} />;
   }
   return <SimpleSettingItem item={item} disabled={disabled} onEditingChange={onEditingChange} />;
 }

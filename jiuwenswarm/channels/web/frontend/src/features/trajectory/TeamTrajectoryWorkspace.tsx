@@ -573,20 +573,20 @@ export const TeamTrajectoryWorkspace = memo(function TeamTrajectoryWorkspace({
           aria-label={t(collapsed
             ? 'trajectory.team.schedule.expandReviews'
             : 'trajectory.team.schedule.collapseReviews')}
-            onClick={() => {
-              if (!collapsedReviews.has(task.taskId)
-                && task.rounds.some(round => round.lanes.some(lane => lane.subjectId === selectedSubjectId))) {
-                onSelectSubject(null);
-                setSelectedTaskRow(null);
-                setExpandedHeight(null);
-              }
-              setCollapsedReviews((current) => {
-                const next = new Set(current);
-                if (next.has(task.taskId)) next.delete(task.taskId);
-                else next.add(task.taskId);
-                return next;
-              });
-            }}
+          onClick={() => {
+            if (!collapsedReviews.has(task.taskId)
+              && task.rounds.some(round => round.lanes.some(lane => lane.subjectId === selectedSubjectId))) {
+              onSelectSubject(null);
+              setSelectedTaskRow(null);
+              setExpandedHeight(null);
+            }
+            setCollapsedReviews((current) => {
+              const next = new Set(current);
+              if (next.has(task.taskId)) next.delete(task.taskId);
+              else next.add(task.taskId);
+              return next;
+            });
+          }}
           data-testid="team-trajectory-review-toggle"
         >
           {collapsed ? (

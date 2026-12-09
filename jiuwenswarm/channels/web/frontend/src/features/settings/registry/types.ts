@@ -5,12 +5,13 @@ export type SettingsModuleId =
   'general' | 'models' | 'agent' | 'browser' | 'channels' | 'personalContext' | 'archivedTasks' | 'security' | 'experimental' | (string & {});
 export type SettingsAccessLevel = 'hidden' | 'readOnly' | 'editable';
 export type SettingsCompositionMode = 'base' | 'extended';
-export type SettingsSource = 'config' | 'browser' | 'locale' | 'personalContext' | 'multimodal';
+export type SettingsSource = 'config' | 'browser' | 'locale' | 'multimodal' | 'personalContext';
 export type SettingValue = string | number | boolean;
 export type SettingsAccessNode =
   | { kind: 'module'; moduleId: string }
   | { kind: 'section'; moduleId: string; sectionId: string }
   | { kind: 'item'; moduleId: string; sectionId: string; itemId: string };
+export type SettingsSectionAccessNode = Extract<SettingsAccessNode, { kind: 'section' }>;
 export type SettingsAccessContext = { compositionMode: SettingsCompositionMode };
 export type SettingsAccessResult = { level: SettingsAccessLevel; reasonKey?: I18nKey };
 export interface SettingsAccessPolicy {
@@ -56,7 +57,9 @@ export type SettingItemDefinition =
       availableWhen?: string;
       /** Read-only reason code for the unavailable tooltip. */
       unavailableReasonKey?: string;
-      errorDisplay?: 'inline';
+      errorDisplay?: 'inline' | 'toast';
+      /** Set false when backend validation must succeed before changing the visible value. */
+      optimistic?: boolean;
       subItems?: SettingSubItems;
       configure?: ComponentType<{ onSave: () => Promise<void>; onClose: () => void }>;
     })
@@ -89,6 +92,8 @@ export interface SettingsModuleDefinition {
   id: SettingsModuleId;
   titleKey: I18nKey;
   descriptionKey?: I18nKey;
+  /** The module renders its own page title and introductory content. */
+  hideHeader?: boolean;
   icon: ElementType;
   source?: SettingsSource;
   sections: readonly SettingsSectionDefinition[];

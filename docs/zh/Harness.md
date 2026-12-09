@@ -138,6 +138,8 @@ Workspace 是执行层的落盘边界。默认 schema 包括 `AGENT.md`、`SOUL.
 
 JiuwenSwarm 的单 Agent 和集群均支持 Work、Code 两种配置下的计划审批。计划生成结束后仍保留待审批状态；点击“执行”后退出计划模式并开始实施，点击“跳过”仅结束本轮并保留计划模式，提交修改意见后继续规划。素材列表、授权状态等后台查询不会切换计划模式，也不会产生计划退出通知。
 
+Web 集群在审批恢复的同一轮里退出计划模式并开始实施，成功退出后会保存会话的普通模式。
+
 ### 3.5 Context & Memory：上下文工程与记忆系统
 
 Context & Memory 负责让模型在合适的时间看到合适的信息。Harness 使用扩展版 `SystemPromptBuilder` 管理静态 prompt section，例如 `identity`、`safety`、`skills`、`tools`、`todo`、`task_tool`、`memory`、`workspace`、`context`、`completion_signal` 和 `verification_contract`。
@@ -252,6 +254,8 @@ JiuwenSwarm 的视频工具由独立的 `models.video` 模型配置驱动：
 - 本地视频会编码为 data URL；调用时可限制 `max_tokens`、`temperature` 和 `timeout_seconds`。
 
 多模态模型配置可以显式传入，也可以通过环境变量构造：`VisionModelConfig.from_env()` 会读取 `VISION_API_KEY`、`VISION_BASE_URL`、`VISION_MODEL` 等变量；`AudioModelConfig.from_env()` 会读取 `AUDIO_API_KEY`、`AUDIO_BASE_URL`、`AUDIO_TRANSCRIPTION_MODEL`、`AUDIO_QUESTION_ANSWERING_MODEL` 等变量。`enable_read_image_multimodal=True` 时，`read_file` 读取图片可以附带原生多模态输入；关闭后只返回图片元数据并提示使用视觉工具。
+
+JiuwenSwarm 将缺失的 `react.enable_read_image_multimodal` 和旧配置中的 `null` 都按 `false` 处理。只有显式配置 `auto` 才会探测。使用环境变量时也支持 `true`、`false` 和 `auto` 等字符串，忽略首尾空格和大小写。
 
 在 JiuwenSwarm 应用中，Work 与默认 Code 共用多模态配置解析、工具构建、注册和热更新逻辑：
 

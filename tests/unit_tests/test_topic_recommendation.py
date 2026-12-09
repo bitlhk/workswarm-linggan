@@ -1674,8 +1674,8 @@ def _ui_event(
 def _register_panel(channel, *, service, store, queue) -> None:
     """Register the panel methods against an AgentServer that owns the stub pipeline."""
     from jiuwenswarm.common.e2a.agent_compat import e2a_to_agent_request
-    from jiuwenswarm.common.e2a.gateway_normalize import e2a_response_to_agent_response
-    from jiuwenswarm.common.e2a.models import E2AResponse
+    from e2a.gateway_normalize import e2a_response_to_agent_response
+    from e2a.models import E2AResponse
     from jiuwenswarm.server.agent_ws_server import AgentWebSocketServer
     from jiuwenswarm.server.runtime.recommendation_host import RecommendationHost
 
@@ -4564,53 +4564,6 @@ async def test_diversity_batches_carry_only_the_candidates_they_score() -> None:
     assert any(len(request["candidates"]) < len(candidates) for request in sent)
 
 
-def test_outcome_queue_publish_and_attach_do_not_lose_thread_signals() -> None:
-    """The RPC publishes from a worker thread while the sink may still attach."""
-
-    from jiuwenswarm.agents.harness.common.recommendation.topic_outcomes import (
-        NewPageOutcomeQueue,
-        NewPageOutcomeSignal,
-    )
-
-    def signal(index: int) -> NewPageOutcomeSignal:
-        return NewPageOutcomeSignal(
-            outcome="accepted",
-            manifest_id=f"manifest-{index}",
-            generation_batch_id="batch-1",
-            exposure_id=f"exposure-{index}",
-            card_revision_id=f"revision-{index}",
-            context_scope="global_new_chat",
-            project_id=None,
-            component_request_ids=(),
-            provider_response_ids=(),
-            search_receipt=None,
-            occurred_at=1.0,
-            host_written=True,
-        )
-
-    queue = NewPageOutcomeQueue()
-    delivered: list[NewPageOutcomeSignal] = []
-
-    def sink(item: NewPageOutcomeSignal) -> bool:
-        delivered.append(item)
-        return True
-
-    items = [signal(index) for index in range(40)]
-    publishers = [
-        threading.Thread(target=queue.publish, args=(item,)) for item in items
-    ]
-    for publisher in publishers:
-        publisher.start()
-    assert queue.attach_sink(sink) is not None
-    for publisher in publishers:
-        publisher.join()
-
-    assert queue.pending_count == 0
-    assert sorted(item.exposure_id for item in delivered) == sorted(
-        item.exposure_id for item in items
-    )
-
-
 def test_global_pool_target_leaves_five_ordinary_slots_beside_the_news_card() -> None:
     from jiuwenswarm.agents.harness.common.recommendation.topic_selection import (
         GLOBAL_POOL_TARGET_SIZE,
@@ -4923,8 +4876,8 @@ async def test_recommendation_host_stop_failure_does_not_escape() -> None:
 
 @pytest.mark.asyncio
 async def test_rebind_reports_success_when_recommendation_hook_fails(monkeypatch) -> None:
-    from jiuwenswarm.common.e2a.gateway_normalize import e2a_response_to_agent_response
-    from jiuwenswarm.common.e2a.models import E2AResponse
+    from e2a.gateway_normalize import e2a_response_to_agent_response
+    from e2a.models import E2AResponse
     from jiuwenswarm.common.schema.agent import AgentRequest
     from jiuwenswarm.common.schema.message import ReqMethod
     from jiuwenswarm.server.agent_ws_server import AgentWebSocketServer

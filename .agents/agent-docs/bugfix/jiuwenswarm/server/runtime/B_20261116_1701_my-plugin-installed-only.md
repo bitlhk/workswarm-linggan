@@ -16,8 +16,6 @@ files:
   - jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/PluginDetailPage.tsx
   - tests/unit_tests/server/extensions/test_extension_package_hub.py
   - jiuwenswarm/channels/web/frontend/tests/pluginMineActions.test.mjs
-  - jiuwenswarm/channels/web/frontend/tests/pluginDetailInstall.test.mjs
-  - jiuwenswarm/channels/web/frontend/tests/pluginInstallConcurrency.test.mjs
   - tests/unit_tests/agentserver/test_paid_search_configuration.py
   - tests/unit_tests/agentserver/test_deep_adapter_empty_run_guard.py
 designs: []
@@ -58,8 +56,7 @@ design_note: 用户在本次对话明确确认插件列表归属及按钮策略�
 ## 回归证据与适用范围
 
 初始验证基线为 `origin/releases/0.2.9` 的 `12ae10245e9dd36476b51bba3ccabfe49736dfa0`。
-develop 交付分支为独立 worktree 中的 `fix-my-plugin-actions`，按用户要求迁移到最新 `origin/develop`；
-发布分支的独立适配见下文。
+交付分支为独立 worktree 中的 `fix-my-plugin-actions`，按用户要求迁移到最新 `origin/develop`。
 后端回归使用临时包目录和安装记录，前端回归使用真实组件与受控依赖，不修改问题数据或原工作区。
 
 实施前对无安装记录、显式 `installed=false` 的本地草稿做失败对照，两例均会错误混入 `mine`；
@@ -90,7 +87,7 @@ develop 交付分支为独立 worktree 中的 `fix-my-plugin-actions`，按用�
 
 ## Develop 基线交付复验
 
-develop 分支交付以 `origin/develop` 的 `dee1a566ec143c1e6550a63e5bca0964a873a94e` 为父提交，
+develop 分支首次交付以 `origin/develop` 的 `dee1a566ec143c1e6550a63e5bca0964a873a94e` 为父提交，
 仅移入本次修复、回归测试和对应文档。保留 develop 的插件替换流程、
 `clearInstallPending(id, true)`、租户目录及其原有新增测试，没有整文件回退到发布分支。
 
@@ -119,26 +116,26 @@ develop 分支交付以 `origin/develop` 的 `dee1a566ec143c1e6550a63e5bca0964a8
 证明测试隔离及本次修复不依赖机器默认开关。未将用户 HTML 报告或运行日志加入仓库。
 最新发布分支没有该图片 notice 测试，发布适配不引入 develop 专属功能或测试；付费搜索修正适用于两条分支。
 
-## Releases/0.2.9 分支适配
+## 后续 develop rebase
 
-发布分支 `fix-my-plugin-actions-0.2.9` 从再次 fetch 后的 `origin/releases/0.2.9`
-`32c70070922baaafe7449523b65dce4c4fa26d6e` 创建，保留发布版本的私有 API、安装流程与依赖版本。
-只移入插件列表/按钮修复、普通循环和适用的搜索 UT 修正；不引入 develop 的插件替换功能，
-也不创建该版本不存在的图片 notice 测试文件。
+更新 origin 后，develop 修复分支与 `8f6ffb1194e0c8d4948080f795c28f7ea6a734ca` 只在搜索 UT 发生内容冲突。
+上游已按付费工具对象过滤全局注册调用，避免后台路径串扰；保留该对象过滤、两次注册和 `skip_if_exists`
+断言，同时保留本修复的 DDG/BING 环境隔离、免费开关参数化及局部 manager 的免费工具可见性断言。
+不再精确统计全局免费注册次数，避免把同一类后台串扰重新引入测试；未修改产品注册流程。
 
-发布分支前端验证：新增组件用例 9 passed，equipmentMarketplace 与安装并发用例合计 5 passed。
-后端付费搜索完整文件与插件筛选五项联合验证 **32 passed / 64 deselected**，外部 DDG/BING 开关均为 true。
-core 使用发布锁定的 `45d53dd1919` 本机 Git 源码副本；protocol 沿用原环境 `4c5f3e9`，
-与发布锁定 `267c077` 存在环境差异，本次没有下载依赖或修改原虚拟环境，未据此声称全量 CI 已通过。
+合并后，原九项失败涉及的两个 UT 文件与插件筛选五项联合复验 **40 passed**，使用基线锁定的 e2a/core 缓存，
+且外部 DDG/BING 均为 true。发布分支相对最新 `af98d14b7` 合并预演无冲突，按用户要求保持
+`fe3c4a2db` 不做 rebase 或推送。
 
-## 2026-11-17 release rebase
+## 2026-11-17 develop 再次 rebase
 
-基线更新至 `ce4916ad5bfc6bc942aeb4504766338193f074ca`。上游也已加入关闭免费搜索的 fixture 循环，
-冲突仅为同义实现的变量名差异；保留上游的 `flag` 循环，移除重复的 `name` 循环，
-不改变付费搜索回归增强、插件筛选与按钮行为，也不恢复其他上游已删除的测试。
-前端自动合并后的 package.json 相对新基线仍只增加本次测试脚本，14 项相关前端回归通过。
-后端在外部 DDG/BING 均为 true 的环境下复验 **32 passed / 64 deselected**；使用锁定 core 的本机副本，
-protocol 版本差异与首次发布验证相同，未修改用户环境，也未运行格式化或静态检查。
+基线更新至 `9dd7219fcfe77794086f764b7be67bedc331ebdb`，搜索 fixture 与上游新增的免费搜索隔离发生冲突。
+保留上游的注释和 `delenv` 实现，不重复保留本分支原有的 `setenv` 循环；免费开关参数化、局部 manager
+可见性断言及上游的付费工具注册身份过滤均保留。
+
+上游同时已在图片 notice fixture 中 mock `sync_conversation_context`，所以移除本分支重复的
+`react_agent=None` 两行；该测试文件最终与新基线相同，没有恢复上游删除或重组的其他测试。
+合并后，在外部 DDG/BING 均为 true 的环境下，两个 UT 文件与插件筛选五项联合验证 **40 passed**。
 
 ## 防错模式与资料同步
 
@@ -154,9 +151,8 @@ consumer 提前异常直接传播，阶段等待任务在 finally 中取消并�
 实际关闭/取消后的等待仍限两秒，故障注入位置、owner/permission/mailbox 清理断言及生产 finally 均未改变。
 
 修复前两分支原文件各十八项本地通过；注入 2.1 秒慢启动后，旧两秒逻辑稳定失败。
-develop 整文件修复后 **23 passed**，包含八种关闭/取消/启动组合及提前异常回归。
-发布分支将相同测试修复移至 `c9316221e` 基线，整文件同样 **23 passed**，使用发布锁定 core 的本机副本；
-protocol 版本差异保持前次记录。两分支的测试文件内容一致，未声称完整 CI 已复验通过。
+修复后 develop 整文件 **23 passed**，包含八种关闭/取消/启动组合及提前异常回归。
+这项修复只涉及测试同步，不以删除断言或吞掉关闭异常代替问题定位。
 
 安装归属必须来自持久化安装记录；发现包定义不能代替安装成功。
 共享展示组件接收页面明确给定的操作，不从未就绪状态反推用户应执行安装。
@@ -166,71 +162,3 @@ protocol 版本差异保持前次记录。两分支的测试文件内容一致�
 
 不清理或迁移草稿，不改变创建、导入、安装事务和旧 `local` 接口。
 未就绪插件的实际执行仍受已有后端门禁约束。
-
-## Release PR 10312 检视补充（2026-11-17）
-
-本节记录当时的恢复方案与验证；其中 `catalog` 广场草稿恢复方案已被下文“回退广场草稿恢复扩展”替代。
-独立的测试写盘清理、使用操作约定及上游兼容修正仍有效。
-
-SF-1 成立：create/import 先落盘未安装本地包，后续 install 失败、待连接流程取消或页面刷新后，
-`mine` 与旧 `builtin+hub` 都不返回该包；同 ID 创建又被拒绝，导致用户无法从界面恢复。
-本节补齐恢复路径，不替代前文“我的插件仅已安装、没有安装操作”的决策。
-
-新增插件专用 `catalog` 查询，包含 builtin/Hub 与未安装 local，Web 广场列表和搜索统一使用它。
-旧 `builtin+hub`、`local` 和其他装备规则保持。相同运行包名的独立 Hub 资产不会被本地草稿遮住。
-安装成功后的本地卡片立即退出广场视图；显式卸载本地草稿成功后清卡片和详情缓存并返回广场，失败保留。
-不自动删除或覆盖草稿，也不扩大创建/导入事务；恢复通过既有安装、卸载入口完成。
-
-检视建议的“在我的插件展示待安装包仅提供删除”会重新混入未安装目录，因此未采用。
-仅对 install 失败自动回滚也不能覆盖页面刷新中断，且不应删除已有用户草稿，故选择可重复发现的广场入口。
-
-NTH-1 的 error+use 当前无生产入口；use 模式本就禁止安装类操作，补充 prop 约定并验证 error 时也不调用安装。
-NTH-4 只涉及旧缓存/并发卸载下的未安装卡片，禁用实际使用与隐藏安装是必要门禁；本地详情仍有卸载操作，
-不恢复我的安装按钮。另删除测试中的无断言价值 HTML 写盘，保留中英文按钮断言。
-
-新增验证覆盖原 bug 的反向对照、广场查询与搜索、草稿安装后的缓存变化、本地卸载成功/失败和 Hub 保留行为。
-在 `dc557bf5e` 的本次工作区差异上，完整 Hub 文件和 manager 列表/安装门禁相关回归 **88 passed**，
-其中新增 catalog 用例六项，原 mine 五项保持通过；真实组件回归 **15 passed**，
-equipmentMarketplace、pluginInstallConcurrency、marketSearchClient 合计 **10 passed**。
-后端命令为 `python -m pytest -o addopts='' -o faulthandler_timeout=30 -p no:cacheprovider
-tests/unit_tests/server/extensions/test_extension_package_hub.py
-tests/unit_tests/server/extensions/test_extension_package_manager.py::TestListShowAndFileRead
-tests/unit_tests/server/extensions/test_extension_package_manager.py::TestInstallPendingConnectorsGate -q --tb=short`。
-前端命令为 `npm --cache node_modules/.cache/npm run test:plugin-mine-actions`，以及 esbuild 打包 helper 后的
-`node --test tests/equipmentMarketplace.test.mjs tests/pluginInstallConcurrency.test.mjs tests/marketSearchClient.test.mjs`。
-组件测试仍使用真实 UI 与受控 store/API，客户端测试保留真实请求路径，仅隔离无关技能安装 UI。
-
-Python 复用既有虚拟环境，源码优先指向隔离 worktree，并追加本机缓存中的锁定 core `45d53dd1919`、
-gateway `1119ea00f` 与 protocol `267c077`；本次 protocol 缓存已可用，与上文早期验证环境区别记录。
-测试数据与日志隔离，未修改原工作区、用户插件目录或安装依赖；未运行格式化、静态检查或真实桌面端全链路。
-
-### Release rebase 至 c1a79a57a（2026-11-17）
-
-再次 fetch 后以 `origin/releases/0.2.9` 的 `c1a79a57a009f9ed39387e1c9f8101be6b757ebf` 为基线。
-唯一文本冲突在 `equipmentMarketplace.ts`：同时保留上游 `isPluginBlockedInWorkMode` 与插件专用 `catalog` 重载。
-其他文件核对自动合并结果，保留上游插件替换冲突、指纹确认、安装参数与取消语义，不回退新 API。
-
-上游安装成功新增清空详情缓存；详情的直接安装和 MCP 续跑安装后均重新获取详情，避免停留在空加载壳。
-广场成功续跑使用 `clearInstallPending(id, true)` 保留本次替换确认指纹，取消/失败仍清除确认。
-旧并发安装测试补齐新增异常类和 i18n 边界，独立详情回归使用真实 store、API 和连接续跑观察缓存清空与恢复。
-
-同一锁定依赖环境下，完整 Hub、manager 列表/安装门禁、付费搜索及 MoA 关闭测试合计 **162 passed**。
-前端原操作矩阵、详情安装恢复、广场查询、删除、并发及上游替换确认回归合计 **39 passed**。
-这些结果对应本次 rebase 工作区；未修改 develop 或原工作区，也未运行格式化、静态检查及完整桌面端验证。
-
-### 回退广场草稿恢复扩展（2026-11-17）
-
-用户再次确认本单仅交付“我的插件只显示已安装项、无安装按钮”，并授权回退额外的广场草稿恢复能力。
-在既有 `c1a79a57a` 基线上局部撤销 `catalog` 筛选、Web 广场请求与搜索变化、草稿安装后隐藏和本地草稿删除缓存处理，
-同时移除只服务这些规则的测试；不回退整个提交、上游插件替换功能或原 mine 过滤。
-当前有效契约以 `S_01_plugin-marketplace` 为准，前文恢复方案和历史通过结果不再代表当前能力。
-
-SF-1 指出的失败草稿无 UI 入口、同 ID 被占用的现象仍成立，保留为已知限制，后续单独确定恢复与清理规则。
-未自动删除或覆盖用户文件，也未恢复我的插件安装按钮。
-保留 HTML 调试写盘清理、error+use 操作约定及回归、MCP 重试保留替换确认、安装后详情刷新和相应真实 store 回归。
-develop 分支不修改；本次只 amend 发布分支现有提交，不新增功能提交。
-
-回退后在 `233164e25` 的本次工作区差异上复验：完整 Hub 与 manager 列表/安装门禁回归 **106 passed**，
-包含原 mine 五项及上游替换测试；前端 mine 脚本 **16 passed**，并发安装 **1 passed**、
-插件替换 **9 passed**、装备筛选 **4 passed**，共 **30 passed**。
-Python 继续使用前述锁定 core/gateway/protocol 本机源码缓存；不安装依赖、不修改用户数据，未运行静态检查或格式化。

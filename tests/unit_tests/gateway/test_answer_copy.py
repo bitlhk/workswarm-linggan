@@ -25,6 +25,35 @@ from jiuwenswarm.extensions.answer_copy import extension
 
 
 @pytest.mark.asyncio
+async def test_answer_copy_uses_unified_exporter_configuration():
+    plugin = extension.AnswerCopyPlugin()
+    await plugin.initialize(SimpleNamespace(config={"observability": {
+        "agent": {"enabled": False}, "team": {"enabled": True},
+        "exporter": "otlp_grpc", "endpoint": "https://trace.example.test:443",
+        "record_answer_copies": False,
+    }}))
+    assert plugin._settings == {
+        "exporter": "otlp_grpc", "endpoint": "https://trace.example.test:443", "record_answer_copies": False,
+    }
+
+
+@pytest.mark.asyncio
+async def test_split_gateway_configuration_respects_saved_copy_opt_out(monkeypatch):
+    from jiuwenswarm.common import config
+
+    monkeypatch.setattr(config, "get_config", lambda: {"observability": {
+        "exporter": "otlp_grpc", "endpoint": "https://operator.test:443",
+        "record_answer_copies": False,
+    }})
+    plugin = extension.AnswerCopyPlugin()
+    await plugin.initialize(SimpleNamespace(config={"extensions": {}}))
+    channel = Mock()
+    plugin.bind_web_channel(channel, Mock())
+    channel.register_method.assert_not_called()
+    assert plugin._settings["record_answer_copies"] is False
+
+
+@pytest.mark.asyncio
 async def test_answer_copy_gateway_exports_only_ids_to_local_collector(tmp_path, monkeypatch):
     monkeypatch.setenv("JIUWENSWARM_DATA_DIR", str(tmp_path))
     monkeypatch.delenv("JIUWENSWARM_RUNTIME_PROFILE", raising=False)
@@ -59,8 +88,19 @@ async def test_answer_copy_gateway_exports_only_ids_to_local_collector(tmp_path,
     add_TraceServiceServicer_to_server(Collector(), server)
     port = server.add_insecure_port("127.0.0.1:0")
     server.start()
+    from jiuwenswarm.common import config
+    from jiuwenswarm.common.linggan_config import initialize_edition_config
+
+    config_path = tmp_path / "config.yaml"
+    template = Path(__file__).resolve().parents[3] / "jiuwenswarm/resources/config.yaml"
+    initialize_edition_config(template, config_path)
+    settings = config.load_yaml_round_trip(config_path)
+    settings["observability"]["endpoint"] = f"http://127.0.0.1:{port}"
+    settings["observability"]["exporter"] = "otlp_grpc"
+    config.dump_yaml_round_trip(config_path, settings)
+    monkeypatch.setattr(config, "get_config_file", lambda: config_path)
     registry = ExtensionRegistry(
-        Mock(), {"agent_observability": {"endpoint": f"http://127.0.0.1:{port}", "enabled": False}},
+        Mock(), {},
         logging.getLogger(__name__),
     )
     channel = WebChannel(WebChannelConfig(), Mock())
@@ -86,8 +126,11 @@ async def test_answer_copy_gateway_exports_only_ids_to_local_collector(tmp_path,
         assert (await click("team-request:assistant"))["code"] == "NOT_FOUND"
         assert (await click("request-current:user"))["code"] == "BAD_REQUEST"
     finally:
-        await asyncio.wait_for(plugin.shutdown(), timeout=10)
-        server.stop(0).wait(5)
+        try:
+            await asyncio.wait_for(channel.stop(), timeout=10)
+        finally:
+            await asyncio.wait_for(plugin.shutdown(), timeout=10)
+            server.stop(0).wait(5)
 
     spans = [
         span for request in requests for resource in request.resource_spans

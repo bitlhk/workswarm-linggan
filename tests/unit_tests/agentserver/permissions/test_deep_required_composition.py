@@ -132,7 +132,8 @@ def test_parent_composition_preserves_order_and_wiring(
         "_stream_event_rail _task_planning_rail _security_rail "
         "_model_anomaly_detection_rail _heartbeat_rail _session_messaging_route_rail "
         "_circuit_breaker_rail _avatar_rail "
-        "_memory_forbidden_rail _subagent_rail _cua_delegation_approval_rail _permission_rail "
+        "_memory_forbidden_rail _cron_storage_rail _subagent_rail "
+        "_cua_delegation_approval_rail _permission_rail "
         "_root_permission_completion_rail _context_processor_rail _eternal_conversation_rail "
         "_ask_user_rail _work_agent_mode_rail _work_plan_approval_rail"
     ).split()
@@ -167,10 +168,15 @@ def test_parent_composition_preserves_order_and_wiring(
         assert rails.index(permission) < rails.index(ask)
 
 
-def test_web_research_budget_preserves_response_prompt(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("omit_message_rules", [False, True])
+def test_client_message_rules_do_not_remove_web_research_budget(
+    monkeypatch: pytest.MonkeyPatch, omit_message_rules: bool
 ) -> None:
     adapter = _adapter()
+    if omit_message_rules:
+        adapter._instance_overrides["left_out_capabilities"] = frozenset({
+            interface_deep.Capability.MESSAGE_RULES,
+        })
     response_builder = MagicMock(return_value=object())
     _stub_profile(adapter, monkeypatch)
     monkeypatch.setattr(adapter, "_build_response_prompt_rail", response_builder)
@@ -179,8 +185,12 @@ def test_web_research_budget_preserves_response_prompt(
     )
     budget_rails = [rail for rail in rails if isinstance(rail, WebResearchBudgetRail)]
     assert budget_rails == [adapter._web_research_budget_rail]
-    response_builder.assert_called_once()
-    assert rails.index(budget_rails[0]) < rails.index(response_builder.return_value)
+    if omit_message_rules:
+        response_builder.assert_not_called()
+        assert response_builder.return_value not in rails
+    else:
+        response_builder.assert_called_once()
+        assert rails.index(budget_rails[0]) < rails.index(response_builder.return_value)
 
 
 @pytest.mark.parametrize(

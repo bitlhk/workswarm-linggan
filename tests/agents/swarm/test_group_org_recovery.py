@@ -208,6 +208,53 @@ async def test_worker_scan_runs_on_start_and_disables_on_shutdown(case, monkeypa
 
 
 @pytest.mark.asyncio
+async def test_pool_for_passes_the_resolved_runtime_config_to_the_shared_database(monkeypatch):
+    from openjiuwen.agent_teams.organization import task_pool
+    from openjiuwen.agent_teams.spawn import shared_resources
+
+    from jiuwenswarm.agents.harness.team import config_loader
+
+    config = object()
+    db = SimpleNamespace(initialize=AsyncMock())
+    opened = {}
+
+    def get_shared_db(got):
+        opened['config'] = got
+        return db
+
+    class Manager:
+        def __init__(self, *, db, organization_id):
+            opened['db'] = db
+            opened['organization_id'] = organization_id
+            self.initialize = AsyncMock()
+
+    monkeypatch.setattr(config_loader, 'resolve_team_runtime_database_config', lambda: config)
+    monkeypatch.setattr(shared_resources, 'get_shared_db', get_shared_db)
+    monkeypatch.setattr(task_pool, 'OrgTaskManager', Manager)
+    pool = await recovery._pool_for({'organization_id': 'org-1'})
+    assert opened['config'] is config
+    assert opened['db'] is db
+    assert opened['organization_id'] == 'org-1'
+    db.initialize.assert_awaited_once()
+    pool.initialize.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_pool_for_does_not_open_a_database_when_runtime_config_is_missing(monkeypatch):
+    from openjiuwen.agent_teams.spawn import shared_resources
+
+    from jiuwenswarm.agents.harness.team import config_loader
+
+    def get_shared_db(_config):
+        raise AssertionError('database opened')
+
+    monkeypatch.setattr(config_loader, 'resolve_team_runtime_database_config', lambda: None)
+    monkeypatch.setattr(shared_resources, 'get_shared_db', get_shared_db)
+    with pytest.raises(RuntimeError, match='No verified organization database'):
+        await recovery._pool_for({'organization_id': 'org-1'})
+
+
+@pytest.mark.asyncio
 async def test_slow_glob_keeps_business_loop_responsive(monkeypatch):
     from jiuwenswarm.common import utils
 
@@ -259,7 +306,7 @@ async def test_recovery_file_operations_do_not_block_business_loop(case, monkeyp
         'update': (gs, 'update_group_organization_plan'),
         'binding': (gs, 'clear_group_organization_binding'),
         'owner': (recovery.lifecycle, 'runtime_owner_alive'),
-        'plan': (boot, '_plan_record'),
+        'plan': (boot, 'organization_plan_record'),
     }
     obj, name = targets[target]
     original = getattr(obj, name)
@@ -448,13 +495,13 @@ async def test_recovery_never_expires_a_possibly_live_plan(case, monkeypatch, pr
         member = asyncio.get_running_loop().create_future()
         boot._member_runs[(case.sid, 'next', 'owner')] = member
     elif protection == 'changed':
-        original = boot._plan_record
+        original = boot.organization_plan_record
         def changed(session_id, plan_id):
             plan = original(session_id, plan_id)
             if plan_id == 'next':
                 return {**plan, 'run_owner': own}
             return plan
-        monkeypatch.setattr(boot, '_plan_record', changed)
+        monkeypatch.setattr(boot, 'organization_plan_record', changed)
     try:
         await recovery.reconcile_group(case.sid)
         assert gs.group_organization_plans(case.sid)[1]['status'] == 'running'
@@ -482,3 +529,31 @@ async def test_stale_plan_owned_by_this_worker_can_expire(case, monkeypatch):
     await recovery.reconcile_group(case.sid)
     assert boot._plan_record(case.sid, 'next')['status'] == 'expired'
     schedule.assert_called_once_with(case.sid, job)
+
+
+@pytest.mark.asyncio
+async def test_cancelled_file_io_preserves_worker_exception():
+    entered, release = threading.Event(), threading.Event()
+
+    def fail():
+        entered.set()
+        assert release.wait(3)
+        raise OSError('write failed')
+
+    task = asyncio.create_task(recovery._file_io(fail))
+    try:
+        assert await asyncio.to_thread(entered.wait, 2)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert not task.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError) as caught:
+            await task
+        assert isinstance(caught.value.__cause__, OSError)
+        assert str(caught.value.__cause__) == 'write failed'
+    finally:
+        release.set()
+        if not task.done():
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task

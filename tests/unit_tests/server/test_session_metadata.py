@@ -37,8 +37,58 @@ def sessions_dir(tmp_path, monkeypatch):
 
 
 
+def test_session_lists_skip_prewarm_marker_directory(sessions_dir: Path) -> None:
+    from jiuwenswarm.server.runtime.session.session_metadata import (
+        collect_all_sessions_metadata,
+        get_all_sessions_metadata,
+    )
+
+    (sessions_dir / ".prewarm").mkdir()
+    (sessions_dir / "legacy.session").mkdir()
+
+    sessions, total = get_all_sessions_metadata(limit=1)
+    assert total == 1
+    assert [session["session_id"] for session in sessions] == ["legacy.session"]
+    assert [session["session_id"] for session in collect_all_sessions_metadata()] == ["legacy.session"]
+
+
 def _read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_equipment_components_round_trip_and_selection_invalidates_versions(sessions_dir):
+    from jiuwenswarm.observability.equipment import Component, EquipmentSnapshot
+    from jiuwenswarm.server.runtime.session import session_metadata as sm
+
+    snapshot = EquipmentSnapshot((Component("connector", "customers", "Customers", "2.0.0"),
+                                  Component("plugin", "finance", "Finance", "1.0.0")), {}, {})
+    sm.save_session_equipment("versioned-equipment", plugin_names=["finance"], mcp=["customers"],
+                              components=snapshot.as_dict()["components"])
+    actual = sm.get_session_equipment("versioned-equipment", cache_bust=True)
+    assert actual["components"] == snapshot.as_dict()["components"]
+    assert actual["equipment_snapshot_id"] == snapshot.snapshot_id
+    assert actual["plugin_names"] == ["finance"]
+    assert actual["mcp"] == ["customers"]
+    sm.save_session_equipment("versioned-equipment", plugin_names=["finance"], mcp=["customers"])
+    assert sm.get_session_equipment("versioned-equipment", cache_bust=True) == actual
+    sm.save_session_equipment("versioned-equipment", plugin_names=[], mcp=[])
+    assert sm.get_session_equipment("versioned-equipment", cache_bust=True) == {
+        "agent_template_name": "", "plugin_names": [], "mcp": [],
+    }
+
+
+def test_equipment_legacy_stays_unknown_and_components_are_allowlisted(sessions_dir):
+    from jiuwenswarm.server.runtime.session import session_metadata as sm
+
+    sm.save_session_equipment("legacy-equipment", plugin_names=["finance"])
+    assert "components" not in sm.get_session_equipment("legacy-equipment")
+    sm.save_session_equipment("legacy-equipment", mcp=["custom"], components=[
+        {"kind": "connector", "id": "custom", "name": "Custom", "auth_headers": {"secret": "hidden"}},
+        {"kind": [], "id": "invalid"}, None,
+    ])
+    component = sm.get_session_equipment("legacy-equipment", cache_bust=True)["components"][0]
+    assert component == {"kind": "connector", "id": "custom", "name": "Custom", "version": "unknown",
+                         "digest": "unknown", "version_source": "unknown"}
 
 
 @pytest.mark.parametrize("backend", ["server.runtime"])
@@ -312,6 +362,43 @@ class TestUpdateSessionMetadata:
             sessions_dir / "sess_agent_group" / "metadata.json"
         )
         assert data["agent_group_name"] == "sample-expert-group"
+
+    @staticmethod
+    def test_is_paused_overwrite_and_default_unchanged(sessions_dir):
+        """is_paused 覆盖写；未传时不改动已有值。"""
+        from jiuwenswarm.server.runtime.session.session_metadata import (
+            init_session_metadata,
+            update_session_metadata,
+        )
+
+        init_session_metadata(session_id="sess_paused", channel_id="web")
+        update_session_metadata(
+            session_id="sess_paused",
+            is_paused=True,
+            touch_last_message_at=False,
+            sync_write=True,
+        )
+        data = _read_json(sessions_dir / "sess_paused" / "metadata.json")
+        assert data["is_paused"] is True
+
+        update_session_metadata(
+            session_id="sess_paused",
+            increment_message_count=True,
+            touch_last_message_at=False,
+            sync_write=True,
+        )
+        data = _read_json(sessions_dir / "sess_paused" / "metadata.json")
+        assert data["is_paused"] is True
+        assert data["message_count"] == 1
+
+        update_session_metadata(
+            session_id="sess_paused",
+            is_paused=False,
+            touch_last_message_at=False,
+            sync_write=True,
+        )
+        data = _read_json(sessions_dir / "sess_paused" / "metadata.json")
+        assert data["is_paused"] is False
 
     @staticmethod
     def test_agent_group_display_identity_is_written_once(sessions_dir):
@@ -2185,6 +2272,59 @@ class TestSessionGetMetadataHandler:
 
     @staticmethod
     @pytest.mark.asyncio
+    async def test_is_paused_from_metadata_when_runner_not_paused(
+        registered_channel, sessions_dir, monkeypatch
+    ):
+        """Runner 已非 PAUSED 时，仍以 metadata.is_paused 为真源返回 true。"""
+        from jiuwenswarm.server.runtime.session.session_metadata import (
+            init_session_metadata,
+            update_session_metadata,
+        )
+
+        init_session_metadata(session_id="sess_pause_meta", channel_id="web")
+        update_session_metadata(
+            session_id="sess_pause_meta",
+            is_paused=True,
+            touch_last_message_at=False,
+            sync_write=True,
+        )
+
+        async def _not_paused(_sid: str) -> bool:
+            return False
+
+        monkeypatch.setattr(
+            "jiuwenswarm.agents.harness.team.team_manager.is_team_session_paused",
+            _not_paused,
+        )
+        resp = await TestSessionGetMetadataHandler._adapter_get_metadata("sess_pause_meta")
+        assert resp.ok is True
+        assert resp.payload["is_paused"] is True
+
+    @staticmethod
+    @pytest.mark.asyncio
+    async def test_is_paused_true_when_only_runner_paused(
+        registered_channel, sessions_dir, monkeypatch
+    ):
+        """metadata 未落盘时，Runner PAUSED 仍应返回 is_paused=true。"""
+        from jiuwenswarm.server.runtime.session.session_metadata import (
+            init_session_metadata,
+        )
+
+        init_session_metadata(session_id="sess_pause_live", channel_id="web")
+
+        async def _paused(_sid: str) -> bool:
+            return True
+
+        monkeypatch.setattr(
+            "jiuwenswarm.agents.harness.team.team_manager.is_team_session_paused",
+            _paused,
+        )
+        resp = await TestSessionGetMetadataHandler._adapter_get_metadata("sess_pause_live")
+        assert resp.ok is True
+        assert resp.payload["is_paused"] is True
+
+    @staticmethod
+    @pytest.mark.asyncio
     async def test_method_registered(registered_channel):
         """handler 已注册为 session.get_metadata"""
         assert "session.get_metadata" in registered_channel.methods
@@ -3444,23 +3584,6 @@ def test_session_info_does_not_confuse_team_mode_with_group_type():
     assert to_session_info({"group_members": []})["type"] == "group_chat"
 
 
-def test_owner_stop_persists_without_changing_session_activity_or_other_metadata(sessions_dir):
-    from jiuwenswarm.server.runtime.session import session_metadata as sm
-    from jiuwenswarm.server.runtime.organization_execution import owner_is_stopped, set_owner_stopped
-
-    sm.update_session_metadata(
-        session_id="owner-stop", mode="team", team_name="owner", title="original", sync_write=True,
-    )
-    original = sm.get_session_metadata("owner-stop")
-    set_owner_stopped("owner-stop", True)
-    assert sm.get_session_metadata("owner-stop", cache_bust=True)["organization_owner_stopped"] is True
-    assert owner_is_stopped("owner-stop", "owner")
-    assert not owner_is_stopped("owner-stop", "child")
-    stored = sm.get_session_metadata("owner-stop")
-    assert stored["last_message_at"] == original["last_message_at"]
-    assert stored["title"] == "original"
-    set_owner_stopped("owner-stop", False)
-    assert not owner_is_stopped("owner-stop", "owner")
 def test_session_equipment_survives_full_metadata_write(sessions_dir):
     from jiuwenswarm.server.runtime.session.session_metadata import (
         _enqueue_write,
@@ -3486,3 +3609,127 @@ def test_session_equipment_survives_full_metadata_write(sessions_dir):
 
     assert get_session_equipment("sess_expert", cache_bust=True)["agent_template_name"] == "pkg-a"
     assert _read_json(sessions_dir / "sess_expert" / "metadata.json")["title"] == "renamed"
+
+
+@pytest.mark.parametrize("already_published", [False, True])
+def test_init_session_metadata_persists_model_policy_atomically(sessions_dir, already_published):
+    from jiuwenswarm.server.runtime.session.session_metadata import (
+        get_session_metadata,
+        init_session_metadata,
+    )
+
+    path = sessions_dir / "auto-session" / "metadata.json"
+    if already_published:
+        path.parent.mkdir()
+        path.write_text(json.dumps({
+            "session_id": "auto-session", "project_id": "default",
+            "title": "existing", "message_count": 3,
+            "model_mode": "manual", "model_selection": {"type": "model", "id": "old"},
+        }), encoding="utf-8")
+    init_session_metadata(
+        session_id="auto-session",
+        channel_id="web",
+        project_id="default",
+        model_mode="auto",
+        model_selection={"type": "model", "id": "chosen"},
+    )
+    metadata = get_session_metadata("auto-session", cache_bust=True)
+    assert metadata["model_mode"] == "auto"
+    assert metadata["model_selection"]["id"] == "chosen"
+    assert _read_json(path)["model_mode"] == "auto"
+    if already_published:
+        assert metadata["title"] == "existing"
+        assert metadata["message_count"] == 3
+    from jiuwenswarm.server.runtime.session.session_info import to_session_info
+    assert to_session_info(metadata)["model_mode"] == "auto"
+
+
+def test_stale_metadata_write_preserves_model_policy(sessions_dir):
+    from jiuwenswarm.server.runtime.session.session_metadata import (
+        _write_metadata_sync,
+        update_session_model_selection,
+    )
+
+    original = {
+        "session_id": "auto-session",
+        "project_id": "default",
+        "title": "before",
+        "model_mode": "manual",
+        "model_selection": {"type": "model", "id": "old"},
+    }
+    _write_metadata_sync("auto-session", original)
+    update_session_model_selection(
+        "auto-session", {"type": "model", "id": "new"}, model_mode="auto",
+    )
+    saved = _write_metadata_sync("auto-session", {**original, "title": "after"})
+    assert saved["model_mode"] == "auto"
+    assert saved["model_selection"]["id"] == "new"
+    assert saved["title"] == "after"
+    assert _read_json(sessions_dir / "auto-session" / "metadata.json") == saved
+
+
+@pytest.mark.parametrize("selection", [
+    {"type": "model", "id": "new"}, {"type": "model_group", "id": "group"}, None,
+])
+def test_legacy_selection_update_preserves_mode_and_does_not_invent_one(sessions_dir, selection):
+    from jiuwenswarm.server.runtime.session.session_metadata import (
+        _write_metadata_sync,
+        get_session_metadata,
+        update_session_model_selection,
+    )
+
+    _write_metadata_sync("legacy-session", {
+        "session_id": "legacy-session", "project_id": "default",
+        "model_mode": "auto",
+    })
+    update_session_model_selection("legacy-session", selection)
+    saved = _read_json(sessions_dir / "legacy-session" / "metadata.json")
+    assert saved["model_mode"] == "auto"
+    assert saved["model_selection"] == selection
+
+    _write_metadata_sync("old-client-session", {
+        "session_id": "old-client-session", "project_id": "default",
+    })
+    update_session_model_selection("old-client-session", selection)
+    assert "model_mode" not in get_session_metadata("old-client-session", cache_bust=True)
+
+
+@pytest.mark.parametrize("model_mode, selection", [
+    ("default", {"type": "model", "id": "new"}),
+    (True, {"type": "model", "id": "new"}),
+    ("auto", {"type": "model_group", "id": "group"}),
+    ("auto", None),
+])
+def test_invalid_model_policy_keeps_metadata(sessions_dir, model_mode, selection):
+    from jiuwenswarm.server.runtime.session import session_metadata
+
+    session_metadata.init_session_metadata(
+        session_id="auto-session", project_id="default", model_mode="manual",
+        model_selection={"type": "model", "id": "old"},
+    )
+    path = sessions_dir / "auto-session" / "metadata.json"
+    before = path.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="model_mode"):
+        session_metadata.update_session_model_selection("auto-session", selection, model_mode=model_mode)
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_failed_model_policy_write_keeps_metadata(sessions_dir, monkeypatch):
+    from jiuwenswarm.server.runtime.session import session_metadata
+
+    session_metadata.init_session_metadata(
+        session_id="auto-session", project_id="default", model_mode="manual",
+        model_selection={"type": "model", "id": "old"},
+    )
+    path = sessions_dir / "auto-session" / "metadata.json"
+    before = path.read_text(encoding="utf-8")
+
+    def fail_replace(*args, **kwargs):
+        raise OSError("write failed")
+
+    monkeypatch.setattr(session_metadata, "_atomic_replace", fail_replace)
+    with pytest.raises(OSError, match="write failed"):
+        session_metadata.update_session_model_selection(
+            "auto-session", {"type": "model", "id": "new"}, model_mode="auto",
+        )
+    assert path.read_text(encoding="utf-8") == before

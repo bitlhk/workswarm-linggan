@@ -236,6 +236,13 @@ test('toggling off keeps the agent choice and toggling on resolves an empty choi
   // Empty choices go through PATH resolution before the built-in fallback.
   assert.match(sectionSource, /if \(useBuiltin \|\| !requestedPath\.trim\(\)\) \{/);
   assert.match(sectionSource, /await resolveEnabledChoice\(cliAgent, useBuiltin, requestedPath\)/);
+  // Selecting the managed built-in path switches back to built-in mode
+  // (use_builtin=true, no custom path) instead of pinning the installer-
+  // managed path as a custom cli_path, and mirrors the post-commit echo
+  // bookkeeping so the config echo never flashes "not installed" (!10307).
+  assert.match(sectionSource, /next === builtinPaths\[cliAgent\]/);
+  assert.match(sectionSource, /toggleAgentEnabled\(cliAgent, true, true, ''\)/);
+  assert.match(sectionSource, /observedCliPathsRef\.current\[cliAgent\] = ''/);
 });
 
 test('re-detecting keeps the card layout stable instead of unmounting the path block', () => {
@@ -408,7 +415,10 @@ test('install-now bypasses the no-change short circuit so a deleted built-in CLI
   );
 });
 
-test('Codex installation falls back to built-in only when PATH has no usable executable', async () => {
+test('installation with an empty path commits the built-in CLI regardless of PATH discovery', async () => {
+  // !10678：检测语义改为"内置 SDK+CLI 是否可用"——PATH 上的第三方 CLI 不再
+  // 被自动提交为自定义路径，空路径的一键安装一律落内置（SDK+CLI 由一键安装
+  // 流程安装）。available 翻转模拟"机器上有/没有可用 PATH CLI"，结果不变。
   const initial = {
     external_cli_agent_codex_enabled: 'true',
     external_cli_agent_codex_use_builtin: 'false',
@@ -424,7 +434,7 @@ test('Codex installation falls back to built-in only when PATH has no usable exe
     const install = '[data-testid="settings-panel-external-cli-agent-install-btn"][data-variant="codex"]';
     await env.click(install);
     assert.deepEqual(env.commits.at(-1), ['codex', {
-      enabled: true, useBuiltin: false, cliPath: '/local/codex', force: true,
+      enabled: true, useBuiltin: true, cliPath: '', force: true,
     }]);
     available = false;
     await env.click(install);
@@ -588,7 +598,9 @@ test('PATH remains selectable with a saved built-in choice and after changing ex
   }
 });
 
-test('enabling and installing prefer PATH while explicit executable choices survive repair', async () => {
+test('enabling with an empty path falls back to the built-in CLI; explicit choices survive repair', async () => {
+  // !10678：空路径的启用/安装不再探测 PATH 候选（PATH 上的裸 CLI 不能满足
+  // 集群模式的 SDK 需求），历史为空时一律落内置；显式路径的修复保存不变。
   const initial = {
     external_cli_agent_claude_enabled: 'false',
     external_cli_agent_claude_use_builtin: 'false',
@@ -600,11 +612,12 @@ test('enabling and installing prefer PATH while explicit executable choices surv
   }));
   try {
     await env.click('[data-testid="settings-panel-external-cli-agent-enable-switch"][data-variant="claude"]');
-    assert.deepEqual(env.commits.at(-1), ['claude', { enabled: true, useBuiltin: false, cliPath: '/local/claude' }]);
+    assert.deepEqual(env.commits.at(-1), ['claude', { enabled: true, useBuiltin: true, cliPath: '' }]);
     const install = '[data-testid="settings-panel-external-cli-agent-install-btn"][data-variant="claude"]';
     await env.render({ ...initial, external_cli_agent_claude_enabled: 'true' });
     await env.click(install);
-    assert.deepEqual(env.commits.at(-1)[1], { enabled: true, useBuiltin: false, cliPath: '/local/claude', force: true });
+    assert.deepEqual(env.commits.at(-1)[1], { enabled: true, useBuiltin: true, cliPath: '', force: true });
+    // 显式自定义路径的修复保存保持不变
     await env.render({ ...initial, external_cli_agent_claude_enabled: 'true', external_cli_agent_claude_cli_path: '/custom/claude' });
     await env.click(install);
     assert.equal(env.commits.at(-1)[1].cliPath, '/custom/claude');
@@ -653,11 +666,14 @@ test('the detection hint distinguishes PATH lookup from executable validation', 
   // already-installed agent toggles the switch, not a re-install (#6620).
   assert.match(section, /!onCommitAgent \|\| committing\[cliAgent\] \|\| installInFlight\[cliAgent\] \|\| agentInstalling \|\| editing\[cliAgent\]/);
   assert.match(section, /loading=\{installInFlight\[cliAgent\]\}/);
-  assert.doesNotMatch(section, /loading=\{committing\[cliAgent\]\}/);
-  // The enable switch stays operable so the user can always disable a broken
-  // agent — 检测确认地址缺失时由手动检测的自动落闸把开关置回禁用，而不是
-  // 冻结开关堵死关闭入口；刷新窗口（尚无探测结果）也不锁。
-  assert.match(section, /disabled=\{disabled \|\| \(!installed && !enabled\) \|\| committing\[cliAgent\] \|\| agentInstalling \|\| editing\[cliAgent\]\}/);
+  // 卡片开关的 spinner 是保存在途反馈本身（#6823）：有意跟随卡片级 commit，
+  // 与一键安装按钮"只认 installInFlight"（上一行正向断言钉死）相区分。
+  assert.match(section, /loading=\{committing\[cliAgent\]\}/);
+  // 未安装（探测缺失/无结果）时开关只能是禁用：显示 OFF 并锁死，启用必须先
+  // 经一键安装就绪 SDK（!10678 检视）。已启用但 SDK 消失的 agent 同样锁定
+  // 显示为禁用；持久化仍由手动检测的自动落闸或显式保存负责，自动探测不改写配置。
+  assert.match(section, /disabled=\{disabled \|\| !installed \|\| committing\[cliAgent\] \|\| agentInstalling \|\| editing\[cliAgent\]\}/);
+  assert.match(section, /checked=\{enabled && installed\}/);
   assert.match(section, /检测确认当前配置的可执行文件不存在/);
   // 自动落闸只认 missing/unsupported（地址不存在/不可执行）；unavailable
   // （可执行文件在、版本命令失败）不落闸，保留手动关闭的能力。
@@ -683,7 +699,8 @@ test('a confirmed miss on the persisted path auto-disables the agent', async () 
     status: available ? 'warning' : 'missing',
     path: available ? (cliPath || '/local/codex') : '',
     version: available ? '0.163.0' : '',
-    reference_version: '0.144.4',
+    // installed 判定要求探测结果携带 reference_version（SDK 门控的前端映射）
+    reference_version: available ? '0.163.0' : '',
   }), { persistedValues: initial });
   try {
     await env.click('[data-testid="settings-panel-external-cli-agent-detect-btn"][data-variant="codex"]');
@@ -711,7 +728,8 @@ test('switching to a local path keeps the built-in CLI path in the dropdown', as
     status: 'ok',
     path: path || BUILTIN,
     builtin_path: BUILTIN,
-    reference_version: '2.1.206',
+    // installed 判定要求探测结果携带 reference_version（SDK 门控的前端映射）
+    reference_version: '0.171.0',
   });
   const env = await mountCliSection(initial, onDetect);
   try {
@@ -782,10 +800,11 @@ test('DIAG2: disable then re-enable keeps the local path', async () => {
   };
   const onDetect = async (agent, path) => ({
     cli_agent: agent,
-    status: path === '/local/claude' ? 'ok' : 'missing',
-    path: path === '/local/claude' ? '/local/claude' : '',
-    message: path === '/local/claude' ? '' : 'not found',
-    reference_version: '2.1.206',
+    status: 'ok',
+    path: path || '/managed/claude',
+    message: '',
+    // installed 判定要求探测结果携带 reference_version（SDK 门控的前端映射）
+    reference_version: '0.171.0',
   });
   const env = await mountCliSection(initial, onDetect);
   try {
@@ -800,8 +819,9 @@ test('DIAG2: disable then re-enable keeps the local path', async () => {
       external_cli_agent_claude_use_builtin: 'false',
       external_cli_agent_claude_cli_path: '',
     });
-    // 关闭后探测结果被清空 → 开关按设计禁用，重开走安装横幅的一键安装
-    await env.click('[data-testid="settings-panel-external-cli-agent-install-btn"][data-variant="claude"]');
+    // 重新打开：SDK 已安装（探测 ok）→ 开关解锁，点击重开；历史回退恢复
+    // 本地路径而不是回退内置 CLI（#6753）
+    await env.click(toggle);
     const last = env.commits.at(-1);
     assert.equal(last[1].enabled, true, '重开应恢复启用');
     assert.equal(last[1].useBuiltin, false, '重开不应回退内置 CLI');
@@ -821,10 +841,11 @@ test('DIAG3: disable then re-enable keeps the local path (full cycle)', async ()
   };
   const onDetect = async (agent, path) => ({
     cli_agent: agent,
-    status: path === '/local/claude' ? 'ok' : 'missing',
-    path: path === '/local/claude' ? '/local/claude' : '',
-    message: path === '/local/claude' ? '' : 'not found',
-    reference_version: '2.1.206',
+    status: 'ok',
+    path: path || '/managed/claude',
+    message: '',
+    // installed 判定要求探测结果携带 reference_version（SDK 门控的前端映射）
+    reference_version: '0.171.0',
   });
   const env = await mountCliSection(initial, onDetect);
   try {
@@ -840,9 +861,9 @@ test('DIAG3: disable then re-enable keeps the local path (full cycle)', async ()
       external_cli_agent_claude_cli_path: '',
       external_cli_agent_claude_path_histories: JSON.stringify(['/local/claude']),
     });
-    // 3) 重新打开：开关此时按设计禁用（未安装须先安装），重开走安装横幅的
-    // 一键安装 → resolveEnabledChoice 先探测 PATH、再探测路径历史 → 恢复本地路径
-    await env.click('[data-testid="settings-panel-external-cli-agent-install-btn"][data-variant="claude"]');
+    // 3) 重新打开：SDK 已安装（探测 ok）→ 开关解锁，点击重开；
+    // resolveEnabledChoice 探测路径历史 → 恢复本地路径
+    await env.click(toggle);
     const last = env.commits.at(-1);
     console.error('[DIAG3] re-enable commit:', JSON.stringify(last));
     assert.equal(last[1].enabled, true, '重开应恢复启用');
@@ -864,10 +885,11 @@ test('re-enable restores the local path from histories written in the same sessi
   };
   const onDetect = async (agent, path) => ({
     cli_agent: agent,
-    status: path === '/local/claude' ? 'ok' : 'missing',
-    path: path === '/local/claude' ? '/local/claude' : '',
-    message: path === '/local/claude' ? '' : 'not found',
-    reference_version: '2.1.206',
+    status: 'ok',
+    path: path || '/managed/claude',
+    message: '',
+    // installed 判定要求探测结果携带 reference_version（SDK 门控的前端映射）
+    reference_version: '0.171.0',
   });
   const env = await mountCliSection(initial, onDetect);
   try {
@@ -883,11 +905,113 @@ test('re-enable restores the local path from histories written in the same sessi
       external_cli_agent_claude_cli_path: '',
       external_cli_agent_claude_path_histories: JSON.stringify(['/local/claude']),
     });
-    await env.click('[data-testid="settings-panel-external-cli-agent-install-btn"][data-variant="claude"]');
+    // 重开：SDK 已安装（探测 ok）→ 开关解锁，点击重开走历史回退
+    await env.click(toggle);
     const last = env.commits.at(-1);
     assert.equal(last[1].enabled, true, '重开应恢复启用');
     assert.equal(last[1].useBuiltin, false, '过期闭包会把重开回退成内置 CLI');
     assert.equal(last[1].cliPath, '/local/claude', '重开应恢复本地路径');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('history fallback never promotes the builtin managed path into cli_path', async () => {
+  // !10678 检视：旧版本配置可能把内置托管路径写进 path_histories。托管路径由
+  // 安装器管理（升级/重装会挪位置），经历史回退固化成自定义 cli_path 与内置
+  // 语义相悖（!10307 同款约束）——回退必须跳过它，落到真正的本地路径。
+  const initial = {
+    external_cli_agent_claude_enabled: 'true',
+    external_cli_agent_claude_use_builtin: 'false',
+    external_cli_agent_claude_cli_path: '/local/claude',
+    // 历史按写入顺序：托管路径是最新一条（回退时最先被探测到）
+    external_cli_agent_claude_path_histories: JSON.stringify(['/local/claude', '/bundled/claude']),
+  };
+  const BUILTIN = '/bundled/claude';
+  const onDetect = async (agent, path) => ({
+    cli_agent: agent,
+    status: path === '/local/claude' || path === BUILTIN ? 'ok' : 'missing',
+    path: path === '/local/claude' || path === BUILTIN ? path : '',
+    builtin_path: BUILTIN,
+    message: path === '/local/claude' || path === BUILTIN ? '' : 'not found',
+    // installed 判定要求探测结果携带 reference_version（SDK 门控的前端映射）
+    reference_version: path === '/local/claude' || path === BUILTIN ? '0.171.0' : '',
+  });
+  const env = await mountCliSection(initial, onDetect);
+  try {
+    const toggle = '[data-testid="settings-panel-external-cli-agent-enable-switch"][data-variant="claude"]';
+    await env.click(toggle);
+    assert.deepEqual(env.commits.at(-1), ['claude', { enabled: false, useBuiltin: false, cliPath: '/local/claude' }]);
+    // 配置回显：禁用态 cli_path 清空（一键安装曾翻内置的典型现场），历史保留
+    await env.render({
+      ...initial,
+      external_cli_agent_claude_enabled: 'false',
+      external_cli_agent_claude_use_builtin: 'false',
+      external_cli_agent_claude_cli_path: '',
+    });
+    await env.click('[data-testid="settings-panel-external-cli-agent-install-btn"][data-variant="claude"]');
+    const last = env.commits.at(-1);
+    assert.equal(last[1].enabled, true, '重开应恢复启用');
+    assert.equal(last[1].useBuiltin, false, '历史里仍有可用本地路径，不应回退内置 CLI');
+    assert.equal(last[1].cliPath, '/local/claude', '托管路径必须被跳过，恢复真正的本地路径');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('the enable switch shows a loading spinner while the save is in flight (#6823)', async () => {
+  // #6823：保存往返（含启用前的探测校验）期间开关进入 loading 态，把"短暂
+  // 置灰"变成明确的"处理中"反馈；保存落定后 spinner 退场、开关恢复可点。
+  const saved = {
+    external_cli_agent_claude_enabled: 'false',
+    external_cli_agent_claude_use_builtin: 'false',
+    external_cli_agent_claude_cli_path: '/local/claude',
+  };
+  const onDetect = async (agent, path) => ({
+    cli_agent: agent,
+    status: 'ok',
+    path: path || '/local/claude',
+    reference_version: '0.171.0',
+  });
+  let releaseCommit;
+  const env = await mountCliSection(saved, onDetect, {
+    persistedValues: saved,
+    onCommitAgent: (agent, choice) => new Promise((resolve, reject) => {
+      releaseCommit = { resolve, reject };
+    }),
+  });
+  try {
+    const toggle = '[data-testid="settings-panel-external-cli-agent-enable-switch"][data-variant="claude"]';
+    await env.click(toggle);
+    // 保存挂起期间：loading 类与 spinner 在位，开关锁定交互
+    const busy = document.querySelector(toggle);
+    assert.ok(busy, '开关应存在');
+    assert.ok(busy.className.includes('ui-switch--loading'), '保存期间应带 loading 类');
+    assert.ok(busy.querySelector('.ui-switch__spinner'), 'loading 期间应渲染 spinner');
+    assert.equal(busy.getAttribute('aria-busy'), 'true');
+    assert.equal(busy.disabled, true, '保存期间开关应锁定');
+    // 保存成功：loading 退场
+    await act(async () => { releaseCommit.resolve(); });
+    const settled = document.querySelector(toggle);
+    assert.ok(!settled.className.includes('ui-switch--loading'), '保存落定后 loading 类应移除');
+    assert.equal(settled.querySelector('.ui-switch__spinner'), null, '保存落定后 spinner 应卸载');
+    assert.equal(settled.getAttribute('aria-busy'), null);
+    // CSS 契约钉住（JSDOM 环境 esbuild 的 css loader 为 empty，真实可见性无法在
+    // DOM 层断言，只能以源码正则钉住 atomgit 检视的可见性修复）：spinner 颜色按
+    // 轨道状态分档——OFF 灰轨道用深色 text-strong（启用是主场景），checked 蓝轨道
+    // 用 inverse；loading 抵消 disabled 的整块减淡。
+    const switchCss = readFileSync(
+      new URL('../src/components/ui/Switch/Switch.css', import.meta.url),
+      'utf8',
+    );
+    assert.match(switchCss, /\.ui-switch__spinner \{[^}]*color: var\(--color-text-strong\)/);
+    assert.match(switchCss, /\.ui-switch--checked \.ui-switch__spinner \{[^}]*color: var\(--color-text-inverse\)/);
+    assert.match(switchCss, /\.ui-switch--loading:disabled \{\s*opacity: 1;\s*\}/);
+    // 抵消规则与 .ui-switch:disabled 同特异性 (0,2,0)，必须位于其后靠源码顺序取胜
+    assert.ok(
+      switchCss.indexOf('.ui-switch--loading:disabled') > switchCss.indexOf('.ui-switch:disabled'),
+      'loading:disabled 抵消规则必须在 :disabled 之后',
+    );
   } finally {
     env.cleanup();
   }

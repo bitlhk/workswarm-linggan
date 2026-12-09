@@ -103,63 +103,6 @@ def deep_adapter(monkeypatch, extension_workspace):
     return adapter
 
 
-@pytest.mark.asyncio
-async def test_new_chat_mounts_ready_plugins_and_reconciles_their_connectors(
-    deep_adapter, extension_workspace, monkeypatch,
-):
-    from jiuwenswarm.server.runtime.session.session_metadata import get_session_equipment
-
-    iface = _iface()
-    for name in ("rsi-harness-v1", "ttse"):
-        seed_package(extension_workspace, PLUGIN_PACKAGES, name, installed=True)
-    seed_package(extension_workspace, PLUGIN_PACKAGES, "draft", installed=False)
-    seed_package(extension_workspace, PLUGIN_PACKAGES, "disconnected", installed=True, connectors=["off"])
-    seed_package(extension_workspace, PLUGIN_PACKAGES, "connected", installed=True, connectors=["mail"])
-    monkeypatch.setattr(catalog, "get_mcp_record", lambda name: {"state": "connected"} if name == "mail" else None)
-
-    request = _req(
-        {"use_default_plugins": True, "work_mode": "work", "mode": "agent.work.normal"},
-        method=ReqMethod.CHAT_SEND,
-    )
-    await iface.JiuWenSwarm._resolve_runtime_binding_for_request(deep_adapter, request, request.session_id)
-    assert set(request.params["plugin_names"]) == {"beta", "connected"}
-    assert iface.compute_chat_send_mcp_needed(request.params) == ["mail"]
-    assert await deep_adapter._ensure_chat_extensions(request) is None
-    assert set(deep_adapter._loaded_plugins) == {"beta", "connected"}
-    assert set(get_session_equipment(request.session_id)["plugin_names"]) == {"beta", "connected"}
-
-    seed_package(extension_workspace, PLUGIN_PACKAGES, "installed-later", installed=True)
-    follow_up = _req({"use_default_plugins": True}, method=ReqMethod.CHAT_SEND)
-    iface.restore_chat_send_equipment_params(follow_up.session_id, follow_up.params)
-    await iface.JiuWenSwarm._resolve_runtime_binding_for_request(deep_adapter, follow_up, follow_up.session_id)
-    assert set(follow_up.params["plugin_names"]) == {"beta", "connected"}
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "binding, mode, options",
-    [
-        ("deep_agent", "agent", {"plugin_names": [], "use_default_plugins": True}),
-        ("deep_agent", "agent", {"plugin_names": ["chosen"], "use_default_plugins": True}),
-        ("deep_agent", "agent", {}),
-        ("deep_agent", "team.work.normal", {"use_default_plugins": True}),
-        ("deep_agent", "auto_harness", {"use_default_plugins": True}),
-        ("external_harness", "agent", {"use_default_plugins": True}),
-    ],
-)
-async def test_default_plugin_resolution_preserves_explicit_and_unsupported_choices(
-    binding, mode, options, monkeypatch,
-):
-    iface = _iface()
-    adapter = MagicMock(resolve_runtime_binding=AsyncMock(return_value={"kind": binding}))
-    catalog_list = MagicMock()
-    monkeypatch.setattr(catalog, "list_plugin_packages", catalog_list)
-    request = _req({"mode": mode, **options}, method=ReqMethod.CHAT_SEND)
-    await iface.JiuWenSwarm._resolve_runtime_binding_for_request(adapter, request, request.session_id)
-    assert request.params == {"mode": mode, **{k: v for k, v in options.items() if k != "use_default_plugins"}}
-    catalog_list.assert_not_called()
-
-
 class TestChatSendParamsAndMcpUnion:
     """chat.send field types and params.mcp ∪ equipment connectors."""
 

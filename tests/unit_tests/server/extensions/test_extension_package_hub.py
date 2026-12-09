@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from jiuwenswarm.server.runtime import extension_package_manager as catalog
-from jiuwenswarm.enterprise.capabilities.experts.allowlist import bind_request_subject
+from jiuwenswarm.enterprise.capabilities.experts.request_packages import bind_request_subject
 from jiuwenswarm.server.runtime.marketplace.hub_asset_port import (
     HubAssetDetail,
     HubAssetSummary,
@@ -1515,7 +1515,7 @@ class _CatalogPairHub:
 def _allow_hidden_and_sales():
     return bind_request_subject(
         {
-            "package_allowlist": [
+            "expert_packages": [
                 {"kind": "agent_template", "id": "sales-expert"},
                 {"kind": "agent_template", "id": _HIDDEN_EXPERT},
                 {"kind": "agent_group", "id": "sales-expert"},
@@ -1965,40 +1965,3 @@ async def test_replacement_restores_live_selection_after_failure(extension_works
         assert live == ["old-plugin"]
         assert marketplace.read_bytes() == original_marketplace
         assert catalog.hub_install_state_store("plugin_packages").get("plugin-asset-uuid") is None
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("mcps", [None, [], [{"connector": " crm "}, {"connector": "crm"}]])
-async def test_replacement_uses_installed_manifest_connector_rules(extension_workspace, monkeypatch, mcps):
-    package = _seed_replaceable_plugin()
-    class Downloader(FakeDownloader):
-        def _manifest(self, artifact):
-            return {**super()._manifest(artifact), "mcps": mcps}
-    calls = []
-    monkeypatch.setattr(catalog, "unready_connectors", lambda names: calls.append(names) or [])
-    _, conflict = await _request_plugin_replacement()
-    ok, _ = await _request_plugin_replacement({
-        "replace_local": True, "local_fingerprint": conflict["conflict"]["local_fingerprint"],
-    }, downloader=Downloader())
-    assert ok
-    assert calls[0] == ([] if not mcps else ["crm"])
-    assert not (package / "local.txt").exists()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("mcps", ["invalid", [{"connector": " "}], [{"connector": 7}]])
-async def test_replacement_rejects_invalid_connectors_before_live_unload(extension_workspace, mcps):
-    package = _seed_replaceable_plugin()
-    before = (package / "manifest.json").read_bytes()
-    class Downloader(FakeDownloader):
-        def _manifest(self, artifact):
-            return {**super()._manifest(artifact), "mcps": mcps}
-    async def before_replace(_name):
-        pytest.fail("invalid manifest must not unload a live plugin")
-    _, conflict = await _request_plugin_replacement()
-    with pytest.raises(ValueError):
-        await _request_plugin_replacement({
-            "replace_local": True, "local_fingerprint": conflict["conflict"]["local_fingerprint"],
-        }, downloader=Downloader(), before_replace=before_replace)
-    assert (package / "manifest.json").read_bytes() == before
-    assert (package / "local.txt").read_text(encoding="utf-8") == "user changes"

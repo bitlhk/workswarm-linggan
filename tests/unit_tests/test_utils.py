@@ -500,9 +500,16 @@ def test_prepare_workspace_does_not_copy_legacy_heartbeat_template(
 
 def test_prepare_workspace_copies_rsi_program_dataset_creator(
     tmp_path: Path,
+    monkeypatch,
 ) -> None:
     """Initial workspace preparation includes the new built-in skill."""
     workspace_dir = tmp_path / ".jiuwenswarm"
+    if os.name == "nt":
+        source = utils.get_builtin_skills_dir()
+        if not str(source).startswith("\\\\?\\"):
+            source = Path("\\\\?\\" + str(source.resolve()))
+        workspace_dir = Path("\\\\?\\" + str(workspace_dir.resolve()))
+        monkeypatch.setattr(utils, "get_builtin_skills_dir", lambda: source)
 
     utils.prepare_workspace(
         overwrite=False,
@@ -515,6 +522,9 @@ def test_prepare_workspace_copies_rsi_program_dataset_creator(
         / "agent"
         / "workspace"
         / "skills"
+        / "workswarm-builtin"
+        / "references"
+        / "capabilities"
         / "rsi-program-dataset-creator"
         / "SKILL.md"
     ).is_file()
@@ -759,14 +769,12 @@ def test_refresh_external_cli_state_sidecar_keeps_sidecar_on_read_failure(tmp_pa
     assert json.loads(sidecar.read_text(encoding="utf-8")) == existing
 
 
-
-@pytest.mark.parametrize("skill_name", ["rsi-program-dataset-creator", "agent-group-creator"])
 def test_ensure_default_builtin_skills_installs_program_evolution_design(
     tmp_path: Path,
     monkeypatch,
-    skill_name,
 ) -> None:
-    """New built-in skills are copied into an existing workspace on startup."""
+    """The catalog is installed on startup and user edits survive restart."""
+    skill_name = "workswarm-builtin"
     builtin_dir = tmp_path / "builtin-skills"
     user_skills_dir = tmp_path / "user-skills"
     source_skill = builtin_dir / skill_name
@@ -775,6 +783,7 @@ def test_ensure_default_builtin_skills_installs_program_evolution_design(
         f"---\nname: {skill_name}\ndescription: test\n---\n",
         encoding="utf-8",
     )
+    (source_skill / "legacy_hashes.json").write_text("{}", encoding="utf-8")
     monkeypatch.setattr(utils, "get_builtin_skills_dir", lambda: builtin_dir)
     monkeypatch.setattr(utils, "get_agent_skills_dir", lambda: user_skills_dir)
 
@@ -1218,7 +1227,7 @@ class TestCleanupStaleOpenjiuwenDescs:
             "agent_gateway/app_gateway.py",
         ),
     )
-    def test_startup_entrypoints_clean_before_openjiuwen_import(relative_path):
+    def test_startup_entrypoints_clean_before_openjiuwen_import(relative_path, monkeypatch):
         root = Path(__file__).resolve().parents[2]
         if relative_path.startswith("agent_gateway/"):
             import agent_gateway
@@ -1229,10 +1238,23 @@ class TestCleanupStaleOpenjiuwenDescs:
         else:
             source_path = root / relative_path
         source = source_path.read_text(encoding="utf-8")
-        cleanup_call = source.index("cleanup_stale_openjiuwen_descs()")
+        if relative_path.startswith("agent_gateway/"):
+            from agent_gateway.common import paths
+            from agent_gateway.startup import bootstrap
+
+            stages = []
+            monkeypatch.setenv("JIUWENSWARM_RUNTIME_WORKSPACE_READY", "0")
+            monkeypatch.setattr(paths, "cleanup_stale_openjiuwen_descs", lambda: stages.append("cleanup"))
+            monkeypatch.setattr(paths, "prepare_runtime_workspace",
+                                lambda *, cleanup_stale_descs: stages.append(("prepare", cleanup_stale_descs)))
+            bootstrap.prepare_group_workspace(stages.append)
+            assert stages == ["cleanup", ("prepare", False), "runtime_workspace_ready"]
+            cleanup_call = source.index("prepare_group_workspace(_mark_startup_import_phase)")
+        else:
+            cleanup_call = source.index("cleanup_stale_openjiuwen_descs()")
 
         # 只约束 openjiuwen SDK 本体：清理针对的是 SDK 会读取的过期描述文件。
-        # ``e2a`` 是独立的纯协议包，不读取 workspace 描述文件，
+        # ``openjiuwen_protocol`` 是独立的纯协议包，不读取 workspace 描述文件，
         # 按导入分组规则可以排在清理调用之前。
         sdk_import_markers = (
             "from openjiuwen.",

@@ -112,14 +112,5 @@ host OAuth 的 `waitAuth` 返回 `auth_required` 时原实现已进入错误态�
 
 ## 遗留与后续
 
-## releases/0.2.9 双合验证
-
-回补基线为 `583cb595daa81bc1e9a7ecef03b9335c46f071f9`。
-授权弹窗、组件回归和中英文说明与 develop PR 10279 的修复一致。
-在独立 worktree 上运行五组前端行为回归，共 33 项通过。
-测试使用已有 frontend node_modules 依赖，打包时观察到基线中英文语言文件的
-`qwenOnly`、`computerControl`、`requiredFields` 重复键警告。
-真实第三方账号授权及完整发布分支 CI 仍待验证。
-
 真实第三方授权环境验证未执行。取消后 store 对迟到服务器结果的状态竞争属于现有跨请求语义，
 本次验证确认弹窗不会在取消或卸载后调用完成回调。

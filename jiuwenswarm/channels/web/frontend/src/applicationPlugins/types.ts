@@ -3,6 +3,10 @@ import type { FileDownloadItem, ToolCall, ToolResult } from '../types';
 
 export type ApplicationPluginNavKey = `app:${string}`;
 
+export interface ApplicationPluginConversationPanelProps {
+  sessionId: string;
+}
+
 export interface ApplicationPluginContribution {
   plugin_id: string;
   plugin_version: string;

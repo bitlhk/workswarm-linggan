@@ -36,5 +36,5 @@ design_note: 用户已确认的既有设置页能力边界收敛；不新增模�
 ## 回归证据
 
 - `npm run test:model-reasoning`：19/19 通过，包含自定义厂商历史推理值被清空且保存空值的 OpenAI / Anthropic 双协议回归。
-- `npm run test:settings-panel`：69/69 通过，覆盖供应商默认模型、模型列表与模型草稿校验。
+- `npm run test:settings-panel`：68/68 通过，覆盖供应商默认模型、模型列表与模型草稿校验。
 - `npm run build`：TypeScript 编译与 Vite 生产构建通过。

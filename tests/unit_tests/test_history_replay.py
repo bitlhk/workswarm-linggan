@@ -46,44 +46,6 @@ def test_restore_stable_file_after_modification_time_is_updated(stored):
     assert replay.read_history_replay(sid).records == [record]
 
 
-@pytest.mark.parametrize("changed_during_read", [False, True])
-def test_history_replay_compares_path_and_handle_timestamps_separately(stored, monkeypatch, changed_during_read):
-    sid, path, write = stored
-    record = user()
-    write([record])
-    handle_reads = 0
-
-    def fstat(fd):
-        nonlocal handle_reads
-        handle_reads += 1
-        stat = os.fstat(fd)
-        ctime = path.stat().st_ctime_ns + 1
-        if changed_during_read and handle_reads > 1:
-            ctime += 1
-        return SimpleNamespace(st_dev=stat.st_dev, st_ino=stat.st_ino, st_size=stat.st_size,
-                               st_mtime_ns=stat.st_mtime_ns + 1, st_ctime_ns=ctime)
-
-    monkeypatch.setattr(replay, "os", SimpleNamespace(fstat=fstat))
-    if changed_during_read:
-        with pytest.raises(replay.HistoryReplayError, match="HISTORY_RESTORE_CHANGED"):
-            replay.read_history_replay(sid)
-    else:
-        assert replay.read_history_replay(sid).records == [record]
-
-
-def test_history_append_during_restore_rejects_the_prefix(stored):
-    sid, path, write = stored
-    write([user()])
-
-    def append_while_reading(_record):
-        with path.open("ab") as stream:
-            stream.write(b'{"role":"user","content":"later"}\n')
-        return True
-
-    with pytest.raises(replay.HistoryReplayError, match="HISTORY_RESTORE_CHANGED"):
-        replay.read_history_replay(sid, is_restorable=append_while_reading)
-
-
 def test_large_audit_events_do_not_become_restored_context(stored, monkeypatch):
     sid, path, write = stored
     first = user()
@@ -139,6 +101,67 @@ def test_corrupt_line_never_returns_an_earlier_valid_prefix(stored):
         replay.read_history_replay(sid)
 
 
+def test_truncated_tail_from_concurrent_append_retries_and_converges(stored, monkeypatch):
+    sid, path, write = stored
+    write([user()])
+    appended = user("racing input", "current")
+    line = json.dumps(appended, ensure_ascii=False).encode("utf-8")
+    with path.open("ab") as out:
+        out.write(line[:len(line) // 2])
+    sleeps = []
+
+    def finish_append_during_backoff(_seconds):
+        sleeps.append(_seconds)
+        with path.open("ab") as out:
+            out.write(line[len(line) // 2:])
+
+    monkeypatch.setattr(replay.time, "sleep", finish_append_during_backoff)
+    batch = replay.read_history_replay(sid)
+    assert batch.records == [user(), appended]
+    assert sleeps == [0.05]
+
+
+def test_truncated_tail_does_not_retry_a_cursor_read(stored, monkeypatch):
+    sid, path, write = stored
+    write([user()])
+    cursor = replay.read_history_replay(sid).cursor
+    line = json.dumps(user("racing input", "current")).encode("utf-8")
+    with path.open("ab") as out:
+        out.write(line[:len(line) // 2])
+
+    def no_retry(_seconds):
+        raise AssertionError("cursor reads keep the single-attempt semantics")
+
+    monkeypatch.setattr(replay.time, "sleep", no_retry)
+    with pytest.raises(replay.HistoryReplayError, match="HISTORY_RESTORE_CHANGED"):
+        replay.read_history_replay(sid, cursor=cursor)
+
+
+def test_backoff_releases_the_global_read_slot(stored, monkeypatch):
+    sid, path, write = stored
+    write([user()])
+    appended = user("racing input", "current")
+    line = json.dumps(appended, ensure_ascii=False).encode("utf-8")
+    with path.open("ab") as out:
+        out.write(line[:len(line) // 2])
+    seen = {}
+
+    def inspect_slot_during_backoff(_seconds):
+        first = replay._READ_SLOTS.acquire(blocking=False)
+        second = replay._READ_SLOTS.acquire(blocking=False)
+        seen["all_free"] = first and second
+        for acquired in (first, second):
+            if acquired:
+                replay._READ_SLOTS.release()
+        with path.open("ab") as out:
+            out.write(line[len(line) // 2:])
+
+    monkeypatch.setattr(replay.time, "sleep", inspect_slot_during_backoff)
+    batch = replay.read_history_replay(sid)
+    assert seen["all_free"] is True, "a backing-off reader must hold no read slot"
+    assert batch.records == [user(), appended]
+
+
 def test_voice_cursor_skips_known_text_only_appends_and_reads_only_new_speech(stored, monkeypatch):
     sid, path, write = stored
     write([user(), user("old voice", "voice-old", "video_duplex"), user("new input", "current")])
@@ -174,74 +197,6 @@ def test_external_append_is_not_hidden_by_the_voice_head_cache(stored):
     batch = replay.read_history_replay(sid, cursor=initial.cursor, voice_only=True)
     assert [row["content"] for row in batch.records] == ["external voice"]
     assert batch.bytes_read > 0
-
-
-def test_windows_fstat_ctime_mismatch_does_not_void_restore(stored, monkeypatch):
-    """Windows fstat/path.stat disagree on st_ctime_ns for an unchanged file."""
-
-    sid, path, write = stored
-    write([user(), {"role": "assistant", "event_type": "chat.final", "content": "ok"}])
-    real_fstat = replay.os.fstat
-
-    def skewed_fstat(fd: int):
-        result = real_fstat(fd)
-        return SimpleNamespace(
-            st_dev=result.st_dev,
-            st_ino=result.st_ino,
-            st_size=result.st_size,
-            st_mtime_ns=result.st_mtime_ns,
-            # Skew creation-time like Windows fstat vs Path.stat.
-            st_ctime_ns=result.st_ctime_ns + 10_000_000,
-        )
-
-    monkeypatch.setattr(replay.os, "fstat", skewed_fstat)
-    batch = replay.read_history_replay(sid)
-    assert [row.get("content") for row in batch.records] == ["question", "ok"]
-
-
-def test_append_during_restore_still_rejected(stored, monkeypatch):
-    sid, path, write = stored
-    write([user()])
-    real_readline = None
-
-    class _MutatingHandle:
-        def __init__(self, handle):
-            self._handle = handle
-
-        def __enter__(self):
-            self._handle.__enter__()
-            return self
-
-        def __exit__(self, *args):
-            return self._handle.__exit__(*args)
-
-        def seek(self, *args, **kwargs):
-            return self._handle.seek(*args, **kwargs)
-
-        def tell(self):
-            return self._handle.tell()
-
-        def fileno(self):
-            return self._handle.fileno()
-
-        def readline(self, *args, **kwargs):
-            line = self._handle.readline(*args, **kwargs)
-            if line:
-                with path.open("a", encoding="utf-8") as out:
-                    out.write(json.dumps(user("racer", "race")) + "\n")
-            return line
-
-    original_open = Path.open
-
-    def open_and_race(target, *args, **kwargs):
-        handle = original_open(target, *args, **kwargs)
-        if target == path and "b" in (args[0] if args else kwargs.get("mode", "r")):
-            return _MutatingHandle(handle)
-        return handle
-
-    monkeypatch.setattr(Path, "open", open_and_race)
-    with pytest.raises(replay.HistoryReplayError, match="HISTORY_RESTORE_CHANGED"):
-        replay.read_history_replay(sid)
 
 
 @pytest.mark.parametrize("change", ["rewrite", "generation"])

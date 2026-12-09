@@ -96,7 +96,9 @@ async def update_linggan_plugin(params: dict, *, before_replace: Any = None) -> 
         raise ValueError("The selected Linggan release is not newer than the installed version")
 
     destination = catalog.get_local_root(kind) / package_id
-    entry = catalog._linggan_local_packages().get(name)
+    from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import local_linggan_packages
+
+    entry = local_linggan_packages().get(name)
     if not entry or entry["id"] != package_id or not entry.get("installed"):
         raise ValueError("The installed plugin has no matching Linggan origin")
     catalog.assert_no_symlinks(destination)
@@ -106,7 +108,7 @@ async def update_linggan_plugin(params: dict, *, before_replace: Any = None) -> 
                        "error_code": "PLUGIN_REPLACEMENT_STALE"}
 
     def is_current() -> bool:
-        return (catalog._linggan_local_packages().get(name) == entry
+        return (local_linggan_packages().get(name) == entry
                 and package_fingerprint(destination) == origin.get("fingerprint"))
 
     if not is_current():
@@ -189,9 +191,8 @@ async def handle_local_conflict(
             raise ValueError("Hub plugin identity changed during replacement")
         staged = staging / package_id
         staged_manifest = catalog.read_package_manifest(staged) or {}
-        connectors = catalog.parse_manifest_connector_names(
-            staged_manifest, kind_label="plugin", package_name=package_id,
-        )
+        connectors = [item["connector"] for item in staged_manifest.get("mcps", [])
+                      if isinstance(item, dict) and isinstance(item.get("connector"), str)]
         pending = catalog.unready_connectors(connectors)
         if pending:
             return False, {"error": "Plugin connectors are not ready", "pending_connectors": pending}

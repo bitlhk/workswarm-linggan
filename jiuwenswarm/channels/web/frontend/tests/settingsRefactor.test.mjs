@@ -1,3 +1,5 @@
+// Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -316,16 +318,17 @@ test('registry definition preserves module order and fails invalid registrations
   const definition = source('src/features/settings/registry/openSourceDefinition.ts');
   assert.match(
     definition,
-    /generalModule,\s*modelsModule,\s*voiceModule,\s*agentModule,\s*browserModule,\s*channelsModule,\s*personalContextSettingsModule,\s*archivedTasksModule,\s*experimentalModule/,
+    /generalModule,\s*modelsModule,\s*voiceModule,\s*agentModule,\s*memoryModule,\s*browserModule,\s*channelsModule,\s*personalContextSettingsModule,\s*archivedTasksModule,\s*experimentalModule,[\s\S]*?systemPluginRecoveryModule/,
   );
+  assert.doesNotMatch(definition, /appearanceModule/);
   assert.doesNotMatch(definition, /securityModule/);
+  assert.doesNotMatch(definition, /extensionsModule/);
   for (const removedPath of [
     'src/features/settings/modules/security/SecuritySettings.tsx',
     'src/features/settings/modules/security/definition.ts',
     'src/features/settings/modules/security/index.ts',
     'src/assets/settings/navigation/security.svg',
     'src/features/settings/modules/memory/MemorySettings.tsx',
-    'src/features/settings/modules/memory/definition.ts',
     'src/features/settings/modules/memory/index.ts',
     'src/assets/settings/navigation/memory.svg',
   ]) {
@@ -630,14 +633,14 @@ test('open-source Settings composition preserves the registered modules and edit
   );
 });
 
-test('KV Cache affinity remains registered but hidden until product release', () => {
+test('KV Cache affinity is editable in experimental settings', () => {
   const context = { compositionMode: 'base' };
   assert.deepEqual(
     openSourceSettingsAccessPolicy.evaluate(
       { kind: 'section', moduleId: 'experimental', sectionId: 'kv-cache-affinity' },
       context,
     ),
-    { level: 'hidden' },
+    { level: 'editable' },
   );
   assert.deepEqual(
     openSourceSettingsAccessPolicy.evaluate(
@@ -1186,7 +1189,9 @@ test('every visible Settings control maps to an exact persistence field or RPC',
   assert.deepEqual(
     [...agentVisible].sort(),
     // These fields are persisted internally and have no independent Settings control.
-    [...contractByCategory('agent')].filter((key) => !['github_token', 'skill_retrieval_index_enabled'].includes(key) && !/^(vision|audio|video|video_gen|visual_gen)_/.test(key)).sort(),
+    [...contractByCategory('agent')]
+      .filter((key) => key !== 'github_token' && !/^(vision|audio|video|video_gen|visual_gen)_/.test(key))
+      .sort(),
   );
 
   const modelVisible = new Set(
@@ -1200,8 +1205,9 @@ test('every visible Settings control maps to an exact persistence field or RPC',
     findSettingDefinitionKeys(parseTsx('src/features/settings/modules/experimental/definition.ts')).sort(),
     [
       'cua_agent_enabled',
-      'moa_jev_enabled',
-      'multi_model_collaboration_enabled',
+      'moa_execution_score_threshold',
+      'moa_persist_reference_proposals',
+      'moa_proposal_score_threshold',
       'symphony_evolution_enabled',
       'kv_cache_affinity_enabled',
       'comfyui_workflow_enabled',
@@ -1210,6 +1216,8 @@ test('every visible Settings control maps to an exact persistence field or RPC',
       'team_task_verification_enabled',
       'team_member_messaging_enabled',
       'team_member_subtasks_enabled',
+      'team_code_todo_reminder_disabled',
+      'team_leader_goal_enabled',
       'progressive_tool_optimize',
     ].sort(),
   );
@@ -1229,14 +1237,24 @@ test('every visible Settings control maps to an exact persistence field or RPC',
     'external_cli_agent_codex_path_histories',
     'external_cli_agent_codex_use_builtin',
     'kv_cache_affinity_enabled',
-    'moa_jev_enabled',
+    'moa_execution_score_threshold',
+    'moa_persist_reference_proposals',
+    'moa_proposal_score_threshold',
     'moa_verifier_interval',
-    'multi_model_collaboration_enabled',
+    'music_gen_api_base',
+    'music_gen_api_key',
+    'music_gen_enabled',
+    'music_gen_model',
+    'music_gen_protocol',
+    'music_gen_provider',
     'progressive_tool_optimize',
+    'rea_enabled',
     'rsi_enabled',
     'symphony_evolution_enabled',
     'task_asr_enabled',
     'task_full_duplex_enabled',
+    'team_code_todo_reminder_disabled',
+    'team_leader_goal_enabled',
     'team_member_messaging_enabled',
     'team_member_subtasks_enabled',
     'team_organization_ui_enabled',
@@ -1245,6 +1263,12 @@ test('every visible Settings control maps to an exact persistence field or RPC',
     'trajectory_ui_diagnosis_enabled',
     'trajectory_ui_enabled',
   ]);
+
+  assert.deepEqual([...contractByCategory('memory')], ['memory_portal_enabled']);
+  assert.deepEqual(
+    findSettingDefinitionKeys(parseTsx('src/features/settings/modules/memory/definition.ts')),
+    ['memory_portal_enabled'],
+  );
 
   const channelCatalogFile = parseTsx('src/features/settings/modules/channels/channelCatalog.ts');
   assert.deepEqual(findVariableArrayStrings(channelCatalogFile, 'SETTINGS_CHANNEL_IDS'), [
@@ -1449,7 +1473,8 @@ test('media capability configuration and hot-apply state use exact fields', () =
   assert.match(multimodal, /store\.write\('models\.delete'/);
   assert.match(tools, /component: 'switch'[\s\S]*source: 'multimodal'/);
   assert.match(tools, /component: 'select'[\s\S]*optionsFromSource: true/);
-  assert.doesNotMatch(agentSettings, /MediaModelConfigDialog|GenerationModelConfigDialog|vision_model/);
+  assert.doesNotMatch(agentSettings, /MediaModelConfigDialog|vision_model|export function (?:VideoGen|VisualGen)Settings/);
+  assert.match(agentSettings, /export function MusicGenSettings[\s\S]*?<GenerationSlotSettings slot="music_gen"/);
 });
 
 test('search credential fields are optional so keys can be cleared', () => {
@@ -2063,7 +2088,7 @@ test('legacy channel and More surfaces are removed while Settings owns their rep
   assert.doesNotMatch(app, /ConfigPanel|BrowserPanel|ChannelsPanel|ExtensionsHubPanel/);
   assert.match(settingsChannelsModule, /import \{ SettingsChannelsPanel \} from '\.\/SettingsChannelsPanel'/);
   assert.doesNotMatch(settingsChannelsModule, /components\/ChannelsPanel/);
-  assert.match(settingsNavigation, /export type SettingsModuleTarget = 'general' \| 'models' \| 'agent'/);
+  assert.match(settingsNavigation, /export type SettingsModuleTarget =\s*(?:\|\s*)?'general'\s*\|\s*'models'\s*\|\s*'agent'/);
   assert.doesNotMatch(settingsNavigation, /'recommendation'/);
   assert.match(settingsNavigation, /SETTINGS_MODULE_NAVIGATION_EVENT = 'jiuwen:settings-module'/);
   assert.equal(existsSync(new URL('src/components/ConfigPanel/index.tsx', root)), false);
@@ -2103,7 +2128,7 @@ test('Jev browser settings preserve mode, independent provider credentials and r
   assert.match(keySettings, /createJevDraft\(\{ decision_provider: provider \}, config\)/);
   assert.match(keySettings, /decision_mode: 'llm'/);
   assert.match(keySettings, /decision_display_name: ''/);
-  assert.match(keySettings, /moa_jev_enabled: 'false'/);
+  assert.doesNotMatch(keySettings, /moa_jev_enabled/);
   assert.match(keySettings, /await saveConfigFields\([\s\S]*await save\(/);
   assert.doesNotMatch(keySettings, /name: '(?:protocol|context_window_tokens|alias)'/);
   assert.match(keySettings, /patchLocal\(await request<Record<string, unknown>>\('path\.get'\)\)/);
@@ -2168,4 +2193,16 @@ test('A4P settings use dedicated RPCs and are absent from generic persistence', 
   assert.match(a4pSettings, /'a4p.config.get'/);
   assert.match(a4pSettings, /'a4p.config.update'/);
   assert.doesNotMatch(a4pSettings, /source\.save|useSettingsSource/);
+});
+
+
+test('Symphony settings save current nested configuration fields', () => {
+  const retrieval = SETTINGS_CONFIG_FIELDS.find((field) => field.key === 'skill_retrieval_enabled');
+  const experience = SETTINGS_CONFIG_FIELDS.find((field) => field.key === 'symphony_evolution_enabled');
+  assert.equal(retrieval.path, 'symphony.retrieval.enabled');
+  assert.equal(experience.path, 'symphony.orchestration.experience.enabled');
+  assert.equal(SETTINGS_CONFIG_FIELDS.some((field) => field.key === 'skill_retrieval_index_enabled'), false);
+  const payload = buildConfigSavePayload({ skill_retrieval_enabled: 'true', symphony_evolution_enabled: 'false' });
+  assert.equal(payload.config.skill_retrieval_enabled, 'true');
+  assert.equal(payload.config.symphony_evolution_enabled, 'false');
 });

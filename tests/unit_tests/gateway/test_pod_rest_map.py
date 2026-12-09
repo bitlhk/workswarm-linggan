@@ -19,9 +19,10 @@ if _KV_CACHE_MOD not in sys.modules:
         _stub.KVCacheAffinityConfig = type("KVCacheAffinityConfig", (), {})
         sys.modules[_KV_CACHE_MOD] = _stub
 
-from jiuwenswarm.common.e2a.models import E2AEnvelope
+from e2a.models import E2AEnvelope
 from jiuwenswarm.extensions.runtime_management_extension.pod_rest_map import (
     HttpMethodNotHandled,
+    REST_ROUTES,
     assemble_rest_request,
 )
 
@@ -98,6 +99,24 @@ def test_session_upload_reader_has_dedicated_route_and_identity_headers() -> Non
     assert request.query["path"] == envelope.params["path"]
 
 
+def test_identity_headers_carry_cron_meta_like_websocket_channel_context() -> None:
+    """HTTP must ferry channel_context.cron so Agent rebuilds metadata['cron']."""
+    envelope = _envelope(
+        "chat.send",
+        user_id="u",
+        channel_context={
+            "routing": {"group_id": "g", "bot_id": "b"},
+            "targets": "web",
+            "cron": {"job_id": "job-1", "run_id": "job-1:99", "timezone": "Asia/Shanghai"},
+        },
+    )
+    headers = assemble_rest_request(envelope, base_url="http://10.0.0.8:8766").headers
+    assert headers["X-Cron-Targets"] == "web"
+    assert headers["X-Cron-Meta"] == (
+        '{"job_id":"job-1","run_id":"job-1:99","timezone":"Asia/Shanghai"}'
+    )
+
+
 def test_forwarded_methods_with_handlers_get_dedicated_urls() -> None:
     expected = {
         "mcp.list": "/api/v1/mcp/actions/list",
@@ -111,6 +130,7 @@ def test_forwarded_methods_with_handlers_get_dedicated_urls() -> None:
         "mcp.register_custom": "/api/v1/mcp/actions/register-custom",
         "mcp.delete_custom": "/api/v1/mcp/actions/delete-custom",
         "mcp.save_credentials": "/api/v1/mcp/actions/save-credentials",
+        "mcp.sources.providers": "/api/v1/mcp/actions/sources-providers",
         "swarmflow.pause": "/api/v1/sessions/sess-1/swarmflow/actions/pause",
         "swarmflow.resume": "/api/v1/sessions/sess-1/swarmflow/actions/resume",
         "swarmflow.stop": "/api/v1/sessions/sess-1/swarmflow/actions/stop",
@@ -145,6 +165,30 @@ def test_agent_templates_list_uses_the_dedicated_url(monkeypatch: pytest.MonkeyP
     )
     assert sent.verb == "GET"
     assert sent.url == "http://10.0.0.8:8766/api/v1/agent-templates"
+    assert sent.used_rpc_fallback is False
+    assert sent.query is not None
+    assert sent.query["session_id"] == "sess-1"
+
+
+def test_personal_agent_groups_list_has_no_dedicated_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("JIUWENSWARM_EDITION", raising=False)
+    with pytest.raises(HttpMethodNotHandled, match="还没有 HTTP 处理"):
+        assemble_rest_request(
+            _envelope("agent_groups.list"),
+            base_url="http://10.0.0.8:8766",
+        )
+
+
+def test_agent_groups_list_uses_the_dedicated_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JIUWENSWARM_EDITION", "enterprise")
+    sent = assemble_rest_request(
+        _envelope("agent_groups.list"),
+        base_url="http://10.0.0.8:8766",
+    )
+    assert sent.verb == "GET"
+    assert sent.url == "http://10.0.0.8:8766/api/v1/agent-groups"
     assert sent.used_rpc_fallback is False
     assert sent.query is not None
     assert sent.query["session_id"] == "sess-1"
@@ -206,6 +250,55 @@ def test_project_cron_binding_and_lifecycle_use_dedicated_urls() -> None:
     assert "ReqMethod.PROJECT_LIFECYCLE: handle_gateway_adapter" in text
 
 
+def test_project_lifecycle_events_feed_uses_fixed_path_without_project_id() -> None:
+    """Gateway ensure_lifecycle_watch 轮询只带 events=True，不能走 {project_id} 路径。"""
+    from jiuwenswarm.extensions.runtime_management_extension.pod_rest_map import (
+        RestAssemblyError,
+        declared_http_routes,
+    )
+
+    feed = assemble_rest_request(
+        E2AEnvelope(
+            request_id="req-1",
+            channel="web",
+            method="project.lifecycle",
+            params={"events": True},
+        ),
+        base_url="http://10.0.0.8:8766",
+    )
+    inventory = assemble_rest_request(
+        E2AEnvelope(
+            request_id="req-1",
+            channel="web",
+            method="project.lifecycle",
+            params={"inventory": True},
+        ),
+        base_url="http://10.0.0.8:8766",
+    )
+    assert feed.url == "http://10.0.0.8:8766/api/v1/projects/actions/lifecycle"
+    assert feed.json_body == {"events": True}
+    assert inventory.url == "http://10.0.0.8:8766/api/v1/projects/actions/lifecycle"
+    assert inventory.json_body == {"inventory": True}
+
+    with pytest.raises(RestAssemblyError, match="project_id"):
+        assemble_rest_request(
+            E2AEnvelope(
+                request_id="req-1",
+                channel="web",
+                method="project.lifecycle",
+                params={},
+            ),
+            base_url="http://10.0.0.8:8766",
+        )
+
+    routes = declared_http_routes()
+    feed_idx = routes.index(("project.lifecycle", "POST", "/projects/actions/lifecycle"))
+    project_idx = routes.index(
+        ("project.lifecycle", "POST", "/projects/{project_id}/lifecycle")
+    )
+    assert feed_idx < project_idx
+
+
 def test_session_pin_uses_the_dedicated_url() -> None:
     sent = assemble_rest_request(
         E2AEnvelope(
@@ -224,6 +317,108 @@ def test_session_pin_uses_the_dedicated_url() -> None:
     dispatch = Path(__file__).resolve().parents[3] / "jiuwenswarm" / "server" / "dispatch.py"
     text = dispatch.read_text(encoding="utf-8")
     assert "ReqMethod.SESSION_PIN: handle_gateway_adapter" in text
+
+
+def test_team_list_catalog_ignores_envelope_affinity_session() -> None:
+    """TeamPanel 目录态：params 无 session_id → GET /teams，不把信封亲和号写进 URL/query。"""
+    from jiuwenswarm.extensions.runtime_management_extension.pod_rest_map import (
+        declared_http_routes,
+    )
+
+    for affinity in ("shared_user_user1", "webhttp_abcdef123456"):
+        sent = assemble_rest_request(
+            E2AEnvelope(
+                request_id="req-1",
+                channel="web",
+                method="team.list",
+                session_id=affinity,
+                params={"user_id": "user1", "group_id": "g", "bot_id": "b"},
+            ),
+            base_url="http://10.0.0.8:8766",
+        )
+        assert sent.verb == "GET"
+        assert sent.url == "http://10.0.0.8:8766/api/v1/teams"
+        assert sent.query is not None
+        assert "session_id" not in sent.query
+        assert sent.headers.get("X-Session-Id") == affinity
+
+    routes = declared_http_routes()
+    assert ("team.list", "GET", "/teams") in routes
+    assert ("team.list", "GET", "/sessions/{session_id}/teams") in routes
+
+
+def test_team_list_session_selector_uses_params_session_id() -> None:
+    sent = assemble_rest_request(
+        E2AEnvelope(
+            request_id="req-1",
+            channel="web",
+            method="team.list",
+            session_id="shared_user_user1",
+            params={"session_id": "web_1a1c4644802_a019e33b798d"},
+        ),
+        base_url="http://10.0.0.8:8766",
+    )
+    assert sent.verb == "GET"
+    assert sent.url == (
+        "http://10.0.0.8:8766/api/v1/sessions/web_1a1c4644802_a019e33b798d/teams"
+    )
+
+
+def test_session_asset_routes_are_declared_rows() -> None:
+    assert REST_ROUTES["session.assets.list"] == ("GET", "/sessions/{session_id}/assets")
+    assert REST_ROUTES["session.assets.register"] == ("POST", "/sessions/{session_id}/assets")
+    assert REST_ROUTES["session.assets.rename"] == (
+        "PATCH",
+        "/sessions/{session_id}/assets/{asset_id}",
+    )
+
+    listed = assemble_rest_request(
+        E2AEnvelope(
+            request_id="req-1",
+            channel="web",
+            method="session.assets.list",
+            session_id="sess-1",
+            params={"session_id": "sess-1"},
+        ),
+        base_url="http://10.0.0.8:8766",
+    )
+    registered = assemble_rest_request(
+        E2AEnvelope(
+            request_id="req-1",
+            channel="web",
+            method="session.assets.register",
+            session_id="sess-1",
+            params={"session_id": "sess-1", "items": [{"path": "/tmp/a.pdf"}]},
+        ),
+        base_url="http://10.0.0.8:8766",
+    )
+    renamed = assemble_rest_request(
+        E2AEnvelope(
+            request_id="req-1",
+            channel="web",
+            method="session.assets.rename",
+            session_id="sess-1",
+            params={"session_id": "sess-1", "asset_id": "asset_ab", "name": "brief"},
+        ),
+        base_url="http://10.0.0.8:8766",
+    )
+    assert listed.verb == "GET"
+    assert listed.url == "http://10.0.0.8:8766/api/v1/sessions/sess-1/assets"
+    assert listed.json_body is None
+    assert registered.verb == "POST"
+    assert registered.url == listed.url
+    assert registered.json_body == {"items": [{"path": "/tmp/a.pdf"}]}
+    assert renamed.verb == "PATCH"
+    assert renamed.url == "http://10.0.0.8:8766/api/v1/sessions/sess-1/assets/asset_ab"
+    assert renamed.json_body == {"name": "brief"}
+    dispatch = Path(__file__).resolve().parents[3] / "jiuwenswarm" / "server" / "dispatch.py"
+    text = dispatch.read_text(encoding="utf-8")
+    for member in (
+        "SESSION_ASSETS_LIST",
+        "SESSION_ASSETS_REGISTER",
+        "SESSION_ASSETS_RENAME",
+    ):
+        assert f"ReqMethod.{member}: handle_session_assets_request" in text
 
 
 def test_session_delete_is_registered_for_rpc() -> None:

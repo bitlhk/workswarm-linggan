@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { Input } from '../ui';
 import { X, UploadCloud, Info, FileArchive, Loader2 } from 'lucide-react';
 import {
   selectLocalFiles,
@@ -10,15 +11,18 @@ import {
 } from '../../features/workspace/localFilePicker';
 import { useDesktopLocalFilePickerReady } from '../../hooks';
 import { mapLocalPackageImportError } from '../../features/agentManagement/upload';
+import { systemPluginApi } from '../../services/extensionsV2Api';
+import { ConfirmDialog } from './ConfirmDialog';
+import { hasOtherEnabledSystemPlugin } from './systemPluginConflict';
 
 interface UploadFileCreateModalProps {
-  error?: string | null;
   mode?: 'local' | 'linggan';
+  error?: string | null;
   onCancel: () => void;
-  onConfirm: (source: string) => void | Promise<void>;
+  onConfirm: (filePath: string) => void | Promise<void>;
 }
 
-const ACCEPTED_EXTENSIONS = ['.zip', '.tar'];
+const ACCEPTED_EXTENSIONS = ['.zip'];
 const LINGGAN_NPM_REFERENCE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*@(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const DROP_ZONE_CLASS = 'plugin-upload-dropzone';
 // 跟 ChatPanel/index.tsx 的 markDesktopFileDropZoneActive 同一套节流窗口：desktop_app.py 派发
@@ -52,19 +56,21 @@ function formatFileSize(bytes: number): string {
 export function UploadFileCreateModal({ error, mode = 'local', onCancel, onConfirm }: UploadFileCreateModalProps) {
   const { t } = useTranslation();
   const fromLinggan = mode === 'linggan';
-  const [filePick, setFilePick] = useState<LocalFilePick | null>(null);
   const [npmSpec, setNpmSpec] = useState('');
   const [invalidNpmSpec, setInvalidNpmSpec] = useState(false);
+  const [filePick, setFilePick] = useState<LocalFilePick | null>(null);
   const [invalid, setInvalid] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [browsing, setBrowsing] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [submitPhase, setSubmitPhase] = useState<'checking' | 'importing' | null>(null);
+  const [pendingConflictPath, setPendingConflictPath] = useState<string | null>(null);
+  const locked = submitPhase === 'checking' || pendingConflictPath !== null;
   const desktopReady = useDesktopLocalFilePickerReady();
   const dropAcceptUntilRef = useRef(0);
   const lastDropIdRef = useRef<string | null>(null);
 
-  function acceptPick(pick: LocalFilePick | undefined) {
-    if (!pick) return;
+  const acceptPick = useCallback((pick: LocalFilePick | undefined) => {
+    if (!pick || locked) return;
     setNpmSpec('');
     if (!isAcceptedFilename(pick.filename)) {
       setInvalid(true);
@@ -73,7 +79,7 @@ export function UploadFileCreateModal({ error, mode = 'local', onCancel, onConfi
     }
     setInvalid(false);
     setFilePick(pick);
-  }
+  }, [locked]);
 
   async function handleBrowse() {
     if (browsing || filePick) return;
@@ -117,34 +123,46 @@ export function UploadFileCreateModal({ error, mode = 'local', onCancel, onConfi
       acceptPick(files[0]);
     });
     return unregister;
-  }, [desktopReady, fromLinggan]);
+  }, [desktopReady, acceptPick, fromLinggan]);
 
   useEffect(() => {
-    if (fromLinggan) return undefined;
     const onFileDrag = (event: Event) => {
       const active = Boolean((event as CustomEvent<{ active?: boolean }>).detail?.active);
       if (active) dropAcceptUntilRef.current = Date.now() + DROP_ACCEPT_WINDOW_MS;
     };
     window.addEventListener(DESKTOP_FILE_DRAG_EVENT, onFileDrag as EventListener);
     return () => window.removeEventListener(DESKTOP_FILE_DRAG_EVENT, onFileDrag as EventListener);
-  }, [fromLinggan]);
+  }, []);
+
+  async function submit(filePath: string, checkConflict: boolean) {
+    if (submitPhase) return;
+    try {
+      if (checkConflict) {
+        setSubmitPhase('checking');
+        // Keep the existing import path and its errors for other ZIPs or an unavailable check.
+        const packageId = await systemPluginApi.inspectImportPath(filePath).catch(() => null);
+        if (packageId && (await hasOtherEnabledSystemPlugin(packageId).catch(() => false))) {
+          setPendingConflictPath(filePath);
+          return;
+        }
+      }
+      setSubmitPhase('importing');
+      await onConfirm(filePath);
+    } finally {
+      setSubmitPhase(null);
+    }
+  }
 
   const npmReference = npmSpec.trim();
-  const npmPrefix = fromLinggan ? 'npm:linggan:' : 'npm:';
-  const importSource = npmReference ? npmPrefix + npmReference : filePick?.path;
+  const importSource = npmReference ? (fromLinggan ? 'npm:linggan:' : 'npm:') + npmReference : filePick?.path;
 
   async function handleConfirm() {
-    if (!importSource || submitting) return;
+    if (!importSource || submitPhase || locked) return;
     if (fromLinggan && !LINGGAN_NPM_REFERENCE.test(npmReference)) {
       setInvalidNpmSpec(true);
       return;
     }
-    setSubmitting(true);
-    try {
-      await onConfirm(importSource);
-    } finally {
-      setSubmitting(false);
-    }
+    await submit(importSource, !npmReference);
   }
 
   const serverError = error
@@ -152,18 +170,20 @@ export function UploadFileCreateModal({ error, mode = 'local', onCancel, onConfi
         readme: 'connectorMarket.upload.missingReadme',
         manifest: 'connectorMarket.upload.missingManifest',
         skillPathNotRelative: 'connectorMarket.upload.skillPathNotRelative',
+        alreadyInstalled: 'connectorMarket.upload.alreadyInstalled',
       })
     : null;
+
   const displayError = invalidNpmSpec ? t('connectorMarket.upload.invalidLingganReference') : serverError;
 
   // createPortal 到 document.body：统一所有连接器市场弹窗的挂载方式，避免 `fixed inset-0` 遮罩
   // 被 index.css 里 `.detail-body > * / .page-scroll > *` 的限宽规则压窄（bug 2026091001-001）。
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay-cron-dialog" data-testid="connector-market-upload-modal">
-      <div className="relative w-[520px] rounded-2xl bg-card p-6 shadow-xl">
+      <div className="relative w-[520px] rounded-2xl bg-card/100 p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-[16px] font-semibold leading-6 text-text">{t(fromLinggan ? 'connectorMarket.create.fromLinggan' : 'connectorMarket.create.withUpload')}</h2>
-          <button type="button" onClick={onCancel} className="text-text-muted hover:text-text" data-testid="connector-market-upload-modal-close">
+          <button type="button" onClick={onCancel} disabled={locked} className="text-text-muted hover:text-text" data-testid="connector-market-upload-modal-close">
             <X size={18} />
           </button>
         </div>
@@ -174,72 +194,73 @@ export function UploadFileCreateModal({ error, mode = 'local', onCancel, onConfi
         </div>
 
         {!fromLinggan && (
-          <div
-            onDragOver={(event) => {
-              if (!Array.from(event.dataTransfer.types).includes('Files')) return;
-              event.preventDefault();
-              if (!desktopReady) {
-                event.dataTransfer.dropEffect = 'none';
-                return;
-              }
-              event.dataTransfer.dropEffect = 'copy';
-              setDragActive(true);
-            }}
-            onDragLeave={() => setDragActive(false)}
-            onDrop={(event) => {
-              if (!Array.from(event.dataTransfer.types).includes('Files')) return;
-              event.preventDefault();
-              setDragActive(false);
-              // 真正带 path 的文件经桌面桥接的 registerDesktopLocalFilesConsumer 异步到达，这里
-              // 只负责吃掉浏览器原生 drop 事件，避免触发系统默认的"在新标签页打开文件"行为。
-            }}
-            onClick={handleBrowse}
-            data-testid="connector-market-upload-dropzone"
-            className={`${DROP_ZONE_CLASS} flex h-40 flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-bg text-text-muted transition-colors ${
-              filePick ? 'cursor-default' : 'cursor-pointer'
-            } ${
-              invalid
-                ? 'border-danger'
-                : dragActive
-                  ? 'border-[color:var(--color-chat-accent)]'
-                  : 'border-border-strong hover:border-border-hover'
-            }`}
-          >
-            {filePick ? (
-              <div className="flex w-full items-center gap-2.5 px-5" data-testid="connector-market-upload-selected-file">
-                <FileArchive size={22} className="shrink-0 text-text-muted" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] text-text" title={filePick.filename}>{filePick.filename}</p>
-                  <p className="text-[11px] text-text-muted">{formatFileSize(filePick.size)}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    handleRemove();
-                  }}
-                  className="shrink-0 text-text-muted hover:text-text"
-                  data-testid="connector-market-upload-remove-file"
-                >
-                  <X size={16} />
-                </button>
+        <div
+          onDragOver={(event) => {
+            if (!Array.from(event.dataTransfer.types).includes('Files')) return;
+            event.preventDefault();
+            if (!desktopReady) {
+              event.dataTransfer.dropEffect = 'none';
+              return;
+            }
+            event.dataTransfer.dropEffect = 'copy';
+            setDragActive(true);
+          }}
+          onDragLeave={() => setDragActive(false)}
+          onDrop={(event) => {
+            if (!Array.from(event.dataTransfer.types).includes('Files')) return;
+            event.preventDefault();
+            setDragActive(false);
+            // 真正带 path 的文件经桌面桥接的 registerDesktopLocalFilesConsumer 异步到达，这里
+            // 只负责吃掉浏览器原生 drop 事件，避免触发系统默认的"在新标签页打开文件"行为。
+          }}
+          onClick={handleBrowse}
+          data-testid="connector-market-upload-dropzone"
+          className={`${DROP_ZONE_CLASS} flex h-40 flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-bg text-text-muted transition-colors ${
+            filePick ? 'cursor-default' : 'cursor-pointer'
+          } ${
+            invalid
+              ? 'border-danger'
+              : dragActive
+                ? 'border-[color:var(--color-chat-accent)]'
+                : 'border-border-strong hover:border-border-hover'
+          }`}
+        >
+          {filePick ? (
+            <div className="flex w-full items-center gap-2.5 px-5" data-testid="connector-market-upload-selected-file">
+              <FileArchive size={22} className="shrink-0 text-text-muted" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] text-text" title={filePick.filename}>{filePick.filename}</p>
+                <p className="text-[11px] text-text-muted">{formatFileSize(filePick.size)}</p>
               </div>
-            ) : browsing ? (
-              <Loader2 size={22} className="animate-spin" data-testid="connector-market-upload-browsing" />
-            ) : (
-              <div className="flex h-full w-full flex-col items-center justify-center gap-2">
-                <UploadCloud size={22} />
-                <span className="text-[13px]" data-testid="connector-market-upload-placeholder">
-                  {t(desktopReady ? 'connectorMarket.upload.dropHint' : 'connectorMarket.upload.webHint')}
-                </span>
-              </div>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  handleRemove();
+                }}
+                disabled={locked}
+                className="shrink-0 text-text-muted hover:text-text"
+                data-testid="connector-market-upload-remove-file"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          ) : browsing ? (
+            <Loader2 size={22} className="animate-spin" data-testid="connector-market-upload-browsing" />
+          ) : (
+            <div className="flex h-full w-full flex-col items-center justify-center gap-2">
+              <UploadCloud size={22} />
+              <span className="text-[13px]" data-testid="connector-market-upload-placeholder">
+                {t(desktopReady ? 'connectorMarket.upload.dropHint' : 'connectorMarket.upload.webHint')}
+              </span>
+            </div>
+          )}
+        </div>
         )}
         {invalid && <p className="mt-1.5 text-[11px] text-danger" data-testid="connector-market-upload-invalid">{t('connectorMarket.upload.invalidType')}</p>}
         <label className="mt-4 block text-[13px] text-text">
           {t(fromLinggan ? 'connectorMarket.upload.lingganPackage' : 'connectorMarket.upload.npmPackage')}
-          <input
+          <Input
             type="text"
             value={npmSpec}
             onChange={(event) => {
@@ -263,13 +284,13 @@ export function UploadFileCreateModal({ error, mode = 'local', onCancel, onConfi
         ) : null}
 
         <div className="mt-5 flex justify-end gap-2">
-          <button type="button" onClick={onCancel} className="rounded-lg border border-border px-4 py-1.5 text-[13px] text-text hover:border-border-hover" data-testid="connector-market-upload-cancel">
+          <button type="button" onClick={onCancel} disabled={locked} className="rounded-lg border border-border px-4 py-1.5 text-[13px] text-text hover:border-border-hover" data-testid="connector-market-upload-cancel">
             {t('connectorMarket.common.cancel')}
           </button>
           <button
             type="button"
-            onClick={handleConfirm}
-            disabled={!importSource || submitting}
+            onClick={() => void handleConfirm()}
+            disabled={!importSource || locked || submitPhase === 'importing'}
             className="rounded-lg bg-text px-4 py-1.5 text-[13px] text-text-inverse disabled:opacity-60"
             data-testid="connector-market-upload-confirm"
           >
@@ -277,6 +298,18 @@ export function UploadFileCreateModal({ error, mode = 'local', onCancel, onConfi
           </button>
         </div>
       </div>
+      {pendingConflictPath && (
+        <ConfirmDialog
+          title={t('connectorMarket.systemPlugin.multiEnableTitle')}
+          message={t('connectorMarket.systemPlugin.multiEnableMessage')}
+          confirmLabel={t('connectorMarket.systemPlugin.multiEnableConfirm')}
+          onCancel={() => setPendingConflictPath(null)}
+          onConfirm={() => {
+            setPendingConflictPath(null);
+            void submit(pendingConflictPath, false);
+          }}
+        />
+      )}
     </div>,
     document.body,
   );

@@ -23,6 +23,7 @@ class FakeClient:
         self.scenario = os.environ.get("EXIT_TEST_SCENARIO", "normal")
         self.answer_done = asyncio.Event()
 
+
     async def start(self) -> None:
         note("start")
         if self.scenario == "startup_failure":
@@ -89,6 +90,7 @@ class FakeClient:
         finally:
             note("stream-closed")
 
+
     async def stream_interaction_answer(self, answer):
         from jiuwenswarm.runtime.events import RuntimeEvent
 
@@ -109,6 +111,7 @@ class FakeClient:
             is_complete=True, runtime_completion="completed",
         )
         self.answer_done.set()
+
 
     async def cancel(self, request) -> None:
         assert request.channel_id == "process_cli"

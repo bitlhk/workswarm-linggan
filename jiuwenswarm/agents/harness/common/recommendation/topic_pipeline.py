@@ -42,7 +42,6 @@ from jiuwenswarm.agents.harness.common.recommendation.topic_news import (
     HotListEntry,
     HotListFeed,
     HotListPull,
-    hot_event_key,
     hot_list_open_url,
     normalize_news_query,
 )
@@ -77,7 +76,6 @@ from jiuwenswarm.agents.harness.common.recommendation.topic_product import (
     SESSION_SUMMARY_COVERAGE_EVENT_TYPE,
     SESSION_SUMMARY_COVERAGE_RECEIPT_VERSION,
     SESSION_SUMMARY_MATERIALIZATION_RECEIPT_VERSION,
-    TERMINAL_COMPONENT_IDS,
     InterestFeedback,
     RetainablePool,
     build_serving_compatibility_key,
@@ -199,7 +197,7 @@ RID_DECISION_EVENT_TYPE = "rid_decision"
 _RID_THRESHOLD_VERSION = "icebreaker-api-proxy-threshold-v1"
 # The fallback reason of an RID receipt whose round left it nothing to judge.
 _RID_NOTHING_TO_JUDGE = "no_rid_input"
-GLOBAL_INTEREST_PROMPT_VERSION = "topic-starter-v6-global-interest-v27"
+GLOBAL_INTEREST_PROMPT_VERSION = "topic-starter-v6-global-interest-v26"
 PROJECT_CONTINUATION_PROMPT_VERSION = "topic-starter-v6-project-continuation-v15"
 MEMORY_INCREMENTAL_PROMPT_VERSION = "topic-starter-v6-memory-incremental-v10"
 RECENT_PLANNER_PROMPT_VERSION = "topic-starter-v6-recent-planner-v5"
@@ -2328,7 +2326,6 @@ direction：用户原兴趣里的短对象名，不写新知识点/收益/进度
    不虚构新目标/观察/行动。做事类与理解类都出题，做事不优先。
    “先定 A 再谈 B”：除非用户请助手做 A，否则 A/B 都不替用户出题；无条件事项照常可出。
 2. 找尚未讲清的知识/机制/判断/取舍。助手说法未经验证：可问成立条件或取舍，不问“为何起效”。
-   助手提到而用户未确认的计划、预测或传闻不能写成题面的既定前提；未发生的事只写假设或条件句，不写成既定事实。
    intent：前半用户对象，后半点开能学会/分辨/改善什么。理解型兴趣不要改成任务/工具推荐。
    同流程下一步不算新话题。already_offered 只去重。
    旧题必需核心答案已覆盖则 skip；换措辞/拆小/改问法不算新角度。
@@ -2505,16 +2502,17 @@ async def _invoke_batched_diversity_proxy(
             candidate_id for pair in requested_pairs for candidate_id in pair
         }
         involved_ids.update(requested_marginal_ids)
+        involved_candidates: list[dict[str, Any]] = []
+        for candidate in candidates:
+            if not isinstance(candidate, dict):
+                continue
+            if candidate.get("candidate_id") in involved_ids:
+                involved_candidates.append(candidate)
         request_payload = json.dumps(
             {
                 "input_snapshot_id": payload.get("input_snapshot_id"),
                 "discussion_coverage": payload.get("discussion_coverage", []),
-                "candidates": [
-                    candidate
-                    for candidate in candidates
-                    if isinstance(candidate, dict)
-                    and candidate.get("candidate_id") in involved_ids
-                ],
+                "candidates": involved_candidates,
                 "requested_pairs": [
                     {
                         "left_candidate_id": left,
@@ -4999,6 +4997,7 @@ class TopicPipeline:
             now=now,
             records_loader=lambda: records,
         )
+
         def read_project_by_session() -> dict[str, str | None]:
             return {
                 str(session_id): (
@@ -5066,10 +5065,12 @@ class TopicPipeline:
             f"{SHORT_INTENT_SNAPSHOT_PREFIX}:{context_scope}:"
             f"{revision_digest}:{boundary}"
         )
-        short_store = ShortIntentStateStore(self.store)
-        if short_store.load_for_snapshot(snapshot_id) is not None:
+        short_store = await asyncio.to_thread(ShortIntentStateStore, self.store)
+        if await asyncio.to_thread(short_store.load_for_snapshot, snapshot_id) is not None:
             return ""
-        latest = short_store.load_latest_for_scope(context_scope)
+        latest = await asyncio.to_thread(
+            short_store.load_latest_for_scope, context_scope
+        )
         if latest is None:
             current = [item for _, item in natural[-20:]]
             anchor = current if len(current) >= MIN_DRIFT_SAMPLES else []
@@ -5079,7 +5080,8 @@ class TopicPipeline:
                 current_behaviors=current,
                 high_intent_behaviors=current,
             )
-            short_store.persist(
+            await asyncio.to_thread(
+                short_store.persist,
                 replace(
                     initial,
                     drift_anchor_snapshot_id=(snapshot_id if anchor else None),
@@ -5121,8 +5123,8 @@ class TopicPipeline:
                 for event_id, cluster in _source_items
             ]
         else:
-            legacy_candidate = short_store.load_legacy_anchor_for_scope(
-                context_scope
+            legacy_candidate = await asyncio.to_thread(
+                short_store.load_legacy_anchor_for_scope, context_scope
             )
             reference = []
             if legacy_candidate is not None:
@@ -5185,7 +5187,8 @@ class TopicPipeline:
                 if baseline_is_ready
                 else ()
             )
-        short_store.persist(
+        await asyncio.to_thread(
+            short_store.persist,
             replace(
                 decision,
                 drift_anchor_snapshot_id=anchor_snapshot_id,
@@ -5229,10 +5232,8 @@ class TopicPipeline:
             return _empty_result(
                 trigger_key, trigger_origin, "generation_input_contract_failed"
             )
-        feedback = await asyncio.to_thread(
-            InterestFeedback.load,
-            self.store, snapshot.state,
-            context_scope=context_scope, project_id=project_id, now=self._now(),
+        feedback = InterestFeedback.load(
+            self.store, snapshot.state, context_scope=context_scope, project_id=project_id, now=self._now(),
         )
         scoped_negative_version = 0
         state_receipt = snapshot.state_maintenance_receipt
@@ -5406,9 +5407,7 @@ class TopicPipeline:
                     config=config,
                     invoke_stage=invoke_stage,
                 )
-                await asyncio.to_thread(
-                    self._persist_session_summary_batch, latest_summary_batch,
-                )
+                self._persist_session_summary_batch(latest_summary_batch)
             result = await self._generate_prepared(
                 snapshot=snapshot,
                 feedback=feedback,
@@ -5524,10 +5523,9 @@ class TopicPipeline:
                     "payload": abstention_receipt,
                     "created_at": float(abstention_receipt.get("decision_time", 0.0)),
                 }
-                recorded = await asyncio.to_thread(
-                    self.store.record_event, abstention_event,
-                )
-                if not recorded:
+                if not await asyncio.to_thread(
+                    self.store.record_event, abstention_event
+                ):
                     existing = await asyncio.to_thread(
                         self.store.query_events,
                         event_type="rid_abstention",
@@ -5650,10 +5648,8 @@ class TopicPipeline:
         ):
             return failed("generation_input_version_mismatch")
         snapshot = replace(snapshot, input_snapshot_id=str(predecessor["generation_input_snapshot_id"]))
-        feedback = await asyncio.to_thread(
-            InterestFeedback.load,
-            self.store, snapshot.state,
-            context_scope=GLOBAL_NEW_CHAT_SCOPE, project_id=None, now=self._now(),
+        feedback = InterestFeedback.load(
+            self.store, snapshot.state, context_scope=GLOBAL_NEW_CHAT_SCOPE, project_id=None, now=self._now(),
         )
         summaries = [
             SessionSummaryArtifact.from_payload(item)
@@ -5709,8 +5705,7 @@ class TopicPipeline:
             )
             [score] = utility.scores
             rejection = None if score.admitted else "news_utility_rejected"
-            await asyncio.to_thread(
-                self._record_quality_decision,
+            self._record_quality_decision(
                 snapshot, utility, utility_request_id=utility.receipt.request_id, diversity_scores=(),
                 selected_candidate_ids=[score.candidate_id] if score.admitted else [],
                 failure_reason=rejection,
@@ -5956,8 +5951,7 @@ class TopicPipeline:
                 "summary_provider_version": provider_version,
                 "summary_config_version": summary_config_version,
             }
-            cached = await asyncio.to_thread(
-                self._load_reusable_session_summary,
+            cached = self._load_reusable_session_summary(
                 summary_id=summary_id,
                 session_id=session_id,
                 context_scope=snapshot.context_scope,
@@ -6297,9 +6291,7 @@ class TopicPipeline:
                 summary_batch = await self._summarize_sessions(
                     snapshot, config=config, invoke_stage=owned_stage_invoker,
                 )
-                await asyncio.to_thread(
-                    self._persist_session_summaries, summary_batch.artifacts,
-                )
+                self._persist_session_summaries(summary_batch.artifacts)
         except TerminalGenerationRejection as exc:
             return exc.reason
         except Exception:  # noqa: BLE001 - the scope's generation summarizes what is still missing
@@ -9225,8 +9217,7 @@ class TopicPipeline:
                 news_rejection = "news_utility_rejected"
         news_lead_id = news_id if news_plan is not None and news_rejection is None else None
         if not regular:
-            await asyncio.to_thread(
-                self._record_quality_decision,
+            self._record_quality_decision(
                 snapshot, utility, utility_request_id=utility_receipt.request_id,
                 diversity_scores=(), selected_candidate_ids=(),
                 failure_reason="" if news_lead_id else "no_feasible_complete_list",
@@ -9273,8 +9264,7 @@ class TopicPipeline:
                     context_scope=snapshot.context_scope, leading_cards=leading_cards,
                 ),
             )
-        await asyncio.to_thread(
-            self._record_quality_decision,
+        self._record_quality_decision(
             snapshot, utility, utility_request_id=utility_receipt.request_id,
             diversity_scores=diversity.pairwise_scores,
             selected_candidate_ids=result.preferred_list, failure_reason=result.failure_reason,
@@ -9369,7 +9359,7 @@ class TopicPipeline:
                 return str(payload["manifest_id"])
         return None
 
-    async def _assemble_result(
+    def _assemble_result(
         self,
         *,
         selected_ids: Sequence[str],
@@ -9583,8 +9573,7 @@ class TopicPipeline:
                 dict(invocation) for invocation in component_invocations
             ],
             "generation_config_version": trigger_key["generation_config_version"],
-            "supersedes_manifest_id": await asyncio.to_thread(
-                self._latest_scope_manifest_id,
+            "supersedes_manifest_id": self._latest_scope_manifest_id(
                 snapshot.context_scope,
                 work_mode=trigger_key.get("work_mode"),
             ),
@@ -9652,14 +9641,14 @@ class TopicPipeline:
                 else {}
             ),
         }
-        corpus_text_by_id = {
-            starter.starter_id: starter.text
-            for starter in load_fixed_starter_corpus(
-                str(
-                    trigger_key.get("corpus_version")
-                    or corpus_version_for_language(self._language())
-                )
+        corpus = load_fixed_starter_corpus(
+            str(
+                trigger_key.get("corpus_version")
+                or corpus_version_for_language(self._language())
             )
+        )
+        corpus_text_by_id = {
+            starter.starter_id: starter.text for starter in corpus
         }
         return BackgroundGenerationResult(
             cards=cards,
@@ -9789,7 +9778,7 @@ class TopicPipeline:
             )
         except TerminalGenerationRejection:
             return None
-        return await self._assemble_result(
+        return self._assemble_result(
             selected_ids=[news_lead_id],
             plans=grounding_batch.plans,
             selection=selection,
@@ -10136,7 +10125,7 @@ class TopicPipeline:
                         # cards still make a pool; the short trigger is not consumed
                         # and stays pending for the next pool.
                         interest_selection["short_trigger_delta_event_ids"] = []
-                return await self._assemble_result(
+                return self._assemble_result(
                     selected_ids=selected_ids,
                     plans=grounded,
                     selection=selection,

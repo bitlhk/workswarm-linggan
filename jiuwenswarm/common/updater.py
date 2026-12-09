@@ -12,7 +12,7 @@ from typing import Any
 
 from jiuwenswarm.common._build_config import PACKAGE_NAME
 from jiuwenswarm.common.config import get_config_raw
-from jiuwenswarm.common.version import __version__, get_runtime_build_date, get_runtime_version
+from jiuwenswarm.common.version import get_runtime_build_date, get_runtime_version
 from jiuwenswarm.common.upgrade_executor import create_executor
 from jiuwenswarm.common.version_source import (
     PYPI_INDEX_URL,
@@ -21,14 +21,13 @@ from jiuwenswarm.common.version_source import (
     PyPIVersionSource,
     ReleaseAsset,
     ReleaseInfo,
+    is_newer_distribution_version,
     normalize_pypi_index_url,
     pypi_project_url,
     release_timestamp_key,
+    strip_build_suffix,
 )
 from jiuwenswarm.common.utils import get_user_workspace_dir
-from jiuwenswarm.common.linggan_release import (
-    NoLatestReleaseError, ReleaseRateLimitedError, fetch_latest_release, release_identity, version_key,
-)
 
 DEFAULT_RELEASE_API_GITCODE = "https://api.gitcode.com/api/v5/repos/{owner}/{repo}/releases/latest"
 DEFAULT_RELEASE_API_GITHUB = "https://api.github.com/repos/{owner}/{repo}/releases/latest"
@@ -67,24 +66,12 @@ def _is_newer_version(candidate: str, current: str) -> bool:
       dev < alpha < beta < rc < pre.
     - Within the same type, a larger pre-release number is newer
       (``0.2.3.beta2`` > ``0.2.3.beta1``).
+
+    Build-date suffixes are normalized on both sides so a daily channel can
+    offer the next day's build while never ranking a daily build below the
+    release it was cut from (#6849).
     """
-    from jiuwenswarm.common.version_source import release_sort_key
-    return release_sort_key(candidate) > release_sort_key(current)
-
-
-def _wheel_version_key(filename: str) -> tuple[tuple[int, ...], int, tuple[int, ...]] | None:
-    """Return the comparable version key of a wheel filename, or None.
-
-    Wheel names follow ``{distribution}-{version}(-{build})?-{python}-{abi}-
-    {platform}.whl`` (PEP 427), so the version is always the second segment.
-    The key is compared against :func:`release_sort_key`, which keeps
-    ``0.2.3.beta1`` and ``0.2.3b1`` equivalent across sources.
-    """
-    parts = filename.split("-")
-    if len(parts) < 5:
-        return None
-    from jiuwenswarm.common.version_source import release_sort_key
-    return release_sort_key(parts[1])
+    return is_newer_distribution_version(candidate, current)
 
 
 def _is_newer_release(candidate_published_at: str, current_published_at: str) -> bool:
@@ -128,8 +115,6 @@ class UpdateStatus:
     total_bytes: int = 0
     error: str = ""
     checked_at: float = 0.0
-    retry_at: float = 0.0
-    check_unavailable_reason: str = ""
     installing: bool = False
     restart_command: str = ""
 
@@ -138,8 +123,6 @@ class UpdaterService:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._download_thread: threading.Thread | None = None
-        self._release_check_lock = threading.Lock()
-        self._release_failures = 0
         self._status = UpdateStatus(
             current_version=get_runtime_version(),
             current_build_date=get_runtime_build_date(),
@@ -151,13 +134,9 @@ class UpdaterService:
             status = asdict(self._status)
         status["platform"] = sys.platform
         status["platform_supported"] = True
-        status.update(release_identity())
         return status
 
     def get_runtime_config(self) -> dict[str, Any]:
-        identity = release_identity()
-        if identity:
-            return {**identity, "release_api_type": "gitcode", "release_api_url": identity["release_page_url"]}
         config = self._load_config()
         return {
             "enabled": config["enabled"],
@@ -183,45 +162,6 @@ class UpdaterService:
         return token[:4] + "****" + token[-4:]
 
     def check(self, manual: bool = False) -> dict[str, Any]:
-        identity = release_identity()
-        if identity:
-            if not self._release_check_lock.acquire(blocking=False):
-                return self.get_status()
-            try:
-                if time.time() < self.get_status()["retry_at"]:
-                    return self.get_status()
-                self._update_status(state="checking", error="")
-                try:
-                    latest = fetch_latest_release()
-                    newer = version_key(latest["latest_version"]) > version_key(identity["release_version"])
-                    self._release_failures = 0
-                    self._update_status(
-                        **latest, has_update=newer,
-                        state="update_available" if newer else "up_to_date",
-                        error="", checked_at=time.time(), retry_at=time.time() + 10,
-                        check_unavailable_reason="",
-                    )
-                except Exception as exc:
-                    self._release_failures += 1
-                    delay = (60, 300, 900)[min(self._release_failures - 1, 2)]
-                    reason = "unavailable"
-                    state = "check_unavailable"
-                    if isinstance(exc, ReleaseRateLimitedError):
-                        reason = "rate_limited"
-                        if exc.retry_after is not None:
-                            delay = max(10, exc.retry_after)
-                    elif isinstance(exc, PermissionError):
-                        reason, state = "access", "browser_required"
-                    elif isinstance(exc, NoLatestReleaseError):
-                        reason, state = "no_release", "no_release"
-                    self._update_status(
-                        state=state, check_unavailable_reason=reason, error="", has_update=False,
-                        latest_version="", published_at="", release_notes="",
-                        checked_at=time.time(), retry_at=time.time() + delay,
-                    )
-            finally:
-                self._release_check_lock.release()
-            return self.get_status()
         config = self._load_config()
         if not config["enabled"]:
             self._update_status(state="disabled", error="Updater is disabled.")
@@ -247,9 +187,6 @@ class UpdaterService:
         return self.get_status()
 
     def start_download(self) -> dict[str, Any]:
-        if release_identity():
-            self._update_status(state="browser_required", error="")
-            return self.get_status()
         status = self.get_status()
         install_mode = status.get("install_mode", "desktop")
 
@@ -296,9 +233,6 @@ class UpdaterService:
         return self.get_status()
 
     def start_upgrade(self) -> dict[str, Any]:
-        if release_identity():
-            self._update_status(state="browser_required", error="")
-            return self.get_status()
         status = self.get_status()
         install_mode = status.get("install_mode", "desktop")
 
@@ -379,12 +313,18 @@ class UpdaterService:
 
     def _check(self, config: dict[str, Any]) -> None:
         source = self._create_version_source(config)
-        # Daily wheels bump the distribution metadata without regenerating the
-        # checked-in _build_config constant, so every update decision must use
-        # the installed runtime version instead of the static __version__.
+        # Compare against the installed distribution version, the same value the
+        # status reports as current_version. Daily wheel builds can carry a
+        # distribution version that differs from the packaged source version,
+        # and comparing different bases made the panel advertise an "upgrade" to
+        # an older release (#6849).
         current_version = get_runtime_version()
+        # A dated build suffix (``0.2.9.beta5.dev20261119``) identifies the
+        # artifact, not a newer release; ordering it raw ranks the installed
+        # build below an obsolete pre-release of the same base.
+        comparison_version = strip_build_suffix(current_version)
         try:
-            release = source.fetch_latest(current_version)
+            release = source.fetch_latest(comparison_version)
         except Exception as exc:
             raise RuntimeError(
                 f"Failed to fetch latest release from {config['release_api_type']}: {exc}"
@@ -560,23 +500,12 @@ class UpdaterService:
                 continue
 
     def _resolve_pip_asset(self, config: dict[str, Any], release: ReleaseInfo) -> None:
-        whls = [asset for asset in release.assets if asset.name.endswith(".whl")]
-        if not whls:
+        whl = next((a for a in release.assets if a.name.endswith(".whl")), None)
+        if not whl:
             raise RuntimeError(
                 "No .whl package found in the release assets. "
                 "For pip installations the release must include a .whl file."
             )
-        # The PyPI simple index lists every historical wheel, in index order, so
-        # pick the one whose version matches the resolved release instead of
-        # trusting list order (the update page used to show workswarm-0.2.5 for
-        # a 0.2.9b3 release). Fall back to the first wheel for sources whose
-        # asset names are arbitrary.
-        from jiuwenswarm.common.version_source import release_sort_key
-        target_key = release_sort_key(release.version)
-        whl = next(
-            (asset for asset in whls if _wheel_version_key(asset.name) == target_key),
-            whls[0],
-        )
 
         self._update_status(
             latest_version=release.version,

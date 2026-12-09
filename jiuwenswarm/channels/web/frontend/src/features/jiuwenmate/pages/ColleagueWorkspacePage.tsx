@@ -21,7 +21,6 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { useTranslation } from 'react-i18next';
 import { MarkdownRenderer } from '../../../components/MarkdownRenderer';
 import { FilePreview } from '../../../components/ArtifactsPanel/FilePreview';
-import { formatTimestamp } from '../../../utils';
 import documentIcon from '../../../assets/jiuwenmate/icons/document.svg';
 import scheduleEmpty from '../../../assets/jiuwenmate/illustrations/schedule-empty.png';
 import { ActionMenu, type JiuwenMateMenuItem } from '../components/ActionMenu';
@@ -32,6 +31,7 @@ import type { GroupDirectory } from '../../groupChat/useGroupDirectory';
 import { mergeChatEntries } from '../chatEntries';
 import { ColleagueAvatar } from '../components/ColleagueAvatar';
 import { ConversationComposer } from '../components/ConversationComposer';
+import { PrivateChatReasoning } from '../components/PrivateChatReasoning';
 import { GroupSharingInbox } from '../components/GroupSharingInbox';
 import { MAX_STARTER_PROMPTS } from '../components/StarterPromptsEditor';
 import { SHARING_CONVERSATION_ID } from '../groupSharingApi';
@@ -110,13 +110,6 @@ function LiveReply({ text, animate, streaming }: { text: string; animate: boolea
   const content = useProgressiveText(text, animate);
   return <MarkdownRenderer content={content} isStreaming={streaming || content !== text}
     className="chat-text chat-markdown jiuwenmate-chat-markdown" />;
-}
-
-/** Match task timestamps and omit empty or invalid values. */
-function chatTimeText(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : formatTimestamp(value);
 }
 
 
@@ -825,8 +818,15 @@ export function ColleagueWorkspacePage({
     const control = request.control;
     const awaiting = request.recovery?.decision === 'awaiting_continuation';
     const unverified = request.recovery?.unverifiedToolCalls.length ?? 0;
+    const draft = isPending(request) && request.draft?.text ? request.draft.text : null;
+    const hasVisibleProgress = Boolean(
+      draft?.trim() || request.replies.some((reply) => reply.trim()) || request.files.length
+      || request.reasoning?.some((segment) => segment.text.trim()) || request.tools?.length,
+    );
     const note =
-      awaiting
+      approval?.status === 'pending'
+        ? t('jiuwenmate.chat.approval.waiting')
+        : awaiting
         ? unverified > 0
           ? t('jiuwenmate.chat.recovery.awaitingUnverified', { count: unverified })
           : t('jiuwenmate.chat.recovery.awaiting')
@@ -838,22 +838,22 @@ export function ColleagueWorkspacePage({
             ? request.replies.length === 0 && request.files.length === 0
               ? t('jiuwenmate.chat.noReply')
               : null
-            : t(`jiuwenmate.chat.status.${phase}`);
-    const draft = isPending(request) && request.draft?.text ? request.draft.text : null;
-    const sentTime = chatTimeText(request.receivedAt);
-    const replyTime = !isPending(request) && (request.replies.length > 0 || request.files.length > 0)
-      ? chatTimeText(request.updatedAt)
-      : null;
+            : phase === 'running' && hasVisibleProgress
+              ? null
+              : t(`jiuwenmate.chat.status.${phase}`);
     return (
       <li key={request.requestId} data-testid="jiuwenmate-chat-request" data-phase={phase}>
         <p className="jiuwenmate-chat-message jiuwenmate-chat-message--user">{request.text}</p>
-        {sentTime ? (
-          <time className="jiuwenmate-chat-time jiuwenmate-chat-time--sent" dateTime={request.receivedAt}
-            data-testid="jiuwenmate-chat-message-time">{sentTime}</time>
-        ) : null}
+        <PrivateChatReasoning requestId={request.requestId} segments={request.reasoning ?? []}
+          tools={request.tools} pending={isPending(request)} />
         {approval ? (
           <article className="jiuwenmate-chat-approval" data-testid="jiuwenmate-chat-permission-approval" data-status={approval.status}>
             <strong>{t('jiuwenmate.chat.approval.title')}</strong>
+            {approval.status === 'pending' && approval.intercepted.length > 1 ? (
+              <small data-testid="jiuwenmate-chat-permission-approve-hint">
+                {t('jiuwenmate.chat.approval.approveHint')}
+              </small>
+            ) : null}
             {approval.intercepted.map((call, index) => (
               <div className="jiuwenmate-chat-approval__call" key={`${approval.approvalId}-${index}`}>
                 <code>{call.toolName} · {call.toolCallId}</code>
@@ -919,10 +919,6 @@ export function ColleagueWorkspacePage({
             {renderSharedFile(file)}
           </article>
         ))}
-        {replyTime ? (
-          <time className="jiuwenmate-chat-time jiuwenmate-chat-time--reply" dateTime={request.updatedAt}
-            data-testid="jiuwenmate-chat-reply-time">{replyTime}</time>
-        ) : null}
         {note ? (
           <small className="jiuwenmate-chat-status" data-phase={phase}>
             {request.reason ? `${note}：${request.reason}` : note}

@@ -11,9 +11,13 @@ import logging
 import os
 import uuid
 from collections.abc import Callable, Sequence
+from contextlib import nullcontext
 from dataclasses import asdict
 from enum import Enum
 from typing import Any
+
+from opentelemetry import context as otel_context, trace
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 from jiuwenswarm.common.external_cli_runtime import activate_external_cli_runtime_paths
 from jiuwenswarm.common.schema.agent import AgentRequest
@@ -24,6 +28,7 @@ from jiuwenswarm.runtime.session.model import (
     SessionLifecycleContext,
 )
 from jiuwenswarm.server.ipc.protocol import (
+    IpcError,
     KIND_CANCEL,
     KIND_DELIVERY_ACK,
     KIND_GATEWAY_ATTACH,
@@ -31,6 +36,8 @@ from jiuwenswarm.server.ipc.protocol import (
     KIND_HEARTBEAT,
     KIND_REQUEST,
     KIND_REQUEST_DONE,
+    KIND_REQUEST_DONE_ACK,
+    KIND_STREAM_RETENTION,
     KIND_SHUTDOWN,
     KIND_SUBSCRIBE,
     KIND_SNAPSHOT,
@@ -39,6 +46,7 @@ from jiuwenswarm.server.ipc.protocol import (
     request_scope,
 )
 from jiuwenswarm.server.ipc.stream import IpcConnection
+from jiuwenswarm.server.ipc.io_loop import on_loop
 from jiuwenswarm.server.worker.diagnostics import LoopBeat, heartbeat_reply
 from jiuwenswarm.server.worker.stall_context import request_metadata
 from jiuwenswarm.server.worker.event_store import DispatchRecord
@@ -56,6 +64,98 @@ logger = logging.getLogger(__name__)
 
 _MAX_QUEUED_REQUESTS = 32
 _DRAIN_TIMEOUT = 5.0
+_COMPLETION_REPLY_LIMIT = 2048
+_COMPLETION_REPLY_TIMEOUT = 5.0
+
+
+class _CompletionReplySender:
+    """Bound completion replies without blocking the session's receive loop."""
+
+    def __init__(self, conn: IpcConnection, generation: int) -> None:
+        self.conn = conn
+        self.generation = generation
+        self._failure_loop = asyncio.get_running_loop()
+        self._loop = getattr(conn, "io_loop", self._failure_loop)
+        self.failure: asyncio.Future[IpcError] = self._failure_loop.create_future()
+        self._error: IpcError | None = None
+        self._pending: dict[str, dict[str, Any]] = {}
+        self._ready = asyncio.Event()
+        self._closing = False
+        self._task: asyncio.Task[None] | None = None
+
+    async def enqueue(self, frame: dict[str, Any]) -> None:
+        await on_loop(self._loop, self._enqueue(frame))
+
+    async def _enqueue(self, frame: dict[str, Any]) -> None:
+        if self._closing:
+            raise IpcError("completion reply sender is closing")
+        if self._error is not None:
+            raise self._error
+        dispatch_id = str(frame.get("dispatch_id") or "")
+        if dispatch_id in self._pending:
+            return
+        # Include the in-flight write in the bound and coalesce its retries.
+        if len(self._pending) >= _COMPLETION_REPLY_LIMIT:
+            raise IpcError("completion reply backlog exceeded")
+        self._pending[dispatch_id] = frame
+        self._ready.set()
+        if self._task is None:
+            self._task = asyncio.create_task(self._run(), name="runtime-completion-replies")
+
+    def _fail(self, error: IpcError) -> None:
+        self._error = error
+
+        def report() -> None:
+            if not self.failure.done():
+                self.failure.set_result(error)
+
+        try:
+            self._failure_loop.call_soon_threadsafe(report)
+        except RuntimeError:
+            logger.debug("[Worker] completion reply owner loop already closed")
+
+    async def _run(self) -> None:
+        try:
+            while True:
+                await self._ready.wait()
+                while self._pending:
+                    dispatch_id = next(iter(self._pending))
+                    send = getattr(self.conn, "send_with_write_timeout", None)
+                    if send is not None:
+                        await send(self._pending[dispatch_id], _COMPLETION_REPLY_TIMEOUT)
+                    else:
+                        async with asyncio.timeout(_COMPLETION_REPLY_TIMEOUT):
+                            await self.conn.send(self._pending[dispatch_id])
+                    self._pending.pop(dispatch_id)
+                self._ready.clear()
+                if self._closing:
+                    return
+        except TimeoutError:
+            self._fail(IpcError("completion reply send timed out"))
+        except Exception as exc:  # noqa: BLE001 - retire this IPC session on write failure
+            self._fail(IpcError(f"completion reply send failed: {exc}"))
+
+    async def close(self, *, flush: bool = False, timeout: float = _COMPLETION_REPLY_TIMEOUT) -> None:
+        try:
+            await on_loop(self._loop, self._close(flush=flush, timeout=timeout))
+        except asyncio.CancelledError:
+            await on_loop(self._loop, self._close(flush=False, timeout=0))
+            raise
+
+    async def _close(self, *, flush: bool, timeout: float) -> None:
+        self._closing = True
+        if self._task is None:
+            return
+        try:
+            if flush:
+                # Cancelling a native pipe write closes the pipe. Give a normal
+                # shutdown time to finish replies before it sends shutdown.done.
+                self._ready.set()
+                await asyncio.wait({self._task}, timeout=max(0.0, min(timeout, _COMPLETION_REPLY_TIMEOUT)))
+        finally:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+            self._pending.clear()
 
 
 class WorkerDispatcher:
@@ -64,7 +164,9 @@ class WorkerDispatcher:
     def __init__(self, bridge: WorkerGatewayBridge, beat: LoopBeat | None = None) -> None:
         self._bridge = bridge
         self._beat = beat
-        self._lock = asyncio.Lock()
+        # The bridge orders session publications and IPC serializes frame writes.
+        # A global guard would spread one session's replay/ACK wait to every send.
+        self._lock = nullcontext()
         self._runtime: Any = None
         self._ready = False
         self._attached = False
@@ -76,6 +178,26 @@ class WorkerDispatcher:
         self._draining = False
         self._failure = ""
         self._startup_priorities: dict[str, tuple[Any, Any, object]] = {}
+        self._completion_reply_sender: _CompletionReplySender | None = None
+
+    def completion_replies(self, conn: IpcConnection) -> _CompletionReplySender:
+        """Return the bounded reply sender owned by the current IPC session."""
+        sender = self._completion_reply_sender
+        generation = self._bridge.holder.generation
+        if sender is None:
+            sender = self._completion_reply_sender = _CompletionReplySender(conn, generation)
+        elif sender.conn is not conn or sender.generation != generation:
+            raise IpcError("previous completion reply sender is still attached")
+        return sender
+
+    async def retire_completion_replies(
+        self, generation: int | None = None, *, flush: bool = False, timeout: float = _COMPLETION_REPLY_TIMEOUT,
+    ) -> None:
+        """Drop transport replies without cancelling accepted Runtime work."""
+        sender = self._completion_reply_sender
+        if sender is not None and (generation is None or sender.generation == generation):
+            self._completion_reply_sender = None
+            await sender.close(flush=flush, timeout=timeout)
 
     async def bind_runtime(self, runtime: Any) -> None:
         """Publish the Runtime before it reports ``AGENT_READY``."""
@@ -149,6 +271,11 @@ class WorkerDispatcher:
             await self._finish(generation, request.request_id, ok=False, error=reason,
                                delivered=False, dispatch_id=dispatch_id)
 
+    def _accepts_completion_identity(self, message: dict[str, Any]) -> bool:
+        """Validate reclamation identity after the session-generation guard."""
+        return (type(message.get("generation")) is int
+                and message.get("worker_instance") == self._bridge.events.instance)
+
     async def handle(self, message: dict[str, Any], conn: IpcConnection) -> bool:
         """Handle one frame. Return False when the session should close."""
         kind = str(message.get("kind") or "")
@@ -169,6 +296,37 @@ class WorkerDispatcher:
             return True
         if kind == KIND_DELIVERY_ACK:
             self._bridge.acknowledge(message)
+            return True
+        if kind == KIND_REQUEST_DONE_ACK:
+            record = self._bridge.events.records.get(str(message.get("dispatch_id") or ""))
+            if (self._accepts_completion_identity(message)
+                    and (record is None or record.completion is not None)):
+                if record is not None:
+                    record.awaiting_completion_ack = False
+                    self._bridge.events.finish(record.dispatch_id)
+                # Repeated receipts remain valid after the journal was pruned.
+                # Front can forget its retry only once this response arrives.
+                await self.completion_replies(conn).enqueue({
+                    "kind": KIND_REQUEST_DONE_ACK, "dispatch_id": message.get("dispatch_id"),
+                    "generation": generation, "worker_instance": self._bridge.events.instance,
+                    "acknowledged": True,
+                })
+            return True
+        if kind == KIND_STREAM_RETENTION:
+            retained = message.get("dispatch_ids")
+            if (not self._accepts_completion_identity(message)
+                    or not isinstance(retained, list) or not all(isinstance(item, str) for item in retained)):
+                return True
+            retained = set(retained)
+            for record in list(self._bridge.events.records.values()):
+                if not record.awaiting_completion_ack or record.admitted_generation is None:
+                    continue
+                from_previous_generation = record.admitted_generation < generation
+                if not from_previous_generation or record.dispatch_id in retained:
+                    continue
+                record.awaiting_completion_ack = False
+                if not record.active:
+                    self._bridge.events.finish(record.dispatch_id)
             return True
         if kind == KIND_SUBSCRIBE:
             self._spawn(self._subscribe(message, conn, generation), generation)
@@ -217,6 +375,8 @@ class WorkerDispatcher:
                 record = self._bridge.events.register(request, dispatch_id)
                 if request.is_stream:
                     record.delivery_generation = generation
+                    record.awaiting_completion_ack = True
+                    record.admitted_generation = generation
             except ValueError as exc:
                 await self._done(conn, str(request.request_id or ""), generation=generation,
                                  dispatch_id=dispatch_id, ok=False, error=str(exc))
@@ -268,6 +428,15 @@ class WorkerDispatcher:
             if record.is_passive_subscription:
                 record.is_processing = False
                 continue
+            if record.round_settled:
+                # The stream's explicit round terminal precedes response cleanup.
+                # A lagging RUNNING ledger entry must not revive that same round.
+                # A real processing(true) frame clears this marker for a new round.
+                record.is_processing = False
+                record.retain_pending_user_questions()
+                if not record.active:
+                    self._bridge.events.finish(record.dispatch_id)
+                continue
             executions = self._record_executions(record, state.executions)
             if not executions:
                 # The Coordinator retains live executions. A returned handler
@@ -308,6 +477,7 @@ class WorkerDispatcher:
     async def retire_generation(self, generation: int) -> None:
         """Invalidate transport delivery waiters, retaining accepted execution."""
         self._bridge.detach(generation)
+        await self.retire_completion_replies(generation)
 
     async def drain(self, *, timeout: float = _DRAIN_TIMEOUT) -> bool:
         """Stop new work and cancel active dispatch.
@@ -315,6 +485,7 @@ class WorkerDispatcher:
         Return False when a task is still running after ``timeout``. The caller
         must not shut the Runtime down while that task can still use it.
         """
+        deadline = asyncio.get_running_loop().time() + timeout
         async with self._state_lock:
             self._draining = True
             self.shutdown_requested = True
@@ -326,9 +497,11 @@ class WorkerDispatcher:
             tasks = list(self._tasks)
         for task in tasks:
             task.cancel()
+        await self.retire_completion_replies(flush=True, timeout=timeout)
         if not tasks:
             return True
-        done, pending = await asyncio.wait(set(tasks), timeout=timeout)
+        remaining = max(0.0, deadline - asyncio.get_running_loop().time())
+        done, pending = await asyncio.wait(set(tasks), timeout=remaining)
         for task in pending:
             logger.warning("[Worker] dispatch still running after shutdown timeout")
         for task in done:
@@ -388,12 +561,26 @@ class WorkerDispatcher:
         return True
 
     async def _run_request(self, request: AgentRequest, generation: int, dispatch_id: str = "") -> None:
-        beat = getattr(self, "_beat", None)
-        if beat is None:
-            await self._dispatch_request(request, generation, dispatch_id)
-        else:
-            with beat.activity(request_metadata(request, dispatch_id)):
+        # Bind the parent in the execution task and restore its ambient context.
+        trace_token = None
+        traceparent = (request.metadata or {}).get("traceparent")
+        if isinstance(traceparent, str) and traceparent:
+            parent = TraceContextTextMapPropagator().extract(
+                {"traceparent": traceparent},
+                context=otel_context.Context(),
+            )
+            if trace.get_current_span(parent).get_span_context().is_valid:
+                trace_token = otel_context.attach(parent)
+        try:
+            beat = getattr(self, "_beat", None)
+            if beat is None:
                 await self._dispatch_request(request, generation, dispatch_id)
+            else:
+                with beat.activity(request_metadata(request, dispatch_id)):
+                    await self._dispatch_request(request, generation, dispatch_id)
+        finally:
+            if trace_token is not None:
+                otel_context.detach(trace_token)
 
     async def _dispatch_request(self, request: AgentRequest, generation: int, dispatch_id: str = "") -> None:
         if not dispatch_id:
@@ -401,6 +588,8 @@ class WorkerDispatcher:
             record = self._bridge.events.register(request, dispatch_id)
             if request.is_stream:
                 record.delivery_generation = generation
+                record.awaiting_completion_ack = True
+                record.admitted_generation = generation
         if request.req_method == ReqMethod.CHAT_CANCEL:
             # A session interrupt ends the round it targets. Its pending
             # interactions (an ask_user popup waiting for input, a permission
@@ -563,7 +752,8 @@ class WorkerDispatcher:
                     return
                 try:
                     await self._done(conn, request_id, generation=current, dispatch_id=dispatch_id,
-                                     ok=ok, error=error, delivered=delivered)
+                                     ok=ok, error=error, delivered=delivered,
+                                     completion_ack_required=record.awaiting_completion_ack)
                 except (OSError, RuntimeError):
                     logger.info("[Worker] stream completion retained; supervisor disconnected")
             return
@@ -601,6 +791,7 @@ class WorkerDispatcher:
         error: str = "",
         delivered: bool = False,
         dispatch_id: str = "",
+        completion_ack_required: bool = False,
     ) -> None:
         await conn.send(
             {
@@ -611,6 +802,8 @@ class WorkerDispatcher:
                 "error": error,
                 "delivered": delivered,
                 "dispatch_id": dispatch_id,
+                **({"completion_ack_required": True, "worker_instance": self._bridge.events.instance}
+                   if completion_ack_required else {}),
             }
         )
 
@@ -644,6 +837,29 @@ class WorkerDispatcher:
                 return
             await self._subscribe_locked(message, conn, generation)
 
+    def _retire_resolved_question(
+        self, runtime: Any, session_id: str, control_id: str, execution_id: str, record: DispatchRecord,
+    ) -> None:
+        pending = record.interactions.get(control_id)
+        pending_execution = (pending.get("execution_id") or record.last_execution_id) if pending else ""
+        # An old frame cannot retire a newer question reusing its control id.
+        if pending_execution != execution_id:
+            return
+        snapshot_getter = getattr(runtime, "get_session_snapshot", None)
+        if not callable(snapshot_getter):
+            return
+        state = snapshot_getter(session_id)
+        if state is None:
+            return
+        executions = self._record_executions(record, state.executions)
+        # Recovery also rejects temporarily claimed controls. Keep their
+        # question bodies until delivery succeeds, so a failure can retry.
+        if any(control_id in item.waiting_control_ids for item in executions if not item.state.terminal):
+            return
+        record.interactions.pop(control_id, None)
+        if not record.active:
+            self._bridge.events.finish(record.dispatch_id)
+
     def _question_recovery_filter(
         self, request: AgentRequest, snapshot: dict[str, Any], frames: list[dict[str, Any]],
     ) -> Callable[[dict[str, Any]], bool]:
@@ -672,6 +888,8 @@ class WorkerDispatcher:
                 snapshot["recovery_reason"] = "control_owner_unavailable"
                 return None
             current = resolve(session_id, control_id, execution_id)
+            if current is None and record is not None:
+                self._retire_resolved_question(runtime, session_id, control_id, execution_id, record)
             return (current.generation, current.execution_id, control_id) if current else None
 
         # Use all retained scoped frames to select the latest current question,
@@ -730,7 +948,11 @@ class WorkerDispatcher:
         # Activity crosses channels for the same Session owner; replay and
         # dispatch details remain caller-scoped. Navigation/history handlers
         # do not represent conversation execution.
-        snapshot["is_processing"] = any(record.active or record.is_processing for record in work_records)
+        snapshot["is_processing"] = any(
+            record.is_processing
+            or (record.active and not record.terminal_settles_turn)
+            for record in work_records
+        )
         if message.get("worker_instance") not in {None, "", self._bridge.events.instance}:
             snapshot["history_required"] = True
             snapshot["interrupted"] = True
@@ -753,7 +975,11 @@ class WorkerDispatcher:
             # so warming/queued work still appears busy.
             snapshot["is_processing"] = any(
                 record.is_processing
-                or (record.active and not self._record_executions(record, state.executions))
+                or (
+                    record.active
+                    and not record.terminal_settles_turn
+                    and not self._record_executions(record, state.executions)
+                )
                 for record in work_records
             )
             # The only remaining response owner may be a passive observer
@@ -827,7 +1053,8 @@ class WorkerDispatcher:
             result = record.completion
             await self._done(conn, str(record.request.request_id or ""), generation=generation,
                              dispatch_id=dispatch_id, ok=result["ok"], error=result["error"],
-                             delivered=result["delivered"])
+                              delivered=result["delivered"],
+                              completion_ack_required=record.awaiting_completion_ack)
 
 
 def _is_session_work_request(request: AgentRequest) -> bool:

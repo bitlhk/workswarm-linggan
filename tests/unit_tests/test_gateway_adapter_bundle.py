@@ -1,5 +1,7 @@
 """Regression checks for the frozen lazy-adapter startup gate."""
+from importlib.metadata import PackageNotFoundError
 from pathlib import Path
+from shutil import copytree
 from types import SimpleNamespace
 
 import pytest
@@ -49,7 +51,8 @@ def test_spec_collects_lazy_gateway_adapters():
 def gateway_extensions(tmp_path, monkeypatch):
     from agent_gateway.extensions.loader import ExtensionLoader
 
-    for name in ("adx", "agentos", "agent_client"):
+    monkeypatch.delenv(verifier._LEGACY_ADX_REQUIRED_ENV, raising=False)
+    for name in ("agentos", "runtime_management_extension"):
         root = tmp_path / "extensions" / name
         root.mkdir(parents=True)
         (root / "extension.yaml").write_text(f"name: {name}\n", encoding="utf-8")
@@ -73,7 +76,15 @@ def gateway_extensions(tmp_path, monkeypatch):
 
 
 @pytest.mark.filterwarnings("ignore:__package__ != __spec__.parent:ImportWarning")
-def test_verifier_loads_physical_extensions_with_relative_imports(gateway_extensions):
+@pytest.mark.parametrize("distribution_name", ["agent-gateway", "openjiuwen-agent-gateway"])
+def test_verifier_loads_physical_extensions_with_relative_imports(gateway_extensions, monkeypatch, distribution_name):
+    def version(name):
+        if name != distribution_name:
+            raise PackageNotFoundError(name)
+        return "0.1.1"
+
+    monkeypatch.setattr(verifier, "version", version)
+    assert verifier.gateway_distribution_name() == distribution_name
     verifier.verify_gateway_extensions()
     prefix = "agent_gateway.loaded_extension."
     loaded = {
@@ -81,7 +92,7 @@ def test_verifier_loads_physical_extensions_with_relative_imports(gateway_extens
         for name in verifier.sys.modules
         if name.startswith(prefix) and "." not in name.removeprefix(prefix)
     }
-    assert loaded == {"adx", "agentos", "agent_client"}
+    assert loaded == {"agentos", "runtime_management_extension"}
     for name in loaded:
         module = verifier.sys.modules[prefix + name]
         assert Path(module.__file__) == gateway_extensions / name / "extension.py"
@@ -91,27 +102,59 @@ def test_verifier_loads_physical_extensions_with_relative_imports(gateway_extens
 @pytest.mark.parametrize("filename", ["extension.yaml", "extension.py", "provider.py"])
 @pytest.mark.filterwarnings("ignore:__package__ != __spec__.parent:ImportWarning")
 def test_verifier_rejects_missing_extension_resources(gateway_extensions, filename):
-    (gateway_extensions / "adx" / filename).unlink()
+    (gateway_extensions / "agentos" / filename).unlink()
     if filename == "provider.py":
         with pytest.raises(ModuleNotFoundError) as exc:
             verifier.verify_gateway_extensions()
-        assert exc.value.name == "agent_gateway.loaded_extension.adx.provider"
+        assert exc.value.name == "agent_gateway.loaded_extension.agentos.provider"
     else:
         with pytest.raises(RuntimeError, match="Missing frozen Gateway extension resource:") as exc:
             verifier.verify_gateway_extensions()
-        assert str(gateway_extensions / "adx" / filename) in str(exc.value)
+        assert str(gateway_extensions / "agentos" / filename) in str(exc.value)
 
 
 def test_verifier_rejects_empty_extension_manifest(gateway_extensions):
-    (gateway_extensions / "adx" / "extension.yaml").write_text("", encoding="utf-8")
+    (gateway_extensions / "agentos" / "extension.yaml").write_text("", encoding="utf-8")
     with pytest.raises(RuntimeError, match="Empty frozen Gateway extension manifest"):
         verifier.verify_gateway_extensions()
 
 
 def test_verifier_rejects_missing_registration_entry(gateway_extensions):
-    (gateway_extensions / "adx" / "extension.py").write_text("", encoding="utf-8")
+    (gateway_extensions / "agentos" / "extension.py").write_text("", encoding="utf-8")
     with pytest.raises(RuntimeError, match="registration entry"):
         verifier.verify_gateway_extensions()
+
+
+@pytest.mark.parametrize(
+    "source_file, bundled_adx",
+    [(None, False), ("extension.yaml", True), ("extension.py", False)],
+    ids=["current-gateway", "legacy-gateway", "missing-legacy-adx"],
+)
+@pytest.mark.filterwarnings("ignore:__package__ != __spec__.parent:ImportWarning")
+def test_launcher_checks_adx_against_installed_gateway(gateway_extensions, monkeypatch, tmp_path, source_file, bundled_adx):
+    installed = tmp_path / "installed"
+    if source_file:
+        adx = installed / "extensions" / "adx"
+        adx.mkdir(parents=True)
+        (adx / source_file).touch()
+    if bundled_adx:
+        copytree(gateway_extensions / "agentos", gateway_extensions / "adx")
+    monkeypatch.setattr(verifier, "find_spec", lambda _: SimpleNamespace(submodule_search_locations=[str(installed)]))
+    monkeypatch.setenv(verifier._LEGACY_ADX_REQUIRED_ENV, "0" if source_file else "1")
+
+    def run(args, *, env, **kwargs):
+        with monkeypatch.context() as child:
+            child.setenv(verifier._LEGACY_ADX_REQUIRED_ENV, env[verifier._LEGACY_ADX_REQUIRED_ENV])
+            if source_file and not bundled_adx:
+                with pytest.raises(RuntimeError, match=r"adx.*extension.yaml"):
+                    verifier.verify_gateway_extensions()
+            else:
+                verifier.verify_gateway_extensions()
+                assert ("agent_gateway.loaded_extension.adx" in verifier.sys.modules) == bundled_adx
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(verifier.subprocess, "run", run)
+    assert verifier.run_isolated(tmp_path / "workswarm.exe") == 0
 
 
 @pytest.mark.parametrize("exit_code", [0, 7])
@@ -154,8 +197,8 @@ def test_launcher_isolates_before_windows_entry_imports(tmp_path, monkeypatch, c
         "assert Path.cwd() == root\n"
         "assert not (root / 'config/logging.yaml').exists()\n"
         "(root / 'config/.env').write_text('MIGRATED=1')\n"
-        "(root / 'logs').mkdir(exist_ok=True)\n"
-        "(root / 'logs/probe.log').write_text('isolated failure evidence')\n"
+        "(root / 'infra/logs/agent').mkdir(parents=True, exist_ok=True)\n"
+        "(root / 'infra/logs/agent/probe.log').write_text('isolated failure evidence')\n"
         f"Path({str(report)!r}).write_text(str(root))\n"
         f"raise SystemExit({exit_code})\n",
         encoding="utf-8",

@@ -22,6 +22,7 @@ from openjiuwen.core.session.agent import Session
 from openjiuwen.core.session.interaction.interactive_input import InteractiveInput
 from openjiuwen.core.single_agent.rail.base import AgentCallbackContext, ModelCallInputs, ToolCallInputs
 from openjiuwen.harness import create_deep_agent
+from openjiuwen.harness.prompts import SystemPromptBuilder
 
 from jiuwenswarm.agents.harness.common.rails.ask_user_rail import StructuredAskUserRail
 from jiuwenswarm.agents.harness.common.rails.ask_user_contract import build_ask_user_interactive_input
@@ -29,7 +30,7 @@ from jiuwenswarm.agents.harness.common.rails.symphony import SymphonyOrchestrati
 from jiuwenswarm.agents.harness.common.rails.symphony.skillpack_route import (
     COMPOSE_CHOICE, PackRoute, ROUTING_SECTIONS, SkillPackRouter, direct_route_mode,
 )
-from tests.unit_tests.agentserver.test_symphony_orchestration_needs_input import (
+from tests.unit_tests.agentserver.test_symphony_orchestration_interactions import (
     _call, _inputs, _outer_ctx, _RuntimeModel, _ScriptedClient, _tool,
 )
 
@@ -77,7 +78,7 @@ def _router(*packs: dict[str, Any], skill_root: Path | None = None) -> tuple[Ski
 
 
 def _config(enabled: bool = True):
-    return {"symphony": {"evolution": {"flow": {"enabled": enabled}}}}
+    return {"symphony": {"orchestration": {"experience": {"enabled": enabled}}}}
 
 
 async def _active(
@@ -101,11 +102,10 @@ async def _active(
 
 
 def _model_ctx(outer):
+    tool_names = ("symphony_compose_graph", "symphony_refresh_graph", "skill_tool", "ask_user", "write_file")
     return AgentCallbackContext(
         agent=outer.agent, session=outer.session, extra={"run_context": outer.inputs.run_context},
-        inputs=ModelCallInputs(tools=[{"name": name} for name in [
-            "symphony_compose_graph", "symphony_refresh_graph", "skill_tool", "ask_user", "write_file",
-        ]]),
+        inputs=ModelCallInputs(tools=[{"name": name} for name in tool_names]),
     )
 
 
@@ -155,7 +155,7 @@ async def test_discovery_disabled_during_match_does_not_offer_confirmation():
     config = _config()
 
     async def judge(query, candidates, **kwargs):
-        config["symphony"]["evolution"]["flow"]["enabled"] = False
+        config["symphony"]["orchestration"]["experience"]["enabled"] = False
         return candidates
 
     router.judge = judge
@@ -551,7 +551,10 @@ async def test_real_skillfs_recall_joins_fresh_manager_snapshot(tmp_path, monkey
     _write_skill(root / "second-skill", "second-skill")
     _write_pack(root / "demo-pack")
     manager = SkillManager(workspace_dir=str(workspace))
-    toolkit = SkillRetrievalToolkit(skill_directories=[str(root)], artifact_root=tmp_path / "index")
+    toolkit = SkillRetrievalToolkit(skill_directories=[str(root)], config_base={"symphony": {
+        "capability": {"sources": [{"type": "skill", "root": str(root)}]}, "retrieval": {"enabled": True},
+        "storage": {"artifact_root": str(tmp_path / "index")},
+    }})
     router = SkillPackRouter(manager=lambda: manager, toolkit=lambda: toolkit, model=lambda: None)
     router.judge = AsyncMock(side_effect=lambda query, candidates, **kwargs: candidates)
     route = await router.choose("complete demo workflow", [], mode="confirm")
@@ -775,9 +778,9 @@ async def test_real_session_guard_clear_preserves_another_owner():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("answer_text", [
-    "用户已跳过此题，未选择任何选项。", "用户已取消本次问答，未作答。",
+    COMPOSE_CHOICE, "用户已跳过此题，未选择任何选项。", "用户已取消本次问答，未作答。",
 ])
-async def test_ui_skip_or_cancel_exits_only_this_pack_offer(answer_text):
+async def test_declining_pack_exits_only_this_offer_and_limits_guidance(answer_text):
     session = Session(session_id="s-1")
     rail, router, _, outer, _ = await _active(session=session)
     state = rail._outer_states[id(outer)]
@@ -794,10 +797,12 @@ async def test_ui_skip_or_cancel_exits_only_this_pack_offer(answer_text):
     assert state.pack_route is None and state.pack_route_checked and state.pack_route_declined
     assert route.declined and route.token is None
     assert not any(session.get_state("_skillpack_direct_route_pending").values())
+    rail.system_prompt_builder = SystemPromptBuilder()
     for _ in range(2):
         model = _model_ctx(resumed)
         await rail.before_model_call(model)
         assert any(tool["name"] == "symphony_compose_graph" for tool in model.inputs.tools)
+        assert rail.system_prompt_builder.build().count("No SkillPack confirmation is pending for this request") == 1
     assert router.judge.call_count == 1
     resumed.inputs.result = {"result_type": "answer"}
     await rail.after_invoke(resumed)
@@ -809,6 +814,7 @@ async def test_ui_skip_or_cancel_exits_only_this_pack_offer(answer_text):
     await rail.before_model_call(model)
     assert [item["name"] for item in model.inputs.tools] == ["ask_user"]
     assert router.judge.call_count == 2
+    assert "No SkillPack confirmation is pending for this request" not in rail.system_prompt_builder.build()
 
 
 @pytest.mark.asyncio
@@ -1145,7 +1151,9 @@ async def test_no_route_does_not_allow_model_to_repeat_standard_pack_question(qu
     }]})
     await rail.before_tool_call(call)
     assert call.inputs.tool_result["reason"] == "skillpack_no_pending_choice"
-    assert not rail._outer_states[id(outer)].awaiting_input
+    outer.inputs.result = {"result_type": "answer"}
+    await rail.after_invoke(outer)
+    assert not rail._paused_states
 
 
 @pytest.mark.asyncio
@@ -1188,6 +1196,21 @@ async def test_structured_ask_user_only_respects_completed_per_call_rejection(mo
         assert call.inputs.tool_result["reason"] == "already_rejected"
     else:
         base.assert_awaited_once_with(call)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_ordinary_request_does_not_add_pack_reminder(enabled):
+    router, _ = _router()
+    router.judge = AsyncMock(return_value=[])
+    rail = SymphonyOrchestrationRail(config_base=_config(enabled), skillpack_router=router)
+    rail.system_prompt_builder = SystemPromptBuilder()
+    outer = _outer_ctx("Read the existing report only")
+    await rail.before_invoke(outer)
+    model = _model_ctx(outer)
+    await rail.before_model_call(model)
+    assert rail._outer_states[id(outer)].pack_route is None
+    assert "No SkillPack confirmation is pending for this request" not in rail.system_prompt_builder.build()
 
 
 @pytest.mark.asyncio
@@ -1242,6 +1265,14 @@ async def test_real_session_history_does_not_reopen_completed_pack_selection(reb
             str(getattr(message, "content", "")) for message in messages
             if getattr(message, "role", "") == "system"
         )
-        assert "No SkillPack confirmation is pending for this request" in system
+        assert "No SkillPack confirmation is pending for this request" not in system
         assert "A local SkillPack selection is pending" not in system
         assert "This request is direct_skillpack" not in system
+    rejected = [
+        message
+        for message in recorded_messages[-1]
+        if getattr(message, "role", "") == "tool" and getattr(message, "tool_call_id", "") == "stale-pack-question"
+    ]
+    assert len(rejected) == 1
+    assert "skillpack_no_pending_choice" in str(rejected[0].content)
+    assert "No SkillPack confirmation is pending for this request" in str(rejected[0].content)

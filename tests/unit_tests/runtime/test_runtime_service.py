@@ -23,6 +23,7 @@ from jiuwenswarm.common.schema.agent import (
 from jiuwenswarm.common.schema.message import ReqMethod
 from jiuwenswarm.runtime import AgentRuntime, RuntimeStateError
 from jiuwenswarm.runtime import service as runtime_service_module
+from jiuwenswarm.runtime.app_role import validate_app_role_request
 from jiuwenswarm.runtime.context import (
     get_current_agent_manager,
     get_current_runtime,
@@ -54,6 +55,36 @@ from jiuwenswarm.runtime.session_provisioner import (
 )
 
 test_logger = logging.getLogger("tests.runtime_service")
+
+
+def _reset_checkpointer_globals() -> None:
+    from jiuwenswarm.runtime import checkpointer
+
+    checkpointer._shared_checkpointer = None
+    checkpointer._PERSISTENT_CHECKPOINTER_READY = False
+    checkpointer._shared_engine = None
+    checkpointer._shared_engine_kind = None
+
+
+@pytest.fixture(autouse=True)
+def _reset_shared_checkpointer_state():
+    """Reset runtime.checkpointer module globals leaked by per-test stubs.
+
+    ``ensure_persistent_checkpointer()`` stores ``CheckpointerFactory.create()``'s
+    return value into the module-level ``_shared_checkpointer``. Tests that patch
+    ``create`` with a plain-object stub leak that stub past monkeypatch teardown
+    (plain module-global writes are not tracked by monkeypatch), and any later
+    ``ensure`` call while ``_PERSISTENT_CHECKPOINTER_READY`` is still truthy
+    installs the stub via ``set_default_checkpointer`` — cascading
+    ``'object' object has no attribute 'pre_agent_execute'`` into unrelated
+    tests sharing the same xdist worker. Earlier files (e.g.
+    ``test_checkpoint_journal.py``) leak the same way, so the reset runs on
+    both setup and teardown: every test in this file starts from a clean state
+    regardless of what previous files left behind on the worker.
+    """
+    _reset_checkpointer_globals()
+    yield
+    _reset_checkpointer_globals()
 
 
 async def _collect_events(stream) -> list[RuntimeEvent]:
@@ -119,6 +150,101 @@ async def test_runtime_entry_wait_retains_deadline_without_cancelling_request():
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("metadata", [
+    {"execution_profile": "app_role"},
+    {"npc_session": True},
+])
+@pytest.mark.asyncio
+async def test_swarm_cannot_send_chat_to_npc(monkeypatch, streaming, metadata):
+    load_metadata = MagicMock(return_value={"mode": "agent.work.normal", "work_mode": "work", **metadata})
+    monkeypatch.setattr(
+        "jiuwenswarm.server.runtime.session.session_metadata.get_session_metadata",
+        load_metadata,
+    )
+    runtime = AgentRuntime(agent_manager=FakeAgentManager())
+    runtime._started = True
+    runtime._ensure_session_registered = AsyncMock()
+    request = AgentRequest(
+        request_id="attempt", session_id="app-npc", channel_id="web",
+        req_method=ReqMethod.CHAT_SEND, is_stream=streaming,
+        params={"chat_surface": "swarm", "query": "hello"},
+    )
+    events = await _collect_events(runtime.stream(request)) if streaming else await runtime.invoke(request)
+    assert len(events) == 1
+    assert events[0].payload["code"] == "NPC_SESSION_READ_ONLY"
+    assert events[0].is_complete and not events[0].ok
+    runtime._ensure_session_registered.assert_not_awaited()
+    load_metadata.assert_called_once()
+
+
+def test_npc_chat_keeps_app_messages_and_read_only_attachments():
+    request = AgentRequest(
+        request_id="app", session_id="app-npc", channel_id="web", req_method=ReqMethod.CHAT_SEND,
+        params={"query": "player input"},
+    )
+    metadata = {"npc_session": True}
+    assert AgentRuntime._swarm_npc_chat_refusal(request, metadata) is None
+    request.params = {"chat_surface": "swarm", "attach_only": True, "query": ""}
+    assert AgentRuntime._swarm_npc_chat_refusal(request, metadata) is None
+
+
+@pytest.fixture
+def npc_team_metadata(monkeypatch):
+    metadata = {
+        "execution_profile": "app_role",
+        "role_instructions": "Lead the NPC team.",
+        "npc_team": {"members": [{"name": "advisor", "role_instructions": "Advise the leader."}]},
+        "mode": "team.code.normal",
+        "work_mode": "code",
+    }
+    monkeypatch.setattr(
+        "jiuwenswarm.server.runtime.session.session_metadata.get_session_metadata",
+        lambda *args, **kwargs: metadata,
+    )
+    return metadata
+
+
+@pytest.mark.parametrize("stored_work_mode", ["code", None])
+async def test_npc_team_attachment_inherits_the_session_mode(npc_team_metadata, stored_work_mode):
+    npc_team_metadata["work_mode"] = stored_work_mode
+    params = {"mode": "team", "query": "", TEAM_ATTACH_ONLY_PARAM: True}
+    if stored_work_mode is None:
+        params["work_mode"] = "work"
+    request = AgentRequest(
+        request_id="npc-attach", session_id="app-npc", channel_id="web",
+        req_method=ReqMethod.CHAT_SEND, is_stream=True, params=params,
+    )
+
+    attachment = AgentRuntime.normalize_request(request)
+    await prepare_chat_turn(FakeAgentManager(), attachment, "web", sync_metadata=False)
+
+    assert attachment.params["mode"] == "team.code.normal"
+    assert attachment.params["work_mode"] == "code"
+    assert attachment.params[TEAM_ATTACH_ONLY_PARAM] is True
+    validate_app_role_request(npc_team_metadata, attachment.params)
+    assert request.params["mode"] == "team"
+
+
+@pytest.mark.parametrize("input_params", [
+    {"query": "player input"},
+    {"query": "player input", TEAM_ATTACH_ONLY_PARAM: True},
+    {"files": ["attachment"], TEAM_ATTACH_ONLY_PARAM: True},
+])
+async def test_npc_team_chat_keeps_explicit_mode_validation(npc_team_metadata, input_params):
+    request = AgentRequest(
+        request_id="npc-turn", session_id="app-npc", channel_id="web",
+        req_method=ReqMethod.CHAT_SEND, is_stream=True,
+        params={"mode": "code.team", **input_params},
+    )
+
+    turn = AgentRuntime.normalize_request(request)
+    await prepare_chat_turn(FakeAgentManager(), turn, "web", sync_metadata=False)
+
+    with pytest.raises(ValueError, match="the NPC Team mode is fixed at session creation"):
+        validate_app_role_request(npc_team_metadata, turn.params)
 
 
 @pytest.mark.parametrize("streaming", [False, True])
@@ -359,27 +485,6 @@ async def test_team_attach_only_registers_persistent_waiter_kind() -> None:
     assert details.waiter_kind is TeamWaiterKind.PERSISTENT
     assert details.observation_only is True
     assert details.session_message_id is None
-
-
-@pytest.mark.parametrize("browser_attached", [False, True])
-@pytest.mark.parametrize("managed_design", [False, True])
-def test_managed_design_request_keeps_its_own_result_waiter(monkeypatch, browser_attached, managed_design):
-    from jiuwenswarm.agents.harness import team
-
-    monkeypatch.setattr(team, "get_team_manager", lambda _: SimpleNamespace(
-        has_interactive_waiter=lambda _: browser_attached,
-    ))
-    runtime = AgentRuntime(agent_manager=FakeAgentManager())
-    request = AgentRequest(
-        request_id="voice-task", channel_id="video_tool", session_id="design-chat",
-        req_method=ReqMethod.CHAT_SEND,
-        params={"mode": "team.design", **({"managed_task_binding": {"endpoint": "gateway", "task_id": "task"}}
-                                         if managed_design else {})},
-    )
-    kind = runtime._team_waiter_kind(request, work_kind=SessionWorkKind.TEAM_REQUEST, background=False)
-    expected = (TeamWaiterKind.REQUEST if managed_design else
-                TeamWaiterKind.NONE if browser_attached else TeamWaiterKind.PERSISTENT)
-    assert kind is expected
 
 
 @pytest.mark.parametrize("streaming", [False, True])
@@ -1639,13 +1744,29 @@ async def test_team_pause_publishes_once_after_business_consumers_exit(
         pushes.append({"session_id": session_id, "generation": generation, "channel_id": channel_id})
         order.append("push")
 
+    stop_holds: list[str] = []
+
+    def begin_request_stop(session_id: str) -> None:
+        stop_holds.append(f"begin:{session_id}")
+
+    def end_request_stop(session_id: str) -> None:
+        stop_holds.append(f"end:{session_id}")
+
     coordinator = SimpleNamespace(
         snapshot_session=lambda session_id: (
             SimpleNamespace(
                 session_id=session_id,
                 generation=2,
                 state=RuntimeSessionState.READY,
-                executions=(),
+                executions=(
+                    # One live business execution: the pause fence binds to it
+                    # and the drain below must cancel exactly this one.
+                    SimpleNamespace(
+                        execution_id="exec-round-2",
+                        request_id="req-round-2",
+                        team=SimpleNamespace(observation_only=False),
+                    ),
+                ),
             )
             if registered else None
         ),
@@ -1654,6 +1775,8 @@ async def test_team_pause_publishes_once_after_business_consumers_exit(
     lifecycle = SimpleNamespace(
         pause_session=AsyncMock(side_effect=pause_session),
         publish_pause_completed=AsyncMock(side_effect=publish),
+        begin_request_stop=begin_request_stop,
+        end_request_stop=end_request_stop,
     )
     runtime = AgentRuntime(
         agent_manager=FakeAgentManager(),
@@ -1682,7 +1805,13 @@ async def test_team_pause_publishes_once_after_business_consumers_exit(
         assert "session_id=session-a generation=2" in caplog.text
         assert "observer" in caplog.text
     if registered:
-        assert order[:3] == ["pause", "adapter", "drained"]
+        # A successful lifecycle pause is the single pause entry: the adapter
+        # forward only runs as the compat fallback when the lifecycle refused.
+        expected_order = ["pause"] + ([] if paused else ["adapter"]) + ["drained"]
+        assert order[: len(expected_order)] == expected_order
+        assert stop_holds == ["begin:session-a", "end:session-a"]
+    else:
+        assert stop_holds == []
     if expect_push:
         assert pushes[0] == {
             "channel_id": "web",
@@ -1725,6 +1854,8 @@ async def test_team_pause_does_not_push_completion_to_replaced_session(
         session_runtime_lifecycle=SimpleNamespace(
             pause_session=AsyncMock(return_value=False),
             publish_pause_completed=publish,
+            begin_request_stop=lambda session_id: None,
+            end_request_stop=lambda session_id: None,
         ),
     )
     monkeypatch.setattr("jiuwenswarm.runtime.request.cancel_request", cancel_agent)
@@ -1744,6 +1875,90 @@ async def test_team_pause_does_not_push_completion_to_replaced_session(
     assert "Skipped stale Team pause completion" in caplog.text
     assert "generation=2 current_generation=3" in caplog.text
     test_logger.info("Suppressed pause completion after Session replacement: state=%s", new_state)
+
+
+@pytest.mark.asyncio
+async def test_team_pause_fallback_is_fenced_to_snapshot_rounds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The compat adapter pause must carry the snapshotted generation and rounds.
+
+    The lifecycle refused to pause (nothing matched its generation), so the
+    request falls back to the adapter; without the injected fence that path
+    pauses by session id alone and can stop a newer round or generation.
+    """
+    from jiuwenswarm.runtime.session.model import (
+        TEAM_PAUSE_FENCE_GENERATION_PARAM,
+        TEAM_PAUSE_FENCE_REQUEST_IDS_PARAM,
+    )
+
+    captured: dict[str, Any] = {}
+
+    async def cancel_agent(agent: object, request: AgentRequest, *, allow_create: bool = False):
+        captured["params"] = dict(request.params)
+        return AgentResponse(request_id="pause", channel_id="web", payload={"success": True})
+
+    snapshot = SimpleNamespace(
+        session_id="session-a",
+        generation=2,
+        state=RuntimeSessionState.READY,
+        executions=(
+            SimpleNamespace(
+                execution_id="exec-round-16",
+                request_id="req-round-16",
+                team=SimpleNamespace(observation_only=False),
+            ),
+            SimpleNamespace(
+                execution_id="exec-attach",
+                request_id="req-attach",
+                team=SimpleNamespace(observation_only=True),
+            ),
+        ),
+    )
+    coordinator = SimpleNamespace(
+        snapshot_session=lambda session_id: snapshot,
+        cancel_execution=AsyncMock(
+            return_value=CancelExecutionResult(matched=1, cancelled=1, timed_out=()),
+        ),
+    )
+    publish = AsyncMock()
+    runtime = AgentRuntime(
+        agent_manager=FakeAgentManager(),
+        initializer=AsyncMock(),
+        session_coordinator=coordinator,
+        session_runtime_lifecycle=SimpleNamespace(
+            pause_session=AsyncMock(return_value=False),
+            publish_pause_completed=publish,
+            begin_request_stop=lambda session_id: None,
+            end_request_stop=lambda session_id: None,
+        ),
+    )
+    monkeypatch.setattr("jiuwenswarm.runtime.request.cancel_request", cancel_agent)
+
+    response = await runtime.cancel_request(
+        AgentRequest(
+            request_id="pause",
+            channel_id="web",
+            session_id="session-a",
+            req_method=ReqMethod.CHAT_CANCEL,
+            params={"mode": "team", "intent": "pause"},
+        )
+    )
+
+    assert response.ok is True
+    assert captured["params"][TEAM_PAUSE_FENCE_GENERATION_PARAM] == 2
+    # Observation-only executions never owned the round, so only the
+    # business request fences the fallback pause.
+    assert captured["params"][TEAM_PAUSE_FENCE_REQUEST_IDS_PARAM] == ["req-round-16"]
+    # The drain is bound to the snapshotted business execution: the newer
+    # rounds the fence protects are never cancelled here.
+    coordinator.cancel_execution.assert_awaited_once_with(
+        "session-a",
+        execution_id="exec-round-16",
+        generation=2,
+    )
+    publish.assert_awaited_once()
+    test_logger.info("Fallback pause carried fence: %s", captured["params"])
 
 
 @pytest.mark.asyncio
@@ -1794,7 +2009,19 @@ async def test_team_pause_retains_attach_for_later_mailbox_output(
     session = await coordinator.register_session("session-a", "web")
     manager = TeamManager()
     manager.bind_generation("session-a", session.generation)
-    monkeypatch.setattr(manager, "pause_session_runtime", AsyncMock(return_value=True))
+    from jiuwenswarm.agents.harness.team.team_manager import PauseSessionResult
+
+    monkeypatch.setattr(
+        manager,
+        "pause_session_runtime",
+        AsyncMock(
+            return_value=PauseSessionResult(
+                work_stopped=True,
+                resumable=True,
+                outcome="parked",
+            )
+        ),
+    )
     monkeypatch.setattr(manager, "stop_session_runtime", AsyncMock(return_value=True))
     lifecycle = TeamSessionLifecycleAdapter(coordinator=coordinator, team_manager=manager)
     runtime = AgentRuntime(
@@ -3382,6 +3609,29 @@ async def test_unary_control_event_is_delivered_before_agent_execution() -> None
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("intent", ["pause", "cancel", "resume"])
+@pytest.mark.parametrize("mode", ["agent", "team"])
+async def test_cold_interrupt_returns_complete_idle_contract(intent, mode) -> None:
+    """A replacement Worker has no old agent or resumable in-memory task."""
+    runtime = AgentRuntime(agent_manager=FakeAgentManager())
+    request = AgentRequest(
+        request_id="cold-interrupt",
+        channel_id="web",
+        session_id="cold-session",
+        req_method=ReqMethod.CHAT_CANCEL,
+        params={"mode": mode, "intent": intent},
+    )
+    response = await runtime.cancel_request(request)
+    assert response.ok is True
+    assert response.payload["intent"] == intent
+    assert response.payload["success"] is True
+    assert response.payload["has_active_task"] is False
+    assert response.payload["work_stopped"] is True
+    assert response.payload["resumable"] is False
+    assert response.payload["outcome"] == "already_idle"
+
+
+@pytest.mark.asyncio
 async def test_cancel_does_not_wait_for_first_runtime_start() -> None:
     manager = FakeAgentManager()
     initialize_started = asyncio.Event()
@@ -3995,7 +4245,7 @@ async def test_dispose_error_resets_checkpointer_state_and_reinitializes(
     monkeypatch,
     tmp_path,
 ) -> None:
-    from openjiuwen.core.session.checkpointer import CheckpointerFactory
+    from openjiuwen.core.session.checkpointer import CheckpointerFactory, NoopCheckpointer
 
     from jiuwenswarm.runtime import checkpointer
     from jiuwenswarm.runtime.context_checkpointer import ContextCheckpointer
@@ -4005,12 +4255,15 @@ async def test_dispose_error_resets_checkpointer_state_and_reinitializes(
     stale_checkpointer = SimpleNamespace(
         _kv_store=SimpleNamespace(engine=SimpleNamespace(dispose=dispose))
     )
-    replacement_checkpointer = object()
+    replacement_checkpointer = NoopCheckpointer()
     monkeypatch.setattr(checkpointer, "_shared_checkpointer", None, raising=False)
     create_checkpointer = AsyncMock(return_value=replacement_checkpointer)
     installed: list[object | None] = []
 
     monkeypatch.setattr(checkpointer, "_PERSISTENT_CHECKPOINTER_READY", True)
+    for name in ("_shared_checkpointer", "_shared_engine", "_shared_engine_kind"):
+        if hasattr(checkpointer, name):
+            monkeypatch.setattr(checkpointer, name, None)
     monkeypatch.setattr(
         checkpointer,
         "PersistenceCheckpointerProvider",

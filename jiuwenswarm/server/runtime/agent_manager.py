@@ -26,8 +26,9 @@ from agent_gateway.common.mode_matrix import (
     resolve_new_canonical_mode,
 )
 
-from jiuwenswarm.common.e2a.acp.protocol import build_acp_initialize_result
+from e2a.acp.protocol import build_acp_initialize_result
 from jiuwenswarm.common.config import get_available_models, get_config
+from jiuwenswarm.common.runtime_workspace import RuntimeWorkspacePaths
 from jiuwenswarm.common.version import get_runtime_version
 from jiuwenswarm.agents.harness.common.rails.permissions.auto_config import (
     is_auto_permission_enabled,
@@ -225,6 +226,7 @@ class AgentManager:
         self._latest_env_overrides: dict[str, Any] = {}
         # reload 串行锁: 防止并发 reload 叠加导致内存爆炸
         self._reload_lock: asyncio.Lock = asyncio.Lock()
+        self._mcp_change_locks: dict[str, asyncio.Lock] = {}
         self._last_reload_fingerprint: str | None = None
         self._latest_effective_config: dict[str, Any] | None = None
         # A cached root may be returned before its first session processor or
@@ -245,11 +247,16 @@ class AgentManager:
         # 上一次默认模型的连接身份快照 (diff_key -> ModelClientConfig), 用于
         # 模型热更新后关闭"已被删除/改掉凭证"的 LLM 连接 (增量关闭)。
         self._last_model_conn_configs: dict[tuple, Any] = {}
+        # create_token 幂等表容量帽(FIFO):保证 ack 丢失后同 token 重投仍命中
+        # 原 claim,同时内存上界 8192 条 ≈ 12MB(issue#5240 残余 + MR#8528 检视)。
+        self._session_create_tokens_max = 8192
         self._session_create_tokens: dict[tuple[str, str], tuple[Any, Any]] = {}
         self._session_create_token_lock = asyncio.Lock()
         from jiuwenswarm.server.runtime.agent_warm_pool import AgentWarmPool
 
-        self.warm_pool = AgentWarmPool(self)
+        from jiuwenswarm.enterprise.edition import is_enterprise
+
+        self.warm_pool = AgentWarmPool(self, default_web_work=not is_enterprise())
 
     def set_heartbeat_service(self, service: Any | None) -> None:
         """Inject the process-owned Heartbeat service into single and Team agents."""
@@ -270,6 +277,7 @@ class AgentManager:
             # Smart grants/add-dir publish D only, without reloading ordinary owners.
             async with self._reload_lock:
                 desired = get_config()
+                self._notify_team_permissions(desired)
                 for agents in self.agents.values():
                     for agent in list(agents.values()):
                         if agent.has_smart_permission_lifecycle(desired):
@@ -284,8 +292,19 @@ class AgentManager:
         ):
             self._permissions_reload_schedule_failure = None
 
+    @staticmethod
+    def _notify_team_permissions(config: dict, session_id: str | None = None) -> None:
+        from jiuwenswarm.common.team_runtime_registry import get_existing_team_manager
+
+        manager = get_existing_team_manager()
+        if manager is not None:
+            manager.notify_permissions_changed(config.get("permissions", {}), session_id)
+
     def has_smart_permission_lifecycle(self, config: dict[str, Any]) -> bool:
-        return any(
+        from jiuwenswarm.common.team_runtime_registry import get_existing_team_manager
+
+        manager = get_existing_team_manager()
+        return (manager is not None and manager.has_smart_permission_sessions()) or any(
             agent.has_smart_permission_lifecycle(config)
             for agents in self.agents.values() for agent in agents.values()
         )
@@ -690,6 +709,7 @@ class AgentManager:
             await asyncio.to_thread(
                 importlib.import_module,
                 "jiuwenswarm.server.runtime.agent_adapter.interface_code" if mode_key == "code"
+                else "jiuwenswarm.server.runtime.agent_adapter.interface_minimal" if mode_key == "minimal"
                 else "jiuwenswarm.server.runtime.agent_adapter.interface_deep",
             )
         # 用并轨后的子模式装配实例，和缓存键保持同一套语义。
@@ -1084,6 +1104,25 @@ class AgentManager:
             return agent
         return None
 
+    @asynccontextmanager
+    async def mcp_change_guard(self, name: str):
+        """Serialize lifecycle changes for one MCP connector."""
+
+        key = str(name or "").strip().casefold()
+        if not key:
+            yield
+            return
+        locks = getattr(self, "_mcp_change_locks", None)
+        if locks is None:
+            locks = {}
+            self._mcp_change_locks = locks
+        lock = locks.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            locks[key] = lock
+        async with lock:
+            yield
+
     async def apply_mcp_change(
         self, name: str, action: str, *, enabled: bool = True,
         target_channel_id: str | None = None,
@@ -1291,6 +1330,10 @@ class AgentManager:
         prewarm_eligible: bool = True,
         moa_enabled: bool = False,
         create_token: str | None = None,
+        execution_profile: str = "default",
+        role_instructions: str = "",
+        npc_team: dict | None = None,
+        npc_session: bool = False,
     ):
         token = str(create_token or "").strip()
         key = self.warm_pool.make_key(
@@ -1304,6 +1347,18 @@ class AgentManager:
         # Session，避免为布尔开关复制预热槽。但它属于 session.create 的幂等
         # 身份，同一 create_token 不允许用不同值重试。
         create_signature = (key, bool(prewarm_eligible), bool(persist_session), bool(moa_enabled))
+        if npc_session:
+            create_signature += ("npc_session",)
+        if execution_profile != "default":
+            create_signature += (execution_profile, role_instructions)
+            # The roster definition is part of the same
+            # idempotent identity; bindings are host-internal and excluded.
+            create_signature += (
+                tuple(
+                    (member.get("name"), member.get("role_instructions"))
+                    for member in ((npc_team or {}).get("members") or [])
+                ),
+            )
         token_key = (key.channel_id, token)
         async with self._session_create_token_lock:
             if token:
@@ -1326,6 +1381,14 @@ class AgentManager:
                     "bypassed",
                 )
             if token:
+                # 容量帽而非消费式弹出:幂等窗口必须覆盖「ack 丢失/超时后的
+                # 同 token 重投」(网关接口契约),而会话激活发生在回 ack 之前,
+                # 激活即弹会令重投生成重复会话。FIFO 逐最旧保证内存有界
+                # (issue#5240 残余 + MR#8528 检视)。
+                if len(self._session_create_tokens) >= self._session_create_tokens_max:
+                    self._session_create_tokens.pop(
+                        next(iter(self._session_create_tokens)), None
+                    )
                 self._session_create_tokens[token_key] = (create_signature, claim)
             return claim
 
@@ -1490,6 +1553,20 @@ class AgentManager:
         """Borrow ``agent`` while it is still cached; None once it was retired or recreated."""
         if any(agent is cached for channel_agents in self.agents.values() for cached in channel_agents.values()):
             return self._borrow_agent(agent)
+        return None
+
+    def get_session_workspace_paths(self, channel_id: str, session_id: str) -> RuntimeWorkspacePaths | None:
+        """Inspect cached session paths without borrowing or allocating an Agent."""
+        sid = str(session_id or "").strip()
+        if not sid:
+            return None
+        channel_agents = self.agents.get(_normalize_channel_id(channel_id), {})
+        for agent in channel_agents.values():
+            getter = getattr(agent, "get_session_workspace_paths", None)
+            if callable(getter):
+                paths = getter(sid)
+                if paths is not None:
+                    return paths
         return None
 
     def get_auto_permission_agent_for_session_nowait(
@@ -1829,6 +1906,18 @@ class AgentManager:
                     effective_config = get_config()
                 except Exception:
                     effective_config = None
+            if not scope_set or "model" in scope_set:
+                from jiuwenswarm.server.runtime.managed_memory_http import (
+                    managed_memory_http,
+                )
+
+                try:
+                    managed_memory_http.schedule_default_model(effective_config or {})
+                except Exception as exc:
+                    logger.warning("Memory default model update failed (%s)", type(exc).__name__)
+            notify_permissions = permission_notification or not scope_set or "permissions" in scope_set
+            if notify_permissions and effective_config is not None and effective_target_channel in {None, "web"}:
+                self._notify_team_permissions(effective_config, target_session)
             fingerprint = self._reload_fingerprint(
                 effective_config,
                 self._latest_env_overrides,

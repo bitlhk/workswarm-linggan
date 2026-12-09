@@ -10,12 +10,13 @@ modules:
   - jiuwenswarm/common
   - jiuwenswarm/observability
 files:
+  - jiuwenswarm/channels/desktop/gateway_startup.py
   - jiuwenswarm/channels/desktop/electron/linggan_sso.cjs
   - jiuwenswarm/channels/desktop/electron/main.cjs
   - jiuwenswarm/channels/desktop/electron/preload.cjs
   - jiuwenswarm/channels/web/app_web.py
   - jiuwenswarm/channels/web/frontend/src/App.tsx
-  - jiuwenswarm/channels/web/frontend/src/components/SessionSidebar/LingganAccount.tsx
+  - jiuwenswarm/extensions/linggan/frontend/LingganAccount.tsx
   - jiuwenswarm/common/uag_audit.py
   - jiuwenswarm/common/uag_identity.py
   - jiuwenswarm/common/mcp_config.py
@@ -54,3 +55,10 @@ files:
 - macOS 原入口 `build-macos.sh` 默认委托已有 Electron 构建以包含 SSO，不更改产品及产物命名配置；原 pywebview 流程保留在同一脚本内，仅通过 `JIUWENSWARM_MACOS_LEGACY_PYWEBVIEW=1` 显式启用。
 
 - 登录后的首次配置初始化期间，展示真实导航和静态工作台骨架，覆盖半透明等待层；背景 inert 且 aria-hidden，业务页面仍需 initialDataLoaded 才挂载。配置就绪后切换实际业务内容，失败时保留可操作的刷新按钮。
+
+- 桌面首次配置请求的能力声明等待和本地服务未就绪重试共用 30 秒预算，单次请求最多 10 秒。连接上下文 epoch 变化后不继续旧重试，也不应用迟到的成功响应；声明已经就绪时，业务拒绝等确定错误不自动重试。Web 沿用上游原有能力声明重试，不与桌面循环嵌套。
+- 冻结 macOS 后端在真实入口的业务/HTTP 初始化前执行 TLS 配置；无效显式 CA 或损坏 CA 包会中止启动，不绕过验证。源代码运行和非 macOS 平台不注入系统 TLS。
+
+- 桌面组合入口针对 `openjiuwen-agent-gateway==0.1.1` 应用启动适配：文件定时任务库中没有旧模型引用时，跳过仅供旧任务迁移使用的远端模型目录查询；存在旧引用、存储不可读、非文件存储及正常模型查询保持原生路径。不修改或缓存用户模型目录。
+- 灵感版独立默认值 `resources/editions/linggan.yaml` 将 `rsi.enabled` 与 `rea.enabled` 设为 false，只控制实验功能入口；用户可手动开启，已有明确配置在自动迁移时保留。Trace 上报、插件/连接器版本记录及复制反馈开关不随此变更关闭。
+- 未启用的外部消息渠道不进入 SDK 初始化：飞书、钉钉、小艺、WeLink、Telegram、WhatsApp、Discord、Slack、企业微信、微信均按关闭或空配置跳过。多应用以各应用开关为准；以后主动开启才按需进入原生加载流程。已启用到关闭的转换仍执行原生清理，用户配置保持原样，SSH/Web Proxy、插件、连接器和 MCP 不受影响。已删除此前飞书 SDK 的后台预加载。其他 Gateway 版本及缺少发行元数据时不安装该适配，升级依赖时应重新核对此兼容层。

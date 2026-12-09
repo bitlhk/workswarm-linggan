@@ -293,10 +293,10 @@ async def test_no_registered_locator_does_not_fall_back_to_disk(recovery, monkey
 
 @pytest.fixture
 def enterprise_background_recovery(recovery, monkeypatch, tmp_path):
+    from agent_gateway.enterprise.capabilities.experts import bound_packages
     from openjiuwen.core.runner.runner import GLOBAL_RUNNER
     from jiuwenswarm.agents.harness.team.experts import catalog
-    from jiuwenswarm.enterprise.capabilities.experts import allowlist
-    from jiuwenswarm.enterprise.config.effective import db_queries
+    from jiuwenswarm.enterprise.capabilities.experts import request_packages as allowlist
     from jiuwenswarm.server.runtime.session import session_metadata
 
     launcher, runtime, kwargs, entries, _ = recovery
@@ -308,16 +308,15 @@ def enterprise_background_recovery(recovery, monkeypatch, tmp_path):
     marketplace.write_text(json.dumps({"plugins": [installed]}), encoding="utf-8")
     monkeypatch.setattr(catalog, "expert_package_roots", lambda _: (marketplace, tmp_path / "local", builtin))
     monkeypatch.setattr("openjiuwen.agent_teams.experts.catalog._process_catalog", catalog.JiuwenExpertCatalog())
-    monkeypatch.setattr(allowlist, "_ALLOWLIST", ContextVar("test-background-packages", default=None))
-    monkeypatch.setattr(allowlist, "_SUBJECT", ContextVar("test-background-subject", default=None))
+    monkeypatch.setattr(allowlist, "_REQUEST_PACKAGES", ContextVar("test-background-packages", default=None))
     monkeypatch.setattr(allowlist, "_hub_record", lambda *_: SimpleNamespace(
         asset_id="insight-asset", package_id="technology-insight",
     ))
-    grants = [{"kind": "agent_group", "id": "insight-asset", "match_expr": "user_id == 'alice'"}]
-    read_grants = AsyncMock(return_value=[{"packages": grants}])
-    monkeypatch.setattr(db_queries, "list_records", read_grants)
+    grants = [{"kind": "agent_group", "id": "insight-asset"}]
+    read_grants = AsyncMock(return_value=grants)
+    monkeypatch.setattr(bound_packages, "packages_for_bot", read_grants)
     monkeypatch.setattr(session_metadata, "get_session_metadata", lambda *args, **kwargs: {
-        "channel_metadata": {"user_id": "alice", "routing": {"group_id": "group"}, allowlist.METADATA_KEY: grants},
+        "channel_metadata": {"user_id": "alice", "routing": {"group_id": "group", "bot_id": "bot-alice"}, allowlist.METADATA_KEY: grants},
     })
     runtime.organization_runtime_manager = SimpleNamespace(set_leader_turn_runner=Mock())
     entries["owner"] = SimpleNamespace(current_session_id="session", agent=SimpleNamespace(
@@ -341,11 +340,11 @@ async def test_enterprise_background_dispatch_uses_current_grants_and_real_catal
 ):
     from openjiuwen.core.single_agent.rail.base import ToolCallInputs
     from jiuwenswarm.agents.harness.team.rails.organization_availability_rail import OrganizationAvailabilityRail
-    from jiuwenswarm.enterprise.capabilities.experts import allowlist
+    from jiuwenswarm.enterprise.capabilities.experts import request_packages as allowlist
 
     fixture = enterprise_background_recovery
     if state == "revoked":
-        fixture.read_grants.return_value = [{"packages": []}]
+        fixture.read_grants.return_value = []
     elif state == "read_error":
         fixture.read_grants.side_effect = RuntimeError("database unavailable")
     elif state == "uninstalled":
@@ -369,12 +368,12 @@ async def test_enterprise_background_dispatch_uses_current_grants_and_real_catal
     ), context=Context())
 
     assert result is (state == "allowed")
-    fixture.read_grants.assert_awaited_once_with("package_allowlist")
-    assert allowlist._ALLOWLIST.get() is None
-    assert allowlist._SUBJECT.get() is None
+    fixture.read_grants.assert_awaited_once_with("bot-alice")
+    assert allowlist._REQUEST_PACKAGES.get() is None
     if state == "allowed":
         fixture.runtime.activate.assert_awaited_once()
         assert "expert" in fixture.entries
     else:
         fixture.runtime.activate.assert_not_awaited()
         assert "could not be restored" in ctx.inputs.tool_result["error"]
+

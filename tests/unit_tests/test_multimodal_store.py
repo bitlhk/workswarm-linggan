@@ -24,6 +24,50 @@ from jiuwenswarm.server.runtime.gateway_adapter.multimodal_config_adapter import
 from tests.unit_tests.test_multimodal_models import model_for
 
 
+@pytest.mark.parametrize("existing", [False, True])
+def test_atomic_write_preserves_permissions_and_removes_staging_files(tmp_path, existing):
+    path = tmp_path / "config.yaml"
+    if existing:
+        path.write_bytes(b"old")
+        path.chmod(0o640)
+    config_persistence.atomic_write(path, b"new")
+    assert path.read_bytes() == b"new"
+    assert list(tmp_path.iterdir()) == [path]
+    if os.name != "nt":
+        assert path.stat().st_mode & 0o777 == (0o640 if existing else 0o600)
+
+
+@pytest.mark.parametrize("failure_step", ["file_sync", "replace", "directory_sync"])
+def test_atomic_write_cleans_staging_files_after_failure(tmp_path, monkeypatch, failure_step):
+    from jiuwenswarm.common import config
+
+    if failure_step == "directory_sync" and os.name == "nt":
+        pytest.skip("Directory synchronization is only used on POSIX")
+    path = tmp_path / "config.yaml"
+    path.write_bytes(b"old")
+    original_fsync = os.fsync
+    sync_count = 0
+
+    def fail_sync(fd):
+        nonlocal sync_count
+        sync_count += 1
+        if failure_step == "file_sync" or (failure_step == "directory_sync" and sync_count == 2):
+            raise OSError("injected synchronization failure")
+        original_fsync(fd)
+
+    def fail_replace(source, target):
+        assert path.read_bytes() == b"old"
+        raise OSError("injected replacement failure")
+
+    monkeypatch.setattr(os, "fsync", fail_sync)
+    if failure_step == "replace":
+        monkeypatch.setattr(config, "_atomic_replace", fail_replace)
+    with pytest.raises(OSError, match="injected"):
+        config_persistence.atomic_write(path, b"new")
+    assert path.read_bytes() == (b"new" if failure_step == "directory_sync" else b"old")
+    assert list(tmp_path.iterdir()) == [path]
+
+
 def test_env_updates_replace_complete_multiline_bindings_and_preserve_other_values():
     original = "# unchanged\nOTHER='a\nb'\nVISION_API_KEY='old\\'key\\\\value\nsecond line'\nVISION_API_KEY=duplicate\nTAIL=keep\n"
     updated = config_persistence.env_content(original, {"VISION_API_KEY": "new\ncredential"})
@@ -63,13 +107,14 @@ def test_env_only_transaction_recovers_at_atomic_env_commit(catalogue, committed
     yaml_hash = sha256(path.read_bytes()).hexdigest()
     old_env, new_env = "VISION_ENABLED=false\n", "VISION_ENABLED=true\n"
     expected = new_env if committed else old_env
-    path.with_name(".env").write_text(expected)
+    # Production commits write these journaled bytes without newline translation.
+    path.with_name(".env").write_bytes(expected.encode("utf-8"))
     path.with_name(".multimodal-transaction.json").write_text(json.dumps({
         "transaction_id": "env-only", "old_yaml_hash": yaml_hash, "new_yaml_hash": yaml_hash,
         "old_env": old_env, "new_env": new_env,
     }))
     with config_write_lock(config_path=path):
-        assert path.with_name(".env").read_text() == expected
+        assert path.with_name(".env").read_bytes() == expected.encode("utf-8")
     assert not path.with_name(".multimodal-transaction.json").exists()
 
 
@@ -181,6 +226,36 @@ def test_history_migration_is_idempotent_and_deleted_model_does_not_reappear(cat
     restarted = multimodal_store.MultimodalStore()
     assert restarted.read()["models"] == []
     assert dotenv_values(path.with_name(".env"))["VISION_API_BASE"] == ""
+
+
+@pytest.mark.parametrize("list_models", [False, True])
+def test_migration_and_model_changes_preserve_music_generation(catalogue, list_models):
+    path, store = catalogue
+    music = {
+        "provider": "openrouter",
+        "model_client_config": {"api_base": "${MUSIC_GEN_API_BASE}", "api_key": "${MUSIC_GEN_API_KEY}"},
+        "model_info": {"model_name": "${MUSIC_GEN_MODEL}", "protocol": "openrouter"},
+    }
+    raw = yaml.safe_load(path.read_text())
+    raw["models"] = [{"defaults": []}, {"music_gen": music}] if list_models else {"defaults": [], "music_gen": music}
+    path.write_text(yaml.safe_dump(raw))
+    music_env = {
+        "MUSIC_GEN_ENABLED": "false", "MUSIC_GEN_API_BASE": "https://music.invalid",
+        "MUSIC_GEN_API_KEY": "music-secret", "MUSIC_GEN_MODEL": "music-model",
+    }
+    path.with_name(".env").write_text(config_persistence.env_content("", music_env))
+
+    store.initialize()
+    assert store.read()["models"] == []
+    model = model_for(["vision", "audio"])
+    upsert(store, model)
+    store.mutate("models.delete", {"model_id": model["model_id"], "confirmed_tools": ["vision", "audio"]})
+
+    persisted = yaml.safe_load(path.read_text())["models"]
+    assert (persisted[1]["music_gen"] if list_models else persisted["music_gen"]) == music
+    env = dotenv_values(path.with_name(".env"))
+    assert {key: env[key] for key in music_env} == music_env
+    assert "music_gen" not in store.read()["tools"]
 
 
 @pytest.mark.parametrize("failure_target", [".env", "config.yaml"])

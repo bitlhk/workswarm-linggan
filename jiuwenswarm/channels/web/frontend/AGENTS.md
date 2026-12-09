@@ -6,6 +6,8 @@
 
 ## 组件归属与复用
 
+桌面启动遮罩 `components/DesktopStartupOverlay.tsx` 属于 App 外壳，使用 `app` 测试前缀。
+
 - 新增界面控件前，先查看 `src/components/ui/index.ts`、相关业务领域的现有组件及其调用方式。行为和语义一致时复用或扩展已有实现，不复制一份外观相似的控件。
 - 区分基础控件（如 `Switch`、`Input`）、通用组合组件（如 `PageToolbar`、`FilePreviewPanel`）、公共业务组件和特性私有组件。`src/components/ui/` 同时包含前两类；`src/components/` 的目录名本身不代表组件是公共能力。
 - 业务状态和领域决策由对应业务模块负责，不放进基础控件。多个地方引用同一组件也不足以单独构成抽成公共业务组件的理由；先确认它们共享同一业务语义和接口。

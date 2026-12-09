@@ -18,6 +18,7 @@ PACKAGE_ROOT = Path(common_utils.__file__).resolve().parent.parent
 
 @pytest.fixture
 def runtime_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr("jiuwenswarm.common._build_config.EDITION", "")
     monkeypatch.setattr("jiuwenswarm.common.version.get_runtime_version", lambda: "0.2.8b1")
     monkeypatch.setattr("jiuwenswarm.common.version.get_runtime_build_date", lambda: "2026-10-26")
     package_root = tmp_path / "package"
@@ -52,8 +53,8 @@ def test_agentos_runtime_preserves_yuanrong_config(
 ) -> None:
     monkeypatch.setenv("JIUWENSWARM_RUNTIME_PROFILE", "agentos")
     deployment_template = (
-        PACKAGE_ROOT.parent / "deploy" / "yuanrong" / "conf"
-        / "gateway-config-yuanrong.template.yaml"
+        PACKAGE_ROOT.parent / "deploy" / "adx" / "conf"
+        / "gateway-config.template.yaml"
     )
     deployed = YAML().load(deployment_template.read_text(encoding="utf-8"))
     deployed["gateway"]["cron"]["store_backend"] = "etcd"

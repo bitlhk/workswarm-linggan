@@ -46,7 +46,7 @@ from jiuwenswarm.server.runtime.session.session_metadata import (
 )
 from jiuwenswarm.server.wire_truncate import (
     _HISTORY_PAGE_SIZE,
-    _HISTORY_RESTORABLE_ASSISTANT_EVENT_TYPES,
+    history_assistant_event_is_restorable,
     _sanitize_history_record_for_wire,
     split_history_record_for_stream,
 )
@@ -164,7 +164,7 @@ def _is_restorable_history_record(record: Any) -> bool:
     event_type = record.get("event_type")
     if not event_type:
         return has_content
-    return event_type in _HISTORY_RESTORABLE_ASSISTANT_EVENT_TYPES
+    return history_assistant_event_is_restorable(record)
 
 
 def _todo_snapshot_session_fields(session_id: str) -> dict[str, str | None]:
@@ -407,9 +407,23 @@ async def _handle_session_lifecycle_action(
         results = []
         for sid in ids:
             try:
-                results.append(
-                    await service.session(sid, action, request.channel_id or "")
-                )
+                result = await service.session(sid, action, request.channel_id or "")
+                if (
+                    action == "delete"
+                    and isinstance(result, dict)
+                    and result.get("ok", True)
+                ):
+                    try:
+                        from jiuwenswarm.enterprise.team.session_cleanup import (
+                            purge_team_for_deleted_session,
+                        )
+
+                        from jiuwenswarm.infrastructure.db.team_store_actor import run_team_store
+
+                        await run_team_store(purge_team_for_deleted_session, session_id=sid)
+                    except Exception:
+                        logger.exception("team quota purge after session.delete failed")
+                results.append(result)
             except lc.LifecycleError as exc:
                 results.append(
                     dict(
@@ -1361,33 +1375,35 @@ async def handle_history_get_stream(ctx: RequestContext) -> None:
         cursor_protocol and request_cursor is None
     ) or (not cursor_protocol and page_idx == 1)
     if is_initial_history_batch and isinstance(session_id, str) and session_id.strip():
-        todos = load_todo_snapshot_for_frontend(
+        todos = await asyncio.to_thread(
+            load_todo_snapshot_for_frontend,
             session_id.strip(),
             **_todo_snapshot_session_fields(session_id.strip()),
         )
-        todo_chunk = AgentResponseChunk(
-            request_id=request.request_id,
-            channel_id=request.channel_id,
-            payload={
-                "event_type": "todo.updated",
-                "todos": todos,
-                "session_id": session_id.strip(),
-            },
-            is_complete=False,
-        )
-        sent_todo = await _send_chunk(ctx, todo_chunk, next_seq)
-        if not sent_todo:
-            # chat timeline still finishes; log so oversized snapshots are visible.
-            logger.warning(
-                "[AgentWebSocketServer] history todo.updated snapshot send failed "
-                "(oversized or replaced): request_id=%s session_id=%s seq=%s "
-                "todo_count=%s",
-                request.request_id,
-                session_id.strip(),
-                next_seq,
-                len(todos),
+        if todos is not None:
+            todo_chunk = AgentResponseChunk(
+                request_id=request.request_id,
+                channel_id=request.channel_id,
+                payload={
+                    "event_type": "todo.updated",
+                    "todos": todos,
+                    "session_id": session_id.strip(),
+                },
+                is_complete=False,
             )
-        next_seq += 1
+            sent_todo = await _send_chunk(ctx, todo_chunk, next_seq)
+            if not sent_todo:
+                # chat timeline still finishes; log so oversized snapshots are visible.
+                logger.warning(
+                    "[AgentWebSocketServer] history todo.updated snapshot send failed "
+                    "(oversized or replaced): request_id=%s session_id=%s seq=%s "
+                    "todo_count=%s",
+                    request.request_id,
+                    session_id.strip(),
+                    next_seq,
+                    len(todos),
+                )
+            next_seq += 1
 
     session_usage = None
     if not subagent_id and isinstance(session_id, str) and session_id.strip():

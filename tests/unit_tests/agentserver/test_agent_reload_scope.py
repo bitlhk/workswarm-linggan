@@ -939,7 +939,7 @@ def _real_deep_reload_model(api_base: str, model_name: str):
 
 
 async def _reload_deep_adapter_config_for_test(
-    previous_config, deep_config_factory, *, live_reload=None,
+    previous_config, deep_config_factory, agent_definition=None, *, live_reload=None,
 ):
     from jiuwenswarm.server.runtime.agent_adapter import interface_deep as interface_module
     from jiuwenswarm.server.runtime.agent_adapter.interface_deep import (
@@ -957,6 +957,7 @@ async def _reload_deep_adapter_config_for_test(
 
     configured_fields = []
     adapter = JiuWenSwarmDeepAdapter()
+    adapter._session_instance_agent_definition = agent_definition
     adapter._instance = MagicMock(spec=interface_module.DeepAgent)
     adapter._instance.react_agent = SimpleNamespace(register_callback=AsyncMock())
     adapter._instance._deep_config = previous_config
@@ -1276,7 +1277,8 @@ async def test_live_reload_preserves_selected_model(live_reload):
 
 
 @pytest.mark.asyncio
-async def test_deep_adapter_reload_omits_unchanged_model_and_system_prompt():
+@pytest.mark.parametrize("agent_name", [None, "custom-agent"])
+async def test_deep_adapter_reload_omits_unchanged_model_and_system_prompt(agent_name):
     from openjiuwen.harness import DeepAgentConfig
 
     def _new_config(model, agent_card, tool_cards, rails):
@@ -1294,11 +1296,15 @@ async def test_deep_adapter_reload_omits_unchanged_model_and_system_prompt():
             system_prompt="identity prompt",
         ),
         _new_config,
+        agent_definition={"name": agent_name} if agent_name else None,
     )
 
     assert configured_fields == [(None, None)]
     assert adapter._instance._deep_config.model is not None
     assert adapter._instance._deep_config.system_prompt == "identity prompt"
+
+    assert adapter._agent_name == (agent_name or "main_agent")
+    assert adapter._instance._deep_config.card.name == adapter._agent_name
 
 
 @pytest.mark.asyncio
@@ -1503,6 +1509,43 @@ async def test_session_admission_reservation_does_not_double_active_count():
 
 
 @pytest.mark.asyncio
+async def test_smart_admission_does_not_conflict_with_own_equipment_change(monkeypatch):
+    from jiuwenswarm.server.runtime.agent_adapter import interface_deep
+
+    child = interface_deep.JiuWenSwarmDeepAdapter()
+    child._is_session_scoped_adapter = True
+    child._parent_session_id = "session-a"
+    child._enable_auto_permission = True
+    monkeypatch.setattr(interface_deep, "get_config", lambda: {})
+    monkeypatch.setattr(child, "_uses_smart_permission_lifecycle", lambda config: True)
+    monkeypatch.setattr(child, "_validate_auto_permission_workspace_request", MagicMock())
+    monkeypatch.setattr(
+        child, "_capture_permission_version", lambda: (child._permission_state.permission_epoch, {}, {})
+    )
+    request = AgentRequest(
+        request_id="first-with-expert", channel_id="web", req_method=ReqMethod.CHAT_SEND,
+        session_id="session-a", params={"agent_template_name": "hive"},
+    )
+
+    async def peer_observes_conflict():
+        return child._has_conflicting_inflight_turn("session-a")
+
+    async with child._permission_request_admission(request, {}):
+        assert child._is_session_active("session-a")
+        assert not child._has_conflicting_inflight_turn("session-a")
+        assert await asyncio.create_task(peer_observes_conflict())
+        child._mark_session_active("session-a")
+        try:
+            assert child._has_conflicting_inflight_turn("session-a")
+        finally:
+            child._unmark_session_active("session-a")
+
+    assert not child._is_session_active("session-a")
+    assert not child._has_conflicting_inflight_turn("session-a")
+    assert not child._permission_admission_reservations
+
+
+@pytest.mark.asyncio
 async def test_deep_adapter_failed_lazy_reload_is_not_retried_immediately(monkeypatch):
     from jiuwenswarm.server.runtime.agent_adapter.interface_deep import (
         JiuWenSwarmDeepAdapter,
@@ -1605,7 +1648,7 @@ async def test_deep_adapter_new_session_skips_reload_when_no_pending(monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_discovery_toggle_hot_reloads_tools_and_capture_without_resetting_direct_route(monkeypatch):
+async def test_discovery_toggle_hot_reloads_tools_and_capture_without_resetting_direct_route(monkeypatch, caplog):
     """Exercise the Host reload and real SDK registration, without model I/O."""
     from copy import deepcopy
 
@@ -1628,7 +1671,7 @@ async def test_discovery_toggle_hot_reloads_tools_and_capture_without_resetting_
         pass
 
     adapter = interface_deep.JiuWenSwarmDeepAdapter()
-    config = {"symphony": {"enabled": True, "evolution": {"flow": {"enabled": False}}}}
+    config = {"symphony": {"orchestration": {"enabled": True, "experience": {"enabled": False}}}}
     monkeypatch.setattr(interface_deep, "get_config", lambda: deepcopy(config))
     adapter._config_base_cache = deepcopy(config)
     orchestration = adapter._build_symphony_orchestration_rail()
@@ -1674,7 +1717,7 @@ async def test_discovery_toggle_hot_reloads_tools_and_capture_without_resetting_
         monkeypatch.setattr(adapter, name, MagicMock())
 
     try:
-        config["symphony"]["evolution"]["flow"]["enabled"] = True
+        config["symphony"]["orchestration"]["experience"]["enabled"] = True
         assert direct_route_mode(adapter._config_base_cache) == "off"
         assert orchestration._direct_route_mode() == "confirm"
         await adapter.reload_agent_config(config, {})
@@ -1701,7 +1744,7 @@ async def test_discovery_toggle_hot_reloads_tools_and_capture_without_resetting_
         assert adapter._symphony_orchestration_rail is orchestration
         assert orchestration._active_states[scope] is state
 
-        config["symphony"]["evolution"]["flow"]["enabled"] = False
+        config["symphony"]["orchestration"]["experience"]["enabled"] = False
         assert direct_route_mode(adapter._config_base_cache) == "confirm"
         assert orchestration._direct_route_mode() == "off"
         await adapter.reload_agent_config(config, {})
@@ -1714,13 +1757,35 @@ async def test_discovery_toggle_hot_reloads_tools_and_capture_without_resetting_
         assert state.valid and state.pack_route.token is token and state.pack_route.member_started
         assert direct_route_mode(orchestration._resolve_config_base()) == "off"
 
-        config["symphony"]["evolution"]["flow"]["enabled"] = True
+        config["symphony"]["orchestration"]["experience"]["enabled"] = True
         await adapter.reload_agent_config(config, {})
         assert capture.call_count == 2
         assert instance.is_registered_rail(adapter._symphony_graph_evolution_rail)
         names = [card.name for card in adapter._tool_cards]
         assert names.count("skillpack_distill") == 1
         assert names.count("symphony_compose_graph") == 1
+
+        active_capture = adapter._symphony_graph_evolution_rail
+        adapter._sync_mcp_servers_for_runtime.reset_mock()
+        adapter._load_active_packages.reset_mock()
+        adapter.install_session_input_guard.reset_mock()
+
+        def invalid_config(_config):
+            raise ValueError("invalid Symphony config")
+
+        monkeypatch.setattr(interface_deep, "load_symphony_config", invalid_config)
+        with caplog.at_level("WARNING", logger=interface_deep.logger.name):
+            await adapter.reload_agent_config(config, {})
+
+        assert adapter._symphony_graph_evolution_rail is None
+        assert not instance.is_registered_rail(active_capture)
+        assert capture.call_count == 2
+        assert orchestration._active_states[scope] is state
+        assert state.pack_route.token is token
+        adapter.install_session_input_guard.assert_awaited_once()
+        adapter._sync_mcp_servers_for_runtime.assert_awaited_once()
+        adapter._load_active_packages.assert_awaited_once()
+        assert any("SymphonyGraphEvolutionRail config reload failed" in record.message for record in caplog.records)
     finally:
         adapter._remove_registered_tools(adapter._symphony_tools)
         for rail in list(instance.configured_rails()):

@@ -8,6 +8,9 @@ modules:
   - jiuwenswarm/observability
 files:
   - jiuwenswarm/observability/linggan_trace.py
+  - jiuwenswarm/common/linggan_config.py
+  - jiuwenswarm/resources/editions/linggan.yaml
+  - jiuwenswarm/extensions/answer_copy/extension.py
 ---
 
 # 当前契约
@@ -36,3 +39,11 @@ scope 内，SERVER Span 满足无父节点或显式 `openjiuwen.trace.root=true`
 来源、版本及请求根名称不依赖登录状态，CLI、定时任务同样上报。
 `user.id` 继续仅从已验证的灵感账号上下文写入请求根，不由来源或固定名称推导。
 本改动不改变团队根 Span 生命周期，也不回写旧 Trace。
+
+## 灵感默认配置与复制反馈
+
+共用 `resources/config.yaml` 保持上游模板。灵感构建在全新初始化和原生模板迁移入口，通过 `resources/editions/linggan.yaml` 合成模板默认值；只有缺失用户字段才由模板补齐。已有 endpoint、exporter、运行模式开关、正文策略及 `record_answer_copies` 均优先；旧观测配置先由上游迁移，再补默认项。非灵感构建、AgentOS 部署和无关模板不应用此覆盖层。
+
+灵感默认启用 Agent/Team 的 OTLP gRPC 导出，端点 `https://trace.linggan.top:443`；保留此前正文与长度策略，并默认启用复制反馈。没有借此覆盖用户显式关闭或自定义 Collector 的设置。
+
+Gateway 的路由配置和 AgentServer 的对话采集配置分离。复制扩展优先接受显式观测配置；路由配置未提供观测段时，读取 Swarm 的有效对话配置，使用同一 exporter。复制事件继续只发送会话/消息标识和可关联的原 Trace 上下文，不发送复制正文；访问校验和仅本地方法注册保持有效。用户显式 `record_answer_copies: false` 时不注册复制上报方法。

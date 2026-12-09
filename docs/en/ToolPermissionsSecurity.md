@@ -108,6 +108,12 @@ When a tool call involves **paths outside the agent workspace**, `ExternalDirect
   - **Shell**: `bash`, `mcp_exec_command`, `create_terminal` (path extraction from command strings per rules).
   - **Path tools**: same set as in tiered path-tool matching (`read_file`, `write_file`, `list_dir`, `grep`, etc. — paths collected from arguments).
 
+With a Core version that provides POSIX path analysis, Smart approval can show explicit
+path candidates for a local shell, including targets reachable only after a prior
+directory change fails. Native FileGuard checks confirmed candidates. When structured
+analysis is unavailable, Smart approval marks the compatibility evidence incomplete.
+
+
 Configuring `approval_overrides` without `external_directory` may still result in `ask` on the external-directory dimension; they are commonly used together.
 
 ---
@@ -253,6 +259,8 @@ When a tool needs human confirmation, JiuwenMate sends an approval notice to the
 - Redelivery of an approval message cannot execute the operation twice or approve a later interruption.
 
 In Feishu and DingTalk groups, you may mention the employee before the command, for example `@employee approve APPROVAL_ID`. For a single call, `APPROVAL_ID` alone also approves that exact operation. `APPROVAL_ID TOOL_CALL_ID`, `approve TOOL_CALL_ID` or `TOOL_CALL_ID` select one call; a tool-only reference requires one unambiguous pending approval. If several employees have pending approvals, mention the intended employee or include the approval ID. Other employees do not send a “no pending approval” reply to an unaddressed group command. These shortcuts retain all initiator, application, conversation and expiry checks; cross-group disclosure still needs the owner's Web approval.
+
+Reference-only shortcuts are recognized only when the current initiator and route have a pending approval, the message matches a saved approval-reply record, or the platform confirms a mention of the receiving employee. Otherwise, text such as `123456abcdef` or `call-me-later` follows the normal business-message path, including group archiving.
 
 Group messages older than the employee's current readable-history boundary are ignored before they become tasks or approval decisions. If access is lost while an accepted request waits or resumes, the request ends with a specific permission/history notice, retained in its WorkSwarm request view even if delivery to the original channel fails. Ordinary group traffic refreshing membership verification does not itself revoke access.
 

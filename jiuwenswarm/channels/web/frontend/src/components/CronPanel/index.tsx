@@ -13,6 +13,7 @@ import { CRON_TEMPLATES, KNOWN_TARGET_KEYS, SELECTABLE_TARGET_KEYS } from './con
 import { isTeamCronModeValue } from './cronMode';
 import { cronModelPayloadFields } from './cronModelSelection';
 import { normalizeWakeOffsetSeconds } from './cronWakeOffset';
+import { createSubmitGuard } from './drawerSubmitGuard';
 import { cronExprToSchedule, summarizeSchedule } from './scheduleConvert';
 import StatusBadge, { BoldRingIcon, RunningIcon } from './StatusBadge';
 import ConfirmDialog from './ConfirmDialog';
@@ -172,6 +173,14 @@ const CRON_HISTORY_UI_ENABLED = false;
 // "执行记录"弹层首屏条数；点击"查看更多"按此步长向后端追加请求（offset 递增）
 const TRIGGERED_SESSIONS_PAGE_SIZE = 10;
 
+export type CronSelectSessionOptions = {
+  /**
+   * 任务推送渠道（对齐 CronJob.targets）。
+   * 无 cron live 时，非 web 渠道不乐观亮「任务执行」灯。
+   */
+  deliveryChannel?: string;
+};
+
 interface CronPanelProps {
   sessionId: string;
   onCreateViaChat: (initialInputValue: string) => void;
@@ -180,7 +189,11 @@ interface CronPanelProps {
    * 传 Session 对象（如"触发的会话"列表里已有完整数据）或直接传 session_id 字符串
    * （如立即执行返回的 session_id，还没有完整 Session 数据）。
    */
-  onSelectSession: (session: Session | string, seedUserMessage?: string) => void | Promise<void>;
+  onSelectSession: (
+    session: Session | string,
+    seedUserMessage?: string,
+    options?: CronSelectSessionOptions,
+  ) => void | Promise<void>;
 }
 
 type TabKey = 'list' | 'template' | 'history';
@@ -467,6 +480,14 @@ export default function CronPanel({ sessionId, onCreateViaChat, onSelectSession 
     | { mode: 'edit'; initial: CronTaskFormValue; jobId: string }
     | null
   >(null);
+
+  // 抽屉提交中标记：cron.job.create/update 走 WebSocket（超时上限 15s），期间"确认"按钮必须
+  // 禁用，否则慢响应窗口内重复点击会发出第二个独立请求，创建出两个同名任务（对齐
+  // HeartbeatPanel 的 drawer.submitting 机制）。tryBegin 同步拦截兜底同一事件循环内的
+  // 双击（state 置位要等下一次渲染才反映到 disabled），state 驱动按钮禁用态；
+  // 拦截语义抽在 drawerSubmitGuard.ts，由 tests/cronDrawerSubmitGuard.test.mjs 锁定。
+  const [drawerSubmitting, setDrawerSubmitting] = useState(false);
+  const drawerSubmitGuard = useRef(createSubmitGuard()).current;
 
   const [confirmState, setConfirmState] = useState<{ type: 'delete' | 'stop' | 'runNow'; job: CronTaskUI } | null>(
     null,
@@ -774,6 +795,17 @@ export default function CronPanel({ sessionId, onCreateViaChat, onSelectSession 
   const expiredCount = useMemo(() => jobs.filter((j) => jobStatusKey(j) === 'expired').length, [jobs]);
 
   async function handleCreateSubmit(value: CronTaskFormValue) {
+    if (!drawerSubmitGuard.tryBegin()) return;
+    setDrawerSubmitting(true);
+    try {
+      await submitCreate(value);
+    } finally {
+      drawerSubmitGuard.end();
+      setDrawerSubmitting(false);
+    }
+  }
+
+  async function submitCreate(value: CronTaskFormValue) {
     // 选中真实项目时以项目自身模式为准；未选项目时用当前定时任务有效模式（work/code）。
     const submittingWorkMode = value.workMode ?? activeWorkMode;
     try {
@@ -831,6 +863,17 @@ export default function CronPanel({ sessionId, onCreateViaChat, onSelectSession 
   }
 
   async function handleEditSubmit(jobId: string, value: CronTaskFormValue) {
+    if (!drawerSubmitGuard.tryBegin()) return;
+    setDrawerSubmitting(true);
+    try {
+      await submitEdit(jobId, value);
+    } finally {
+      drawerSubmitGuard.end();
+      setDrawerSubmitting(false);
+    }
+  }
+
+  async function submitEdit(jobId: string, value: CronTaskFormValue) {
     try {
       const patch = {
         name: value.name.trim(),
@@ -922,7 +965,11 @@ export default function CronPanel({ sessionId, onCreateViaChat, onSelectSession 
         useCronStore.getState().setLastRunSessionId(confirmState.job.id, result.session_id);
         try {
           const reused = result.reused_pending_session || result.awaiting_approval;
-          await onSelectSession(result.session_id, reused ? undefined : job.description || job.name);
+          await onSelectSession(
+            result.session_id,
+            reused ? undefined : job.description || job.name,
+            { deliveryChannel: job.deliveryChannel },
+          );
         } catch {
           throw new Error(t('cron.errors.sessionOpenFailed'));
         }
@@ -1934,6 +1981,7 @@ export default function CronPanel({ sessionId, onCreateViaChat, onSelectSession 
               if (drawer.mode === 'edit') void handleEditSubmit(drawer.jobId, value);
               else void handleCreateSubmit(value);
             }}
+            submitting={drawerSubmitting}
           />
         )}
 

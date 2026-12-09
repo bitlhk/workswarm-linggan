@@ -2,8 +2,8 @@ import './fixtures/browserEnvironment.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-const { useChatStore } = await import('../node_modules/.cache/history-restore-file-attach/chatStore.mjs');
-const { parseHistoryJsonFileToTimelinePreview } = await import('../node_modules/.cache/history-restore-file-attach/historyRestore.mjs');
+const { useChatStore } = await import('../node_modules/.cache/pending-question-history/chatStore.mjs');
+const { parseHistoryJsonFileToTimelinePreview } = await import('../node_modules/.cache/pending-question-history/historyRestore.mjs');
 globalThis.localStorage = globalThis.window.localStorage;
 const chat = () => useChatStore.getState();
 const messagesOf = (sessionId) => chat().getRuntime(sessionId).messages;
@@ -92,4 +92,3 @@ test('an answered live question cannot return as an unanswered history summary',
   seed(otherSession, questionHistory(otherSession, 'done'));
   assert.equal(messagesOf(otherSession).length, 1, 'request IDs are scoped to their own session');
 });
-

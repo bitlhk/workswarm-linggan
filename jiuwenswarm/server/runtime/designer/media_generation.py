@@ -2,16 +2,17 @@
 """Designer image / video generation on the shared generation backends.
 
 Design uses its own model choice from the multimodal catalogue
-(``generation_selection``), not the Settings > Agent tool switch or the single
+(``design_generation_selection``), not the Settings > Agent tool switch or the single
 model bound there. A process that has no catalogue yet still reads the
 ``VIDEO_GEN_*`` / ``VISUAL_GEN_*`` environment slots, so existing callers keep
 working before settings are migrated. Unlike the chat tool, a clip waits for
 its video job: the submit / check_video pair is polled here until the file is
 saved or the deadline passes.
 
-Only the vendor-native backends are driven (MiniMax, ModelArk, DashScope,
-vLLM-Omni): Design relies on reference images, which the OpenRouter path does
-not take.
+Vendor-native endpoints (MiniMax, ModelArk, DashScope, vLLM-Omni) use their own
+backends; an OpenRouter endpoint (https://openrouter.ai/api/v1) is driven through
+``gen_toolkits.OPENROUTER``, which carries the reference images Design relies on.
+Any other endpoint is reported by ``generation_problem`` before generation starts.
 """
 
 from __future__ import annotations
@@ -51,6 +52,14 @@ _VLLM_OMNI_VIDEO_TIMEOUT_SECONDS = 7200.0
 _IMAGE_TOOL_TIMEOUT_SECONDS = 1200.0
 _SAVED_TO = re.compile(r"^Saved to: (.+)$", re.MULTILINE)
 _PENDING_JOB = re.compile(r"^Video job (\S+) (?:submitted and still|is still) ")
+_OPENROUTER_HOST = re.compile(r"(^|\.)openrouter\.ai$", re.IGNORECASE)
+
+
+def _is_openrouter(protocol: str, api_base: str) -> bool:
+    """True when the slot is saved as OpenRouter or points at an openrouter.ai host."""
+    if protocol.strip().lower() == gen_toolkits.OPENROUTER:
+        return True
+    return bool(_OPENROUTER_HOST.search(urlparse(api_base).hostname or ""))
 
 
 @dataclass(frozen=True)
@@ -60,6 +69,7 @@ class SlotSettings:
     api_key: str
     api_base: str
     model: str
+    # A native backend or gen_toolkits.OPENROUTER; None for an unsupported or missing endpoint.
     backend: str | None
 
     @property
@@ -75,22 +85,29 @@ _CAPABILITY: dict[Kind, str] = {"image": "visual_gen", "video": "video_gen"}
 def _env_slot_settings(kind: Kind) -> SlotSettings:
     prefix = _ENV_PREFIX[kind]
     api_base = os.environ.get(f"{prefix}_API_BASE", "").strip()
+    backend = gen_toolkits.detect_backend(f"{prefix}_PROTOCOL", api_base)
+    if backend is None and api_base and _is_openrouter(os.environ.get(f"{prefix}_PROTOCOL", ""), api_base):
+        backend = gen_toolkits.OPENROUTER
     return SlotSettings(
         api_key=os.environ.get(f"{prefix}_API_KEY", "").strip(),
         api_base=api_base,
         model=os.environ.get(f"{prefix}_MODEL_NAME", "").strip(),
-        backend=gen_toolkits.detect_backend(f"{prefix}_PROTOCOL", api_base),
+        backend=backend,
     )
 
 
 def _slot_from_model(model: dict) -> SlotSettings:
     connection = model.get("connection") if isinstance(model.get("connection"), dict) else {}
     api_base = str(connection.get("api_base") or "").strip()
+    protocol = str(connection.get("protocol") or "")
+    backend = gen_toolkits.backend_from_protocol(protocol, api_base)
+    if backend is None and api_base and _is_openrouter(protocol, api_base):
+        backend = gen_toolkits.OPENROUTER
     return SlotSettings(
         api_key=str(connection.get("api_key") or "").strip(),
         api_base=api_base,
         model=str(connection.get("model_name") or "").strip(),
-        backend=gen_toolkits.backend_from_protocol(str(connection.get("protocol") or ""), api_base),
+        backend=backend,
     )
 
 
@@ -100,7 +117,7 @@ def slot_settings(kind: Kind) -> SlotSettings:
     A stored multimodal catalogue wins, including when the agent tool for that
     modality is switched off. Without a catalogue, the environment slot remains.
     """
-    from jiuwenswarm.server.runtime.designer.generation_selection import catalogue_generation_model
+    from jiuwenswarm.common.design_generation_selection import catalogue_generation_model
 
     found = catalogue_generation_model(_CAPABILITY[kind])
     if not found.present:
@@ -137,7 +154,7 @@ def image_tool_timeout_seconds() -> float:
 
 def _catalogue_has_model(kind: Kind) -> bool | None:
     """True/False when a catalogue exists, None when Design still uses the env slot."""
-    from jiuwenswarm.server.runtime.designer.generation_selection import catalogue_generation_model
+    from jiuwenswarm.common.design_generation_selection import catalogue_generation_model
 
     found = catalogue_generation_model(_CAPABILITY[kind])
     if not found.present:
@@ -158,8 +175,9 @@ def _endpoint_problem(kind: Kind, settings: SlotSettings, where: str) -> str | N
         return f"{label} is not configured: set the API URL, API key and model in Settings > {where}."
     if settings.backend is None:
         return (
-            f"{label} for Design needs a MiniMax, BytePlus ModelArk / Volcengine, Alibaba DashScope or "
-            f"vLLM-Omni endpoint; {settings.api_base} is not one of them. Change it in Settings > {where}."
+            f"{label} for Design needs a MiniMax, BytePlus ModelArk / Volcengine, Alibaba DashScope, "
+            f"vLLM-Omni or OpenRouter endpoint; {settings.api_base} is not one of them. "
+            f"Change it in Settings > {where}."
         )
     return None
 

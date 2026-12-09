@@ -35,7 +35,7 @@ def attribute_session_project(
     visible_project_ids: set[str],
     removed_project_ids: set[str] = frozenset(),
 ) -> str:
-    """Return the owning project ID, ``""`` for a removed project, or the default.
+    """Return the owning project ID, ``""`` for a removed project or a client app's conversation, or the default.
 
     Removed (hidden) projects keep their sessions on disk, but those sessions
     must not surface: returning ``""`` makes every caller skip them instead of
@@ -43,6 +43,10 @@ def attribute_session_project(
     record is missing entirely, or that carry no ``project_id`` at all, still
     fall back to the default project so legacy metadata stays readable.
     """
+    from jiuwenswarm.server.client_attachments.registry import conversation_app
+
+    if conversation_app(metadata) is not None:
+        return ""
     project_id = str(metadata.get("project_id") or "")
     if project_id:
         if project_id in visible_project_ids:
@@ -167,36 +171,34 @@ def load_project_info(params: dict[str, Any]) -> tuple[dict[str, Any] | None, st
     if not project_id:
         return None, "project_id is required", "BAD_REQUEST"
 
-    all_projects = project_store.list_projects(include_hidden=True, cache_bust=True)
-    visible_project_ids, removed_project_ids = split_project_ids(all_projects)
-    stats: dict[str, Any] = {
-        "session_count": 0,
-        "last_message_at": None,
-        "last_user_message_at": None,
-    }
-    for session in collect_all_sessions_metadata():
-        if session.get("channel_id") != "web" or session.get("pinned") or session.get("cron_id"):
-            continue
-        if attribute_session_project(
-            session, visible_project_ids, removed_project_ids
-        ) != project_id:
-            continue
-        stats["session_count"] += 1
-        for key in ("last_message_at", "last_user_message_at"):
-            value = session.get(key)
-            if isinstance(value, (int, float)) and not isinstance(value, bool):
-                if stats[key] is None or value > stats[key]:
-                    stats[key] = value
+    default_id = project_id if is_default_project_id(project_id) else None
+    project = None
+    if default_id is None:
+        project = project_store.get_project_by_id(project_id, cache_bust=True)
+        if project is None or (project.hidden and not params.get("include_hidden")):
+            return None, "project not found", "NOT_FOUND"
 
-    if is_default_project_id(project_id):
-        info = project_info_payload(None, default_id=project_id, stats=stats)
-        return {"project": info, **info}, None, None
+    stats = None
+    if params.get("include_session_stats") is not False:
+        all_projects = project_store.list_projects(include_hidden=True, cache_bust=True)
+        visible_project_ids, removed_project_ids = split_project_ids(all_projects)
+        stats = {"session_count": 0, "last_message_at": None, "last_user_message_at": None}
+        for session in collect_all_sessions_metadata():
+            if session.get("channel_id") != "web" or session.get("pinned") or session.get("cron_id"):
+                continue
+            if attribute_session_project(
+                session, visible_project_ids, removed_project_ids
+            ) != project_id:
+                continue
+            stats["session_count"] += 1
+            for key in ("last_message_at", "last_user_message_at"):
+                value = session.get(key)
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    previous = stats.get(key)
+                    if previous is None or value > previous:
+                        stats[key] = value
 
-    include_hidden = bool(params.get("include_hidden"))
-    project = project_store.get_project_by_id(project_id, cache_bust=True)
-    if project is None or (project.hidden and not include_hidden):
-        return None, "project not found", "NOT_FOUND"
-    info = project_info_payload(project, stats=stats)
+    info = project_info_payload(project, default_id=default_id, stats=stats)
     return {"project": info, **info}, None, None
 
 
@@ -293,6 +295,16 @@ def _session_matches_requested_work_mode(session: dict[str, Any], raw_work_mode:
     return actual == requested
 
 
+def _session_recency_key(session: dict[str, Any]) -> tuple[float, str]:
+    """Deterministic recency key: timestamp, then ``session_id`` as tiebreaker.
+
+    Sessions sharing the same timestamp (e.g. second-level precision or bursts
+    of ``run_now``) must keep a stable order across paginated requests, so
+    ``limit``/``offset`` pages are always consistent slices of one ordering.
+    """
+    return _last_user_message_ts(session), str(session.get("session_id") or "")
+
+
 def load_project_sessions(
     params: dict[str, Any], _user_id: str
 ) -> tuple[dict[str, Any] | None, str | None, str | None]:
@@ -318,7 +330,7 @@ def load_project_sessions(
         if not _session_matches_requested_work_mode(session, params.get("work_mode")):
             continue
         matched.append(session)
-    matched.sort(key=_last_user_message_ts, reverse=True)
+    matched.sort(key=_session_recency_key, reverse=True)
     total = len(matched)
     page = matched[offset:offset + limit] if limit is not None else matched[offset:]
     return {
@@ -396,7 +408,7 @@ def load_project_cron_sessions(
         ):
             continue
         matched.append(session)
-    matched.sort(key=_last_user_message_ts, reverse=True)
+    matched.sort(key=_session_recency_key, reverse=True)
     total = len(matched)
     page = matched[offset:offset + limit] if limit is not None else matched[offset:]
     return {

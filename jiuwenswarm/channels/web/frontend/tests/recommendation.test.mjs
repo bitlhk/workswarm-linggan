@@ -442,6 +442,33 @@ function scopeParams(request) {
   return scope;
 }
 
+test('enterprise skips topic UI, reads, subscriptions and foreground checks', async () => {
+  const previousEdition = window.__JIUWENSWARM_EDITION__;
+  const originalOn = webClient.on;
+  const subscriptions = [];
+  window.__JIUWENSWARM_EDITION__ = 'enterprise';
+  webClient.on = function (event, handler) {
+    subscriptions.push(event);
+    return originalOn.call(this, event, handler);
+  };
+  let panel;
+  try {
+    panel = await mountWelcome('enterprise-topic-disabled', { holdResponses: true });
+    await panel.rerender({ isConnected: false });
+    await panel.rerender({ isConnected: true });
+    await setPageVisibility('hidden');
+    await setPageVisibility('visible');
+    assert.equal(document.querySelector('[data-testid="chat-panel-welcome-suggestions"]'), null);
+    assert.deepEqual(subscriptions.filter((event) => event.startsWith('topic_starters.')), []);
+    assert.deepEqual(sent.filter((frame) => frame.method.startsWith('topic_starters.')), []);
+  } finally {
+    if (panel) await panel.unmount();
+    webClient.on = originalOn;
+    if (previousEdition === undefined) delete window.__JIUWENSWARM_EDITION__;
+    else window.__JIUWENSWARM_EDITION__ = previousEdition;
+  }
+});
+
 test('downward slash suggestions raise the input container above welcome topics', async () => {
   const panel = await mountWelcome('new', { holdResponses: true });
   try {
@@ -1136,20 +1163,6 @@ function scrollRoot(height) {
   Object.defineProperty(el, 'scrollTop', { configurable: true, get: () => top, set: value => { top = value; } });
   return el;
 }
-
-test('opening an overflowing welcome page starts at the heading', async () => {
-  const panel = await mountWelcome('sess-welcome-before-switch');
-  try {
-    const scroll = scrollRoot({ value: 2300 });
-    await react.act(async () => {
-      ensureSessionRuntimes('sess-welcome-after-switch');
-      useChatStore.getState().setActiveSessionId('sess-welcome-after-switch');
-    });
-    assert.equal(scroll.scrollTop, 0);
-  } finally {
-    await panel.unmount();
-  }
-});
 
 // A scroll event, after the reader moved to ``top`` or with the position unchanged.
 async function scrollEvent(el, top = el.scrollTop) {

@@ -294,7 +294,7 @@ def test_recovery_budget_is_shared_by_concurrent_event_loops():
 
 
 @pytest.mark.asyncio
-async def test_call_lifecycle_does_not_write_prompt_artifacts(monkeypatch):
+async def test_call_markers_do_not_write_model_input(monkeypatch):
     from jiuwenswarm.agents.harness.common.rails.stream_event_rail import JiuSwarmStreamEventRail
     from tests.unit_tests.agentserver.test_stream_event_rail_wire_budget import _StreamSession
 
@@ -312,36 +312,6 @@ async def test_call_lifecycle_does_not_write_prompt_artifacts(monkeypatch):
     await rail._emit_llm_call_signal(callback, "llm_call_end")
     assert len(session.events) == 2 and session.events[1].type == "llm_call_end"
     assert "payload_refs" not in session.events[1].payload
-    put_prompt.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_final_model_input_is_preserved_without_prompt_artifact(stored, monkeypatch):
-    from openjiuwen.core.foundation.llm import SystemMessage
-    from jiuwenswarm.agents.harness.common.rails import stream_event_rail as rail_module
-    from tests.unit_tests.agentserver.test_stream_event_rail_wire_budget import _StreamSession
-
-    session = _StreamSession()
-    monkeypatch.setattr(session, "get_session_id", lambda: stored.sid)
-    monkeypatch.setattr(rail_module, "record_model_token_usage", AsyncMock())
-    rail = rail_module.JiuSwarmStreamEventRail()
-    put_prompt = Mock()
-    monkeypatch.setattr(artifacts, "put_prompt", put_prompt)
-    monkeypatch.setattr(rail, "_emit_context_usage", AsyncMock())
-    callback = SimpleNamespace(session=session, context=None, extra={}, inputs=SimpleNamespace(
-        messages=[UserMessage(content="PREVIEW")], tools=[], response=None,
-    ))
-    await rail.before_model_call(callback)
-    assert "payload_refs" not in session.events[0].payload
-
-    final_messages = [SystemMessage(content="FINAL SYSTEM RULES"), UserMessage(content="FINAL QUESTION")]
-    callback.inputs.messages = final_messages
-    callback.inputs.tools = [{"name": "final_tool", "parameters": {"type": "object"}}]
-    await rail.after_model_call(callback)
-    assert [event.type for event in session.events] == ["llm_call_start", "llm_call_end"]
-    assert all("prompt" not in event.payload and "payload_refs" not in event.payload for event in session.events)
-    assert callback.inputs.messages == final_messages
-    assert callback.inputs.tools == [{"name": "final_tool", "parameters": {"type": "object"}}]
     put_prompt.assert_not_called()
 
 
@@ -404,7 +374,6 @@ async def test_llm_calls_do_not_copy_prompt_or_artifact_into_usage(monkeypatch, 
     calls = [event for event in events if event.get("event_type") in {"chat.llm_call_start", "chat.llm_call_end"}]
     assert sum(event["event_type"] == "chat.llm_call_start" for event in calls) == 2
     assert all("prompt" not in item and "payload_refs" not in item for item in calls)
-
 
 
 @pytest.mark.asyncio

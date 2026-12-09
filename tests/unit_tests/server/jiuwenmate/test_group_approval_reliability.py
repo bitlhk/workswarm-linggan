@@ -45,6 +45,18 @@ async def test_permission_references_resume_the_exact_owned_operation(tmp_path, 
     )
     assert repository.get(approval.approval_id).decision == "approve"
     assert "已批准" in send.await_args.args[0]["text"]
+    assert not repository.for_route(
+        state.record.namespace_id, state.record.agent_id, principal_ref=state.record.access.principal_ref,
+        channel="feishu", target_id="conversation-1", app_id="app-feishu",
+    )
+    send.reset_mock()
+    assert await handler.handle(
+        text.format(id=approval.approval_id), namespace_id=state.record.namespace_id,
+        agent_id=state.record.agent_id, access=state.record.access, channel="feishu",
+        target_id="conversation-1", app_id="app-feishu", source_message_id="decision-1",
+        is_direct_message=False, receiver_bot_mentioned=text.startswith("@"),
+    )
+    assert "无需重复确认" in send.await_args.args[0]["text"]
 
 
 async def test_an_unaddressed_bot_without_a_pending_operation_stays_quiet(tmp_path):
@@ -59,6 +71,69 @@ async def test_an_unaddressed_bot_without_a_pending_operation_stays_quiet(tmp_pa
     )
     decide.assert_not_awaited()
     send.assert_not_awaited()
+
+
+@pytest.mark.parametrize("text", ["123456abcdef", "123456ABCDEF", "call-me-later", "call_note"])
+@pytest.mark.parametrize("is_direct_message", [False, True])
+async def test_reference_shaped_business_messages_without_control_context(tmp_path, text, is_direct_message):
+    repository = PermissionApprovalRepository(tmp_path / "agents.sqlite3")
+    state, _ = paused_request(channel="feishu", app_id="app-feishu")
+    decide, send = AsyncMock(), AsyncMock()
+    handler = IMPermissionReplies(repository, decide=decide, send=send)
+    identity = dict(namespace_id=state.record.namespace_id, agent_id=state.record.agent_id,
+                    channel="feishu", app_id="app-feishu", target_id="conversation-1")
+    assert not await handler.handle(
+        text, access=state.record.access, source_message_id="business-reference",
+        is_direct_message=is_direct_message, **identity,
+    )
+    decide.assert_not_awaited()
+    send.assert_not_awaited()
+    assert repository.reply_approval(
+        **identity, principal_ref=state.record.access.principal_ref, message_id="business-reference",
+    ) is None
+
+
+@pytest.mark.parametrize("text", ["123456abcdef", "call-me-later"])
+@pytest.mark.parametrize("context", ["mentioned", "replay"])
+async def test_reference_control_context_without_pending_still_consumes_the_reply(tmp_path, text, context):
+    repository = PermissionApprovalRepository(tmp_path / "agents.sqlite3")
+    state, _ = paused_request(channel="feishu", app_id="app-feishu")
+    identity = dict(namespace_id=state.record.namespace_id, agent_id=state.record.agent_id,
+                    channel="feishu", app_id="app-feishu", target_id="conversation-1")
+    if context == "replay":
+        repository.reply_approval(
+            **identity, principal_ref=state.record.access.principal_ref, message_id="old-control", approval_id="",
+        )
+    decide, send = AsyncMock(), AsyncMock()
+    handler = IMPermissionReplies(repository, decide=decide, send=send)
+    assert await handler.handle(
+        text, access=state.record.access, source_message_id="old-control", is_direct_message=False,
+        receiver_bot_mentioned=context == "mentioned", **identity,
+    )
+    decide.assert_not_awaited()
+    if context == "mentioned":
+        send.assert_awaited_once()
+
+
+@pytest.mark.parametrize("text", ["123456abcdef", "123456ABCDEF", "call-me-later"])
+async def test_feishu_reference_shaped_business_messages_reach_the_group_archive(tmp_path, text):
+    from tests.unit_tests.gateway.test_persistent_group_fanout import (
+        _Host, _binding, _event, NS, NOW as FEISHU_NOW,
+    )
+
+    host = _Host(tmp_path)
+    agent_id = host.connected("小九", "app-dev")
+    host.manager._thinking_notice_sender = AsyncMock()
+    event = _event(text=text, receiver_bot_mentioned=False, mention_ids=(), reply_to=None)
+    await host.start()
+    try:
+        await host.fanout([_binding("app-dev", agent_id)]).handle(event)
+        group = host.groups.resolve(NS, "feishu", event.chat_id, now=FEISHU_NOW)
+        archived, = host.manager.group_archive.current_messages(NS, group.group_chat_id, (event.message_id,))
+        assert archived.status != "unavailable" and archived.text == text
+        host.manager._thinking_notice_sender.assert_not_awaited()
+    finally:
+        await host.close()
 
 
 async def test_normal_message_observation_does_not_revoke_a_group_read(records):
@@ -490,7 +565,9 @@ async def test_id_only_reply_retains_all_identity_boundaries(tmp_path, field, va
     principal = args.pop("principal_ref")
     decide = AsyncMock()
     handler = IMPermissionReplies(repository, decide=decide, send=AsyncMock())
-    await handler.handle(approval.approval_id, access=replace(state.record.access, principal_ref=principal),
-                         source_message_id="foreign-reference", is_direct_message=False, **args)
+    assert not await handler.handle(
+        approval.approval_id, access=replace(state.record.access, principal_ref=principal),
+        source_message_id="foreign-reference", is_direct_message=False, **args,
+    )
     decide.assert_not_awaited()
     assert repository.get(approval.approval_id).status == "pending"

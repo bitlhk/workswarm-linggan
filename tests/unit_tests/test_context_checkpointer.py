@@ -2,6 +2,7 @@
 import asyncio
 import copy
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -15,32 +16,50 @@ from tests.unit_tests.test_context_snapshots import stored, user, save, native_s
 
 
 @pytest.mark.asyncio
-async def test_ready_checkpointer_recovers_state_after_runner_replaces_factory(tmp_path, monkeypatch):
-    from openjiuwen.core.session.agent import create_agent_session
-    from openjiuwen.core.session.checkpointer import CheckpointerFactory
-    from openjiuwen.core.session.checkpointer.inmemory import InMemoryCheckpointer
-    from openjiuwen.core.single_agent import AgentCard
-    from jiuwenswarm.runtime import checkpointer
+@pytest.mark.parametrize("changed", ["none", "native", "context", "history", "reference"])
+async def test_tool_checkpoint_proves_only_the_same_recovery_boundary(stored, monkeypatch, changed):
+    await native_session(stored, monkeypatch)
+    stored.write([user("old")])
+    engine = await save(stored, [UserMessage(content="question"), ToolMessage(content="answer", tool_call_id="tool")])
+    proof = await snapshots.save_context_snapshot(
+        context_engine=engine, session=stored.session, capture_proof=True, source="after_react_iteration",
+    )
+    assert isinstance(proof, snapshots.CheckpointProof)
+    if changed == "native":
+        stored.session.update_state({"permission": {"pending": True}})
+    elif changed == "context":
+        engine.get_context(session_id=stored.sid).get_messages()[-1].content = "edited in place"
+    elif changed == "history":
+        stored.write([user("old"), user("new")])
+    elif changed == "reference":
+        (snapshots.snapshot_directory(stored.sid) / proof.reference["file"]).unlink()
+    assert await snapshots.matches_committed_checkpoint(engine, stored.session, proof) == (changed == "none")
 
-    monkeypatch.setattr(CheckpointerFactory, "_default_checkpointer", None)
-    monkeypatch.setattr(checkpointer, "_PERSISTENT_CHECKPOINTER_READY", False)
-    monkeypatch.setattr(checkpointer, "_shared_checkpointer", None)
-    monkeypatch.setattr(checkpointer, "get_checkpoint_dir", lambda: tmp_path / "checkpoint")
-    card = AgentCard(id="checkpoint-reuse", name="checkpoint-reuse")
-    try:
-        await checkpointer.ensure_persistent_checkpointer()
-        session = create_agent_session(session_id="ready-store", card=card)
-        await session.pre_run(inputs=None)
-        session.update_state({"committed_round": "survives-runner-restart"})
-        await session.commit()
 
-        CheckpointerFactory.set_default_checkpointer(InMemoryCheckpointer())
-        await checkpointer.ensure_persistent_checkpointer()
-        restored = create_agent_session(session_id="ready-store", card=card)
-        await restored.pre_run(inputs=None)
-        assert restored.get_state("committed_round") == "survives-runner-restart"
-    finally:
-        await checkpointer.close_persistent_checkpointer()
+@pytest.mark.asyncio
+async def test_model_rail_reuses_tool_checkpoint_once(stored, monkeypatch):
+    from jiuwenswarm.agents.harness.common.rails.stream_event_rail import JiuSwarmStreamEventRail
+
+    _, delegate = await native_session(stored, monkeypatch)
+    stored.write([user("old")])
+    engine = await save(stored, [UserMessage(content="question")])
+    context = engine.get_context(session_id=stored.sid)
+    rail = JiuSwarmStreamEventRail()
+    rail._deep_agent = SimpleNamespace(react_agent=SimpleNamespace(context_engine=engine))
+    rail._main_sessions[stored.sid] = stored.session
+    ctx = SimpleNamespace(
+        context=context, session=stored.session, inputs=SimpleNamespace(tools=[]),
+        extra={rail._SID_KEY: stored.sid},
+    )
+    monkeypatch.setattr(rail, "_emit_llm_call_signal", AsyncMock())
+    commit = AsyncMock(wraps=delegate.post_agent_execute)
+    monkeypatch.setattr(delegate, "post_agent_execute", commit)
+
+    await rail.after_react_iteration(ctx)
+    await rail.before_model_call(ctx)
+    assert commit.await_count == 1
+    await rail.before_model_call(ctx)
+    assert commit.await_count == 2
 
 
 @pytest.mark.asyncio

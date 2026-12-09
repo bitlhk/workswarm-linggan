@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
@@ -16,9 +15,6 @@ from typing import Any
 from jiuwenswarm.agents.harness.common.recommendation import (
     topic_history as history,
 )
-from jiuwenswarm.agents.harness.common.recommendation.topic_history import (
-    load_latest_history_state,
-)
 from jiuwenswarm.agents.harness.common.recommendation.topic_model import (
     ArkBackgroundConfig,
     build_ark_stage_invoker,
@@ -26,36 +22,26 @@ from jiuwenswarm.agents.harness.common.recommendation.topic_model import (
     provider_invocation_context,
 )
 from jiuwenswarm.agents.harness.common.recommendation.topic_pool import (
-    BackgroundGenerationCoordinator,
     BackgroundGenerationResult,
-    PAYLOAD_VERSION,
     POLICY_ID,
-    build_generation_trigger_key,
-    build_serving_compatibility_key,
     find_exact_pool_card,
-    read_starter_pool,
 )
 from jiuwenswarm.agents.harness.common.recommendation.topic_sources import (
-    ArkFixedStarterRankingAdapter,
     FetchFn,
     corpus_version_for_language,
-    I3_RETRIEVAL_PROMPT_VERSION,
     RankedInterest,
     RankedInterest as CorpusRankedInterest,
-    RETRIEVAL_CONFIG_VERSION,
     SearchFn,
     SourceClassifier,
     StarterHit,
     default_fetch,
     default_search,
     default_source_classifier,
-    ground_candidates,
-    load_fixed_starter_corpus,
-    retrieve_fixed_starters,
 )
 from jiuwenswarm.agents.harness.common.recommendation.topic_starter import (
     TopicStarterStore,
 )
+
 
 def _corpus_version() -> str:
     """The prepare lane follows the same UI-language corpus as the product lane."""
@@ -618,7 +604,7 @@ class TopicPreparePipeline:
 
         async def invoke_stage(stage: str, system_prompt: str, payload: str) -> Any:
             nonlocal provider_unavailable
-            attempt_id = await asyncio.to_thread(audit.record, "ark", stage)
+            attempt_id = audit.record("ark", stage)
             try:
                 with provider_invocation_context(host_attempt_id=attempt_id):
                     return await base_invoke_stage(stage, system_prompt, payload)
@@ -648,13 +634,9 @@ class TopicPreparePipeline:
                 else "state_refresh_failed"
             )
         if outcome.status == "ok":
-            state = (
-                outcome.state
-                or await asyncio.to_thread(
-                    history.load_latest_history_state, self.store,
-                )
-                or {}
-            )
+            state = outcome.state or await asyncio.to_thread(
+                history.load_latest_history_state, self.store
+            ) or {}
             ledger = state.get("history_ledger")
             if isinstance(ledger, dict) and not history.active_ledger_behaviors(ledger):
                 return "no_eligible_history"
@@ -672,8 +654,7 @@ class TopicPreparePipeline:
                 )
             )
             try:
-                await asyncio.to_thread(
-                    persist_state_maintenance_receipt,
+                persist_state_maintenance_receipt(
                     self.store,
                     state,
                     refresh_reason=refresh_reason,

@@ -124,3 +124,27 @@ test('silent refresh replaces the list when only the cache metadata changes', as
   assert.notEqual(freshList, staleList);
   assert.equal(freshList.cache.state, 'fresh');
 });
+
+test('silent refresh replaces the list when only tags change', async () => {
+  useConnectorStore.setState({
+    builtinConnectors: [],
+    myConnectors: [],
+    connectors: [],
+    detailCache: {},
+    busyMap: {},
+    isLoading: false,
+    error: null,
+    successMessage: null,
+    noticeMessage: null,
+  });
+
+  globalThis.__connectorApiStub.list = async () => [summary({ tags: ['old'] })];
+  await useConnectorStore.getState().loadList('builtin', { silent: true });
+  const firstList = useConnectorStore.getState().builtinConnectors;
+
+  globalThis.__connectorApiStub.list = async () => [summary({ tags: ['new'] })];
+  await useConnectorStore.getState().loadList('builtin', { silent: true });
+  const nextList = useConnectorStore.getState().builtinConnectors;
+  assert.notEqual(nextList, firstList);
+  assert.deepEqual(nextList[0].tags, ['new']);
+});

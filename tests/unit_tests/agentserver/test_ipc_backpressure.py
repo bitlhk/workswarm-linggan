@@ -531,6 +531,85 @@ async def _traffic(supervisor, gateway, client, frames):
 
 @pytest.mark.asyncio
 @pytest.mark.slow
+@pytest.mark.parametrize("method", [
+    "project.list", "project.get_cron_sessions", "session.list", "session.get_metadata",
+])
+async def test_slow_front_query_keeps_real_worker_stream_consuming(tmp_path, monkeypatch, method):
+    import psutil
+    from websockets.asyncio.client import connect
+
+    from jiuwenswarm.server.control.repositories import project_repository, session_repository
+    from jiuwenswarm.server.front.admission import ExecutionAdmission
+    from jiuwenswarm.server.front.router import MethodRouter
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_project(*_args):
+        started.set()
+        release.wait(20)
+        return {"projects": [], "sessions": [], "total": 0}, None, None
+
+    def slow_sessions(limit=20, offset=0):
+        started.set()
+        release.wait(20)
+        return [], 0
+
+    def slow_metadata(*_args, **_kwargs):
+        started.set()
+        release.wait(20)
+        return {"session_id": "ipc-pressure"}
+
+    monkeypatch.setattr(project_repository, "load_project_list", slow_project)
+    monkeypatch.setattr(project_repository, "load_project_cron_sessions", slow_project)
+    monkeypatch.setattr(session_repository, "get_all_sessions_metadata", slow_sessions)
+    monkeypatch.setattr(session_repository, "get_session_metadata", slow_metadata)
+    async with _worker("normal", tmp_path, monkeypatch) as (supervisor, process):
+        pid = supervisor.worker_pid
+        created = psutil.Process(pid).create_time()
+        router = MethodRouter(supervisor._readiness, ExecutionAdmission(supervisor._readiness))
+
+        class QuerySocket:
+            async def send(self, _value):
+                pass
+
+        request = AgentRequest(request_id="slow-list", channel_id="web",
+            req_method=ReqMethod(method), session_id="ipc-pressure",
+            params={"project_id": "default", "session_id": "ipc-pressure"})
+        query = None
+        async with _gateway(supervisor) as (url, gateway, attached):
+            async with connect(url, max_size=None) as client:
+                await asyncio.wait_for(attached.wait(), 2)
+                traffic = asyncio.create_task(_traffic(supervisor, gateway, client, 320))
+                try:
+                    await asyncio.sleep(0.05)
+                    query = asyncio.create_task(router.dispatch(QuerySocket(), request, asyncio.Lock()))
+                    async with asyncio.timeout(2):
+                        while not started.is_set():
+                            await asyncio.sleep(0.005)
+                    assert not query.done(), "The Front query blocked its own event loop"
+                    await traffic
+                    assert not query.done(), "Streaming must finish while the query is still pending"
+                    assert supervisor.worker_pid == pid
+                    assert psutil.Process(pid).create_time() == created
+                    assert supervisor._restart_count == 0
+                    assert not supervisor._fatal
+                finally:
+                    release.set()
+                    traffic.cancel()
+                    await asyncio.gather(traffic, return_exceptions=True)
+                    if query is not None:
+                        await query
+    assert process.returncode == 0
+    (tmp_path / "acceptance.json").write_text(json.dumps({
+        "method": method, "worker_pid": pid, "worker_created": created,
+        "same_worker": True, "ordered_frames_while_query_pending": 320,
+        "worker_restarts": 0, "worker_exit_code": process.returncode,
+    }, indent=2), encoding="utf-8")
+
+
+@pytest.mark.asyncio
+@pytest.mark.slow
 @pytest.mark.skipif(os.name != "nt", reason="inject a raw Windows pipe frame")
 async def test_real_worker_reconnects_after_invalid_frame(tmp_path, monkeypatch):
     from websockets.asyncio.client import connect as ws_connect
@@ -607,7 +686,8 @@ async def test_real_worker_survives_blocked_logging_and_exits_before_sink_recove
                 assert first["first_seconds"] < 2
                 assert first["log_thread"] == "worker-log-writer"
                 await asyncio.sleep(31)
-                assert supervisor._last_rx > began + 25
+                pong = await supervisor._conn.probe_heartbeat(3, correlated=True)
+                assert pong.state == "received" and pong.received_at > began + 25
                 assert supervisor._restart_count == 0
                 assert supervisor.worker_pid == pid and process.returncode is None
                 final = json.loads(await asyncio.wait_for(receive_business_frame(client), 10))
@@ -680,7 +760,8 @@ async def test_real_worker_survives_busy_pools_timeout_and_reconnect(
                     await _traffic(supervisor, gateway, client, 200)
                     await asyncio.sleep(max(0, 36 - (time.monotonic() - started)))
                     assert all(not blocker.done() for blocker in blockers)
-                    assert supervisor._last_rx > started + 25
+                    pong = await supervisor._conn.probe_heartbeat(3, correlated=True)
+                    assert pong.state == "received" and pong.received_at > started + 25
                     assert (
                         supervisor._restart_count == 0 and supervisor.worker_pid == pid
                     )
@@ -1091,6 +1172,8 @@ async def test_real_abnormal_exit_keeps_exception_traceback(
         async with _gateway(supervisor) as (url, gateway, attached):
             async with ws_connect(url) as client:
                 await asyncio.wait_for(attached.wait(), 2)
+                pid = supervisor.worker_pid
+                assert pid is not None
                 await asyncio.wait_for(
                     supervisor.dispatch_parsed_request(
                         gateway["ws"],
@@ -1105,7 +1188,10 @@ async def test_real_abnormal_exit_keeps_exception_traceback(
         assert "Traceback" in stderr and "WorkerForceExit" in stderr
         assert "injected diagnostic exit" in stderr
         assert "fatal exit" in stderr
-        assert f"[Worker stderr pid={supervisor.worker_pid}]" not in caplog.text
+        diagnostic = process.diagnostic_path.read_text(encoding="utf-8")
+        assert "WorkerForceExit" in diagnostic and "injected diagnostic exit" in diagnostic
+        assert "Traceback" in diagnostic and f"pid={pid}" in diagnostic
+        assert f"[Worker stderr pid={pid}]" not in caplog.text
         (tmp_path / "acceptance.json").write_text(
             json.dumps(
                 {
@@ -1174,7 +1260,7 @@ async def test_event_loop_lag_dump_is_bounded_and_omits_queue_payload(
     assert "ASYNCIO TASKS" in text and "THREAD STACKS" in text
     assert (
         text.index("THREAD STACKS")
-        < text.index("in dump_runtime_state")
+        < text.index("PYTHON STACK TRACE")
         < text.index("ASYNCIO TASKS")
     )
     assert "DO_NOT_COPY_BUSINESS_PAYLOAD" not in text
@@ -1237,83 +1323,3 @@ async def test_real_websocket_send_backpressure_reports_send_timeout(
                     ),
                     encoding="utf-8",
                 )
-
-
-@pytest.mark.asyncio
-@pytest.mark.slow
-@pytest.mark.parametrize("method", [
-    "project.list", "project.get_cron_sessions", "session.list", "session.get_metadata",
-])
-async def test_slow_front_query_keeps_real_worker_stream_consuming(tmp_path, monkeypatch, method):
-    import psutil
-    from websockets.asyncio.client import connect
-
-    from jiuwenswarm.server.control.repositories import project_repository, session_repository
-    from jiuwenswarm.server.front.admission import ExecutionAdmission
-    from jiuwenswarm.server.front.router import MethodRouter
-
-    started = threading.Event()
-    release = threading.Event()
-
-    def slow_project(*_args):
-        started.set()
-        release.wait(20)
-        return {"projects": [], "sessions": [], "total": 0}, None, None
-
-    def slow_sessions(limit=20, offset=0):
-        started.set()
-        release.wait(20)
-        return [], 0
-
-    def slow_metadata(*_args, **_kwargs):
-        started.set()
-        release.wait(20)
-        return {"session_id": "ipc-pressure"}
-
-    monkeypatch.setattr(project_repository, "load_project_list", slow_project)
-    monkeypatch.setattr(project_repository, "load_project_cron_sessions", slow_project)
-    monkeypatch.setattr(session_repository, "get_all_sessions_metadata", slow_sessions)
-    monkeypatch.setattr(session_repository, "get_session_metadata", slow_metadata)
-    async with _worker("normal", tmp_path, monkeypatch) as (supervisor, process):
-        pid = supervisor.worker_pid
-        created = psutil.Process(pid).create_time()
-        router = MethodRouter(supervisor._readiness, ExecutionAdmission(supervisor._readiness))
-
-        class QuerySocket:
-            async def send(self, _value):
-                pass
-
-        request = AgentRequest(request_id="slow-list", channel_id="web",
-            req_method=ReqMethod(method), session_id="ipc-pressure",
-            params={"project_id": "default", "session_id": "ipc-pressure"})
-        query = None
-        async with _gateway(supervisor) as (url, gateway, attached):
-            async with connect(url, max_size=None) as client:
-                await asyncio.wait_for(attached.wait(), 2)
-                traffic = asyncio.create_task(_traffic(supervisor, gateway, client, 320))
-                try:
-                    await asyncio.sleep(0.05)
-                    query = asyncio.create_task(router.dispatch(QuerySocket(), request, asyncio.Lock()))
-                    async with asyncio.timeout(2):
-                        while not started.is_set():
-                            await asyncio.sleep(0.005)
-                    assert not query.done(), "The Front query blocked its own event loop"
-                    await traffic
-                    assert not query.done(), "Streaming must finish while the query is still pending"
-                    assert supervisor.worker_pid == pid
-                    assert psutil.Process(pid).create_time() == created
-                    assert supervisor._restart_count == 0
-                    assert not supervisor._fatal
-                finally:
-                    release.set()
-                    traffic.cancel()
-                    await asyncio.gather(traffic, return_exceptions=True)
-                    if query is not None:
-                        await query
-    assert process.returncode == 0
-    (tmp_path / "acceptance.json").write_text(json.dumps({
-        "method": method, "worker_pid": pid, "worker_created": created,
-        "same_worker": True, "ordered_frames_while_query_pending": 320,
-        "worker_restarts": 0, "worker_exit_code": process.returncode,
-    }, indent=2), encoding="utf-8")
-

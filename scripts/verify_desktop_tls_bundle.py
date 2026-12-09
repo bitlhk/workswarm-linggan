@@ -24,6 +24,18 @@ def fixture_openssl():
             if candidate.is_file():
                 return str(candidate)
         raise RuntimeError('TLS test fixture requires Homebrew openssl@3 on the build worker')
+    if sys.platform == 'win32':
+        import shutil
+
+        git = shutil.which('git')
+        if git is not None:
+            executable = Path(git).resolve().parents[1] / 'usr/bin/openssl.exe'
+            if executable.is_file():
+                return str(executable)
+        executable = shutil.which('openssl')
+        if executable is None:
+            raise RuntimeError('TLS test fixture requires OpenSSL on PATH')
+        return executable
     return '/usr/bin/openssl'
 
 

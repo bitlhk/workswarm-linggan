@@ -2,49 +2,7 @@ import { useSessionStore } from '../stores/sessionStore';
 import { usePluginPackageStore } from '../stores/pluginPackageStore';
 import { useConnectorStore } from '../stores/connectorStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
-import { useAgentCatalogStore } from '../stores/agentCatalogStore';
-import { isExternalHarnessCatalogItem } from '../features/agentManagement/port';
-import { isEnterprise } from '../edition';
 import { isPluginBlockedInWorkMode } from '../features/equipmentMarketplace';
-
-export function getDefaultPluginNames(workMode: string): string[] {
-  const { localPackages, installed, connectionStateMap } = usePluginPackageStore.getState();
-  return localPackages
-    .filter((pkg) => installed[pkg.id] && connectionStateMap[pkg.id] === 'connected')
-    .map((pkg) => pkg.runtimePackageName)
-    .filter((name) => !name.startsWith('rsi-harness-') && !isPluginBlockedInWorkMode(name, workMode));
-}
-
-export function usesDefaultPlugins(sessionId: string): boolean {
-  const runtime = useSessionStore.getState().getRuntime(sessionId);
-  if (sessionId !== 'new' || !runtime || runtime.mode !== 'agent' || runtime.extensionsHydrated
-    || useWorkspaceStore.getState().workMode === 'design' || isEnterprise()) return false;
-  const intent = runtime.agentSelectionIntent;
-  if (intent.kind !== 'select') return true;
-  const agent = useAgentCatalogStore.getState().catalog?.find(
-    (item) => item.id === intent.id || item.runtimePackageName === intent.id,
-  );
-  return Boolean(agent && !isExternalHarnessCatalogItem(agent));
-}
-
-/** Freeze the same defaults shown by the picker before promoting a new draft. */
-export async function prepareNewConversationEquipment(): Promise<void> {
-  const store = useSessionStore.getState();
-  if (store.getRuntime('new')?.extensionsHydrated) return;
-  if (usesDefaultPlugins('new')) {
-    await usePluginPackageStore.getState().loadList('mine');
-    // A user may have changed the switches while the catalog was loading.
-    if (store.getRuntime('new')?.extensionsHydrated) return;
-    const error = usePluginPackageStore.getState().error;
-    if (error) throw new Error(error);
-  }
-  if (!store.getRuntime('new')) return;
-  store.restoreSessionEquipment('new', {
-    plugin_names: usesDefaultPlugins('new')
-      ? getDefaultPluginNames(useWorkspaceStore.getState().workMode) : [],
-    mcp: store.getRuntime('new')?.enabledMcps ?? [],
-  });
-}
 
 /**
  * 会话内"扩展"面板（ChatPanel/ExtensionPickerPanel.tsx）的启用开关只在用户点击那一刻校验过

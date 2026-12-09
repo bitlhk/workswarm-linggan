@@ -24,6 +24,7 @@ export interface SessionCreatePayload {
   workMode?: WorkMode | string;
   persist_session?: boolean;
   persistSession?: boolean;
+  session_equipment?: CreatedConversationSession['session_equipment'];
 }
 
 export interface CreatedConversationSession {
@@ -32,6 +33,7 @@ export interface CreatedConversationSession {
   project_dir?: string;
   work_mode?: WorkMode;
   persist_session: boolean;
+  session_equipment?: { agent_template_name?: string; plugin_names?: string[]; mcp?: string[] };
 }
 
 export interface CreateConversationSessionOptions {
@@ -76,6 +78,17 @@ export function isAlreadyExistsError(error: unknown): boolean {
   return errorCode(error) === 'ALREADY_EXISTS';
 }
 
+export function isWorkspaceQuotaError(error: unknown): boolean {
+  if (typeof error === 'string') {
+    return error.includes('WORKSPACE_QUOTA_EXCEEDED');
+  }
+  if (!error || typeof error !== 'object') return false;
+  const record = error as { code?: unknown; message?: unknown; error?: unknown };
+  return [record.code, record.message, record.error].some(
+    (value) => typeof value === 'string' && value.includes('WORKSPACE_QUOTA_EXCEEDED'),
+  );
+}
+
 export function resolveCreatedSessionId(
   payload: SessionCreatePayload | null | undefined,
 ): string | undefined {
@@ -92,6 +105,7 @@ function normalizeCreatedSession(payload: SessionCreatePayload): CreatedConversa
     project_dir: payload.project_dir ?? payload.projectDir,
     work_mode: normalizeWorkMode(payload.work_mode ?? payload.workMode),
     persist_session: (payload.persist_session ?? payload.persistSession) === true,
+    ...(payload.session_equipment ? { session_equipment: payload.session_equipment } : {}),
   };
 }
 

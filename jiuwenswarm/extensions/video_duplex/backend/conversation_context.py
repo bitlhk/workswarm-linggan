@@ -9,9 +9,10 @@ from openjiuwen.core.foundation.llm.schema.message import (
     OPENJIUWEN_MESSAGE_SOURCE_KIND_METADATA,
 )
 
+from jiuwenswarm.server.runtime.session import session_history
 from jiuwenswarm.server.runtime.session.history_replay import (
+    HistoryReplayCursor,
     HistoryReplayError,
-    read_history_replay,
 )
 
 HISTORY_ID = "duplex_history_id"
@@ -37,8 +38,11 @@ def _is_voice_input(record):
 
 
 async def _load_voice_batch(session_id, cursor=None):
-    return await asyncio.to_thread(read_history_replay, session_id, cursor=cursor,
-                                   is_restorable=_is_voice_input, voice_only=True)
+    # Pending records have stable IDs but never advance the durable replay cursor.
+    return await asyncio.to_thread(
+        session_history.read_session_history_replay, session_id, cursor=cursor,
+        is_restorable=_is_voice_input, voice_only=True,
+    )
 
 
 async def load_voice_history(session_id: str) -> list[dict]:
@@ -61,11 +65,18 @@ async def sync_conversation_context(agent, session_id):
 
 async def _sync_conversation_context(agent, session_id, context, react):
     cursor = getattr(context, "duplex_history_cursor", None)
+    if not isinstance(cursor, HistoryReplayCursor):
+        # 与 context_snapshot_lock 同款防御：context 上混入的陌生游标
+        # （如测试替身的魔术属性）按"无游标"处理——全量重读，而不是误判
+        # history 已变更而拒绝整条请求。
+        cursor = None
     batch = await _load_voice_batch(session_id, cursor)
     records = batch.records
     # Retain consumed IDs even if Core compacts its message window.
     seen = getattr(context, "duplex_history_ids", None)
-    if seen is None:
+    if not isinstance(seen, set):
+        # 与上游标守卫同源：context 上混入的陌生去重集合（如测试替身的
+        # 魔法属性、外部写入的 dict）按"未建集合"处理，从当前消息窗口重建。
         seen = {
             (getattr(message, "metadata", None) or {}).get(HISTORY_ID)
             for message in context.get_messages()
@@ -128,7 +139,9 @@ async def _sync_conversation_context(agent, session_id, context, react):
     context.duplex_history_cursor = cursor if cursor is not None and cursor.path.suffix.lower() == ".jsonl" else None
     if context.duplex_history_cursor is not None:
         # The durable cursor fences all older imports, including messages that
-        # Core has compacted. Keep only IDs still present in the active window.
+        # Core has compacted. Retain this batch too: accepted records can still
+        # be ahead of that cursor even after Core compacts their messages.
         retained_ids = {(getattr(message, "metadata", None) or {}).get(HISTORY_ID)
                         for message in context.get_messages()}
+        retained_ids.update(conversation_record_id(record) for record in records)
         seen.intersection_update(retained_ids)

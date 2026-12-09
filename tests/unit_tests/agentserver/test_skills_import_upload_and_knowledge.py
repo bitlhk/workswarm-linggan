@@ -73,49 +73,6 @@ def _multipart(fields: dict[str, Any], *, boundary: str = "----SkillBoundary") -
     return content_type, body
 
 
-@pytest.fixture
-def manager(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SkillManager:
-    skills_dir = tmp_path / "skills"
-    skills_dir.mkdir()
-    state_file = skills_dir / "skills_state.json"
-    state_file.write_text(
-        json.dumps(
-            {
-                "marketplaces": [],
-                "installed_plugins": [],
-                "local_skills": [],
-                "skill_configs": {},
-            }
-        ),
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(
-        "jiuwenswarm.server.runtime.skill.skill_manager.get_agent_skills_dir",
-        lambda: skills_dir,
-    )
-    monkeypatch.setattr(
-        "jiuwenswarm.server.runtime.skill.skill_manager.get_builtin_skills_dir",
-        lambda: tmp_path / "builtin_missing",
-    )
-    monkeypatch.setattr(
-        "jiuwenswarm.server.runtime.skill.skill_manager._get_agent_root_dir",
-        lambda: tmp_path,
-    )
-    monkeypatch.setattr(
-        "jiuwenswarm.server.runtime.skill.skill_manager._get_marketplace_dir",
-        lambda: skills_dir / "_marketplace",
-    )
-    monkeypatch.setattr(
-        "jiuwenswarm.server.runtime.skill.skill_manager._get_state_file",
-        lambda: state_file,
-    )
-    monkeypatch.setattr(
-        "jiuwenswarm.server.runtime.skill.skilldev.state_utils.get_state_file",
-        lambda: state_file,
-    )
-    return SkillManager()
-
-
 @pytest.mark.asyncio
 async def test_import_upload_zip_success(manager: SkillManager, tmp_path: Path) -> None:
     zip_path = tmp_path / "document-review.zip"
@@ -174,7 +131,7 @@ async def test_create_from_knowledge_xor(manager: SkillManager) -> None:
 
 
 @pytest.mark.asyncio
-async def test_create_from_knowledge_link_routes_omni(manager: SkillManager) -> None:
+async def test_create_from_knowledge_link_routes_catalog(manager: SkillManager) -> None:
     payload = await manager.handle_skills_create_from_knowledge(
         {
             "link": "https://example.com/guide",
@@ -182,7 +139,8 @@ async def test_create_from_knowledge_link_routes_omni(manager: SkillManager) -> 
         }
     )
     assert payload["result_type"] == "followup"
-    assert payload["skills"] == ["skill-omni-creation"]
+    assert payload["skills"] == ["workswarm-builtin"]
+    assert "内置能力目录" in payload["followup_prompt"]
     assert "输出风险等级" in payload["followup_prompt"]
     assert "禁止写入 workspace/skills" in payload["followup_prompt"]
     assert "跳过 code-writer" in payload["followup_prompt"]
@@ -190,13 +148,13 @@ async def test_create_from_knowledge_link_routes_omni(manager: SkillManager) -> 
 
 
 @pytest.mark.asyncio
-async def test_create_from_knowledge_file_routes_router(
+async def test_create_from_knowledge_file_routes_catalog(
     manager: SkillManager, tmp_path: Path
 ) -> None:
     doc = tmp_path / "guide.pdf"
     doc.write_bytes(b"%PDF-1.4")
     payload = await manager.handle_skills_create_from_knowledge({"file_path": str(doc)})
-    assert payload["skills"] == ["skill-creator-router"]
+    assert payload["skills"] == ["workswarm-builtin"]
     assert str(doc) in payload["followup_prompt"] or str(doc.resolve()) in payload["followup_prompt"]
 
 
@@ -345,9 +303,10 @@ async def test_create_from_knowledge_prompt_follows_english_preference(
     )
     prompt = payload["followup_prompt"]
     assert payload["result_type"] == "followup"
-    assert payload["skills"] == ["skill-omni-creation"]
+    assert payload["skills"] == ["workswarm-builtin"]
     assert prompt.startswith("Generate a complete, installable Skill")
     assert str(payload["output_dir"]) in prompt
+    assert "built-in capability catalog" in prompt
     assert "never write to workspace/skills/<name>" in prompt
     assert "skip code-writer/code-verifier" in prompt
     assert "Installed Skill names (do not reuse): keep-out" in prompt
@@ -365,7 +324,7 @@ async def test_create_from_knowledge_file_prompt_english(
     doc = tmp_path / "guide.pdf"
     doc.write_bytes(b"%PDF-1.4")
     payload = await manager.handle_skills_create_from_knowledge({"file_path": str(doc)})
-    assert payload["skills"] == ["skill-creator-router"]
+    assert payload["skills"] == ["workswarm-builtin"]
     assert "Absolute path of the local knowledge document: " in payload["followup_prompt"]
 
 
@@ -403,7 +362,7 @@ def test_finalize_create_from_knowledge_missing_skill_md_follows_language(
     assert expected in str(exc.value)
 
 
-def test_knowledge_language_falls_back_to_chinese_when_config_unreadable(
+def test_knowledge_language_falls_back_to_english_when_config_unreadable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from jiuwenswarm.server.runtime.skill import skill_manager as sm
@@ -412,7 +371,7 @@ def test_knowledge_language_falls_back_to_chinese_when_config_unreadable(
         raise OSError("config missing")
 
     monkeypatch.setattr("jiuwenswarm.common.config.get_config", _boom)
-    assert sm._knowledge_skill_language() == "zh"
+    assert sm._knowledge_skill_language() == "en"
 
 
 def test_multipart_import_http_local(manager: SkillManager, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -590,7 +549,7 @@ async def test_skill_rpc_client_skips_ack_and_decoy_frames(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """最小 WS 客户端须先消费 connection.ack，并按 request_id 丢弃无关帧。"""
-    from jiuwenswarm.common.e2a.wire_codec import encode_agent_response_for_wire
+    from e2a.wire_codec import encode_agent_response_for_wire
     from jiuwenswarm.server.runtime.skill import skills_multipart_http as mod
 
     seen: list[dict[str, Any]] = []

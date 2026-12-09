@@ -14,9 +14,10 @@ from typing import Any
 from openjiuwen.agent_teams.paths import get_agent_teams_home
 from openjiuwen.harness.prompts import resolve_language
 
+from jiuwenswarm.common.team_goal_config import normalize_team_goal
 from jiuwenswarm.common.agentos_runtime import is_agentos_runtime
 from jiuwenswarm.common.auth.login_credentials import bare_model_name
-from jiuwenswarm.common.config import coerce_subtask_depth, get_config, get_default_models
+from jiuwenswarm.common.config import coerce_config_bool, coerce_subtask_depth, get_config, get_default_models
 from jiuwenswarm.common.reasoning_injector import build_reasoning_model_request_kwargs
 from jiuwenswarm.server.runtime.opencode_zen import get_zen_free_model_entries
 
@@ -60,7 +61,7 @@ def _prepare_external_cli_agents(spec_dict: dict[str, Any]) -> None:
         if isinstance(entry, dict) and entry.get("cli_agent") in custom_names:
             entry.setdefault("mcp_server_command", team_mcp_server_command())
 
-_DEFAULT_MAX_ITERATIONS = 200
+_DEFAULT_MAX_ITERATIONS = 1000
 _DEFAULT_COMPLETION_TIMEOUT = 600.0
 # The leader coordinates the whole team for the lifetime of a long-horizon
 # task, so its inner ReAct loop must never be cut short. ``None`` means
@@ -119,6 +120,51 @@ def resolve_team_sqlite_db_path(config_base: dict[str, Any] | None = None) -> Pa
         return db_path
 
     return get_agent_teams_home() / conn_str
+
+
+def resolve_team_hide_dm(config_base: dict[str, Any] | None = None) -> bool:
+    """Read the plugin-query visibility policy from the selected team config.
+
+    ``hide_dm`` sits next to ``storage`` in the active team template (a
+    ``modes.team`` entry or the legacy ``team`` section): True hides direct
+    (non-broadcast) messages from ``ops.team`` queries; the default False
+    keeps direct messages visible to plugins (the previous hard-coded
+    behavior). Parsed with ``coerce_config_bool`` so env-substituted
+    strings like ``"false"`` do not flip the switch on.
+    """
+    if config_base is None:
+        config_base = get_config()
+
+    team_raw = _resolve_team_raw_for_storage(config_base)
+    if not isinstance(team_raw, dict):
+        return False
+    return coerce_config_bool(team_raw.get("hide_dm"), False)
+
+
+def resolve_team_runtime_database_config(config_base: dict[str, Any] | None = None):
+    """Database handle for team runtime reads outside a live TeamAgent.
+
+    Enterprise uses the deployment database. Personal edition uses the sqlite
+    file from team config. ``None`` means that sqlite path cannot be resolved.
+    """
+    from openjiuwen.agent_teams.schema.blueprint import StorageSpec
+    from openjiuwen.agent_teams.tools.database.config import DatabaseConfig
+
+    from jiuwenswarm.enterprise.team.runtime_storage import enterprise_team_runtime_storage
+
+    deployed = enterprise_team_runtime_storage()
+    if deployed is not None:
+        return StorageSpec(
+            type=str(deployed["type"]),
+            params=dict(deployed.get("params") or {}),
+        ).build()
+
+    if config_base is None:
+        config_base = get_config()
+    db_path = resolve_team_sqlite_db_path(config_base)
+    if db_path is None:
+        return None
+    return DatabaseConfig(db_type="sqlite", connection_string=str(db_path))
 
 
 def _entry_model_name(entry: dict[str, Any] | None) -> str:
@@ -303,7 +349,7 @@ def _prefer_entry_by_model_id(
         return entries
     for index, entry in enumerate(entries):
         if _entry_model_id(entry) == wanted and index:
-            return [entry, *entries[:index], *entries[index + 1 :]]
+            return [entry, *entries[:index], *entries[index + 1:]]
     return entries
 
 
@@ -523,6 +569,8 @@ def _build_leader_spec(team_raw: dict[str, Any]) -> dict[str, Any]:
         or "TeamLeader"
     )
     return {
+        "goal": normalize_team_goal(leader_raw.get("goal"), path="leader.goal")
+        if team_raw.get("dispatch_mode") == "scheduled" else None,
         "member_name": leader_raw.get("member_name", "team_leader"),
         "display_name": leader_raw.get("display_name", "Team Leader"),
         "name": leader_name,
@@ -597,6 +645,26 @@ def _apply_swarmflow_budget(spec_dict: dict[str, Any], raw_value: Any) -> None:
         spec_dict.pop("swarmflow_budget", None)
         return
     spec_dict["swarmflow_budget"] = budget_value
+
+
+def _resolve_team_runtime_language(config_base: dict[str, Any] | None) -> str:
+    """Map UI preferred language to team harness ``cn`` / ``en``.
+
+    Prefers ``config_base["preferred_language"]`` (the dict being loaded), then
+    ``resolve_preferred_language()``, then ``en``. Never passes bare ``zh`` into
+    harness ``resolve_language`` (which only accepts ``cn`` / ``en``).
+    """
+    from jiuwenswarm.common.i18n import to_runtime_language
+    from jiuwenswarm.enterprise.config.preferred_language import (
+        resolve_preferred_language,
+    )
+
+    cfg = config_base if isinstance(config_base, dict) else {}
+    mapped = to_runtime_language(cfg.get("preferred_language"))
+    if mapped is not None:
+        return mapped
+    mapped = to_runtime_language(resolve_preferred_language())
+    return mapped if mapped is not None else "en"
 
 
 def load_team_spec_dict(
@@ -675,9 +743,17 @@ def load_team_spec_dict(
     # the top-level progressive_tool_enabled switch in config_specs instead.
     spec_dict["progressive_tool"] = bool(spec_dict.pop("swarmflow_progressive_tool", False))
     spec_dict["leader"] = _build_leader_spec(team_raw)
+    spec_dict["member_goal"] = normalize_team_goal(team_raw.get("member_goal"), path="member_goal")
+    if spec_dict["leader"]["goal"] is not None or spec_dict["member_goal"] is not None:
+        from openjiuwen.agent_teams.schema.blueprint import LeaderSpec, TeamAgentSpec
+
+        if "goal" not in LeaderSpec.model_fields or "member_goal" not in TeamAgentSpec.model_fields:
+            raise ValueError("Team Goal requires an updated openjiuwen dependency")
+        if spec_dict["leader"]["goal"] is not None and (team_raw.get("leader") or {}).get("cli_agent"):
+            raise ValueError("leader.goal is not supported for a CLI leader")
+
     spec_dict["agents"] = agents
-    language = str(config_base.get("preferred_language", "zh")).strip().lower()
-    spec_dict["language"] = resolve_language("cn" if language == "zh" else language)
+    spec_dict["language"] = _resolve_team_runtime_language(config_base)
 
     workspace_spec = _build_workspace_spec(team_raw)
     if workspace_spec is not None:
@@ -691,9 +767,15 @@ def load_team_spec_dict(
     elif "predefined_members" in spec_dict:
         spec_dict.pop("predefined_members", None)
 
-    storage_raw = team_raw.get("storage", {})
-    if storage_raw:
-        spec_dict["storage"] = _resolve_storage_config(storage_raw)
+    from jiuwenswarm.enterprise.team.runtime_storage import enterprise_team_runtime_storage
+
+    deployed = enterprise_team_runtime_storage()
+    if deployed is not None:
+        spec_dict["storage"] = deployed
+    else:
+        storage_raw = team_raw.get("storage", {})
+        if storage_raw:
+            spec_dict["storage"] = _resolve_storage_config(storage_raw)
 
     logger.info(
         "[TeamConfigLoader] team config loaded: team_name=%s, lifecycle=%s, agents=%s, predefined_members=%s",

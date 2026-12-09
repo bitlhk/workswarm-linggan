@@ -41,6 +41,44 @@ def setpath(d, dotted_path: str, value) -> None:
     cur[keys[-1]] = value
 
 
+def _env_int(name: str, default: int) -> int:
+    """读整型 env；未设/非法回落 default（``<=0`` 合法，消费端归一为禁用淘汰）。"""
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        logger.warning("env %s=%r 非整数，回落默认 %s", name, raw, default)
+        return default
+
+
+def apply_react_max_iterations(data) -> bool:
+    """按 AGENT_SERVER_REACT_MAX_ITER 写入或删除 react.max_iterations。
+
+    未设置或空字符串时不写该项，与个人版模板一样表示不限制。
+    正整数写入上限。0、负数、前导零或其他文字视为非法。
+    """
+    raw = os.getenv("AGENT_SERVER_REACT_MAX_ITER")
+    react = data.get("react")
+    if raw is None or raw.strip() == "":
+        if isinstance(react, dict):
+            react.pop("max_iterations", None)
+        return True
+    text = raw.strip()
+    if not text.isdigit() or text[0] == "0":
+        logger.error(
+            "AGENT_SERVER_REACT_MAX_ITER must be a positive integer or unset, got %r",
+            raw,
+        )
+        return False
+    if not isinstance(react, dict):
+        react = {}
+        data["react"] = react
+    react["max_iterations"] = int(text)
+    return True
+
+
 def inject_feishu_bots(data) -> None:
     """原 gen_gateway_config_file 的 FEISHU_BOTS 注入，改由 env 驱动。"""
     data["channels"]["feishu"] = {}
@@ -87,18 +125,30 @@ def main() -> int:
     setpath(data, "gateway.edition", "enterprise")
     setpath(data, "config.source", "enterprise")
     setpath(data, "gateway.session_map_scope", "${GATEWAY_SESSION_MAP_SCOPE:-per_chat_bot}")
-    setpath(data, "react.max_iterations", "${AGENT_SERVER_REACT_MAX_ITER:-100}")
+    if not apply_react_max_iterations(data):
+        return 1
     setpath(data, "react.evolution.enabled", False)
-    # 用户面团队下拉框。个人版模板保持 false，企业版默认打开。
-    setpath(data, "experimental.team_organization_ui_enabled", True)
+    # 用户面组织视图保持关闭，与模板一致。
+    setpath(data, "experimental.team_organization_ui_enabled", False)
     # 沙箱可插拔：由部署工具 SANDBOX_TYPE 控制（jiuwenbox 才启用沙箱域）
     # 非 jiuwenbox 时整个 sandbox 域不写入，业务路由走 LOCAL 直跑
     sandbox_enabled = os.getenv("SANDBOX_TYPE", "jiuwenbox").strip().lower() == "jiuwenbox"
     if sandbox_enabled:
         setpath(data, "sandbox.enabled", True)
         setpath(data, "sandbox.startup_mode", "external")
-        setpath(data, "sandbox.idle_ttl_seconds", 600)
-        setpath(data, "sandbox.idle_check_interval", 180)
+        # 空闲 reaper 周期:稳态沙箱数 ≈ 创建速率 × idle_ttl,须与 Box 内存
+        # 容量匹配(14.4MB/个,2Gi ≈ 145 个);env 可调(issue#5718)。
+        # 默认 180/60:高速率短会话(18.4/min)下稳态 ≈55 个 ≈800MB,2Gi 内安全。
+        setpath(
+            data,
+            "sandbox.idle_ttl_seconds",
+            _env_int("JIUWENBOX_IDLE_TTL_SECONDS", 180),
+        )
+        setpath(
+            data,
+            "sandbox.idle_check_interval",
+            _env_int("JIUWENBOX_IDLE_CHECK_INTERVAL_SECONDS", 60),
+        )
         setpath(data, "sandbox.url", "${JIUWENBOX_URL:-http://127.0.0.1:8321}")
         setpath(data, "sandbox.type", "jiuwenbox")
     setpath(data, "channels.ssh.host_key_path", "${JIUWENSWARM_CONFIG_DIR:-}/ssh_host_key")

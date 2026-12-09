@@ -117,7 +117,11 @@ def build_code_agent(factory_kwargs: dict[str, Any], ctx: SwarmBuildContext) -> 
         logger.warning("[swarm.code_agent] skipped: no parent model on build context")
         return None
     rails = None
-    coding_memory_rail = ctx.extras.get(CODING_MEMORY_EXTRAS_KEY)
+    from jiuwenswarm.agents.swarm.providers.team_memory import TEAM_MEMORY_MOUNT_EXTRAS_KEY
+
+    coding_memory_rail = ctx.extras.get(TEAM_MEMORY_MOUNT_EXTRAS_KEY)
+    if coding_memory_rail is None:
+        coding_memory_rail = ctx.extras.get(CODING_MEMORY_EXTRAS_KEY)
     if coding_memory_rail is not None:
         # SysOperationRail is code_agent's default rail; passing rails overrides
         # the defaults, so it must be included explicitly alongside the shared
@@ -129,6 +133,7 @@ def build_code_agent(factory_kwargs: dict[str, Any], ctx: SwarmBuildContext) -> 
         model,
         rails=rails,
         workspace=str(inp.workspace_root or "./"),
+        sys_operation=parent_sys_operation(ctx),
         language=inp.language,
         max_iterations=inp.max_iterations,
     )
@@ -233,6 +238,7 @@ def build_swarm_browser_agent(factory_kwargs: dict[str, Any], ctx: SwarmBuildCon
     spec = build_browser_agent_config(
         model,
         workspace=str(inp.workspace_root or "./"),
+        sys_operation=parent_sys_operation(ctx),
         language=inp.language,
         max_iterations=inp.max_iterations,
         browser_key=browser_key,
@@ -317,7 +323,7 @@ def build_swarm_cua_agent(factory_kwargs: dict[str, Any], ctx: SwarmBuildContext
     )
     if spec is None:
         return None
-    # Preserve the cua_* factory kwargs baked in by agent-core; only add the
+    # Preserve the CUA factory options; only add the
     # workspace flag.
     spec.factory_kwargs = {**(spec.factory_kwargs or {}), "auto_create_workspace": False}
     return spec

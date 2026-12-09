@@ -1,10 +1,20 @@
-import { LoaderCircle, PanelRight, Square, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { FileText, Film, Image as ImageIcon, LoaderCircle, Music, PanelRight, Square, X } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ChangeEvent,
+  type KeyboardEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import SendPlaneIcon from '../../../assets/send_plane.svg?react';
 import { MessageList } from '../../../components/ChatPanel/MessageList';
 import { InlineQuestionCard } from '../../../components/ChatPanel/InlineQuestionCard';
 import { InteractionSlot } from '../../../components/InteractionSlot';
+import { isImeCompositionKey } from '../../../components/ChatPanel/imeComposition';
 import { webClient } from '../../../services/webClient';
 import { ApplicationPluginTaskInputActions } from '../../../applicationPlugins/ApplicationPluginOutlet';
 import { SETTINGS_CONFIG_CHANGED_EVENT } from '../../settings/services/settingsContract';
@@ -31,6 +41,15 @@ import { designerChatStopControl, isDesignerChatStoppable, isDesignerModelMenuLo
 import { useDesignerRunStore } from '../designerRunStore';
 import { useDesignerStore } from '../designerStore';
 import { useDesignerUiStore } from '../designerUiStore';
+import { designerAssetPreviewUrl } from '../designerAssetUrl';
+import {
+  collectMentionedNodes,
+  detectMentionQuery,
+  filterMentionOptions,
+  insertMention,
+  isPreviewableMention,
+  mentionOptions,
+} from '../designerMentions';
 import DesignerModelSelector from './DesignerModelSelector';
 import {
   DESIGNER_REF_LIMITS,
@@ -108,7 +127,18 @@ function ReferenceChips({
   );
 }
 
+/** Stand-in thumbnail for an "@" option with no image preview. */
+function MentionKindIcon({ type }: { type: string }) {
+  if (type === 'video') return <Film size={14} />;
+  if (type === 'audio') return <Music size={14} />;
+  if (type === 'image') return <ImageIcon size={14} />;
+  return <FileText size={14} />;
+}
+
 const EMPTY_MESSAGES: Message[] = [];
+
+/** 当前版本不引入该特性：关闭设计对话中通过 @ 提及画布节点/已生成素材的前端入口。 */
+const DESIGNER_CHAT_MENTIONS_ENABLED = false;
 
 export function DesignerChatPanel() {
   const { t } = useTranslation();
@@ -140,6 +170,10 @@ export function DesignerChatPanel() {
   const [sending, setSending] = useState(false);
   const [stopPending, setStopPending] = useState(false);
   const stopControl = designerChatStopControl({ canStop, stopPending });
+  const [atMenu, setAtMenu] = useState<{ start: number; query: string; index: number } | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // Safari can fire compositionend before the keydown that confirms a candidate.
+  const composingRef = useRef(false);
   // Same window as the clickable stop control, plus a canvas rerun that keeps
   // its own toolbar and never swaps the chat send button.
   const modelMenuLocked = isDesignerModelMenuLocked({ stopControl, runStatus });
@@ -231,6 +265,44 @@ export function DesignerChatPanel() {
     };
   }, [sessionId, availableModelCount, configRevision, selectedModelName]);
 
+  // "@" offers the canvas nodes by label; mentioned nodes preview above the input.
+  const allMentionOptions = useMemo(() => mentionOptions(domainGraph), [domainGraph]);
+  const atCandidates = useMemo(
+    () => (atMenu ? filterMentionOptions(allMentionOptions, atMenu.query) : []),
+    [allMentionOptions, atMenu],
+  );
+  const draftMentions = useMemo(
+    () => collectMentionedNodes(domainGraph, draft).filter(isPreviewableMention),
+    [domainGraph, draft],
+  );
+
+  const chooseMention = useCallback(
+    (label: string) => {
+      if (!atMenu) return;
+      const next = insertMention(draft, atMenu, label);
+      setDraft(next.value);
+      setAtMenu(null);
+      requestAnimationFrame(() => {
+        const el = textareaRef.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(next.caret, next.caret);
+      });
+    },
+    [atMenu, draft],
+  );
+
+  const onDraftChange = useCallback((event: ChangeEvent<HTMLTextAreaElement>) => {
+    const { value } = event.target;
+    setDraft(value);
+    if (!DESIGNER_CHAT_MENTIONS_ENABLED) {
+      setAtMenu(null);
+      return;
+    }
+    const token = detectMentionQuery(value, event.target.selectionStart ?? value.length, allMentionOptions);
+    setAtMenu(token ? { ...token, index: 0 } : null);
+  }, [allMentionOptions]);
+
   useEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
@@ -308,6 +380,12 @@ export function DesignerChatPanel() {
     // generation slots, so refuse loudly instead of failing mid-run (#5266).
     if (blockedProblem) {
       toast.open({ content: blockedProblem, variant: 'error' });
+      return;
+    }
+    // One execution runs at a time, so one message may change one referenced node.
+    // 当前版本不引入该特性：不拦截、不处理 @ 提及多个节点。
+    if (DESIGNER_CHAT_MENTIONS_ENABLED && collectMentionedNodes(domainGraph, content).length > 1) {
+      toast.open({ content: t('designer.chat.multipleMentions'), variant: 'error' });
       return;
     }
     setSending(true);
@@ -427,12 +505,35 @@ export function DesignerChatPanel() {
 
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>) => {
+      // While an IME is composing, Enter/Tab confirm a candidate, the arrows move
+      // through candidates and Escape cancels: none of them is meant for the
+      // "@" menu or for sending (Firefox and some WebKit report key "Enter" here).
+      if (isImeCompositionKey(event.nativeEvent, composingRef.current)) return;
+      if (DESIGNER_CHAT_MENTIONS_ENABLED && atMenu && atCandidates.length > 0) {
+        const count = atCandidates.length;
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          const step = event.key === 'ArrowDown' ? 1 : -1;
+          setAtMenu((cur) => (cur ? { ...cur, index: (cur.index + step + count) % count } : cur));
+          return;
+        }
+        if (event.key === 'Enter' || event.key === 'Tab') {
+          event.preventDefault();
+          chooseMention(atCandidates[Math.min(atMenu.index, count - 1)].label);
+          return;
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          setAtMenu(null);
+          return;
+        }
+      }
       if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault();
         handleSend();
       }
     },
-    [handleSend],
+    [atCandidates, atMenu, chooseMention, handleSend],
   );
 
   return (
@@ -479,6 +580,15 @@ export function DesignerChatPanel() {
             removeLabel={t('designer.chat.removeAttachment')}
           />
         ) : null}
+        {DESIGNER_CHAT_MENTIONS_ENABLED && draftMentions.length > 0 ? (
+          <ReferenceChips
+            items={draftMentions.map((item) => ({
+              kind: item.type === 'video' ? 'video' : 'image',
+              filename: item.label,
+              previewUrl: item.type === 'image' ? designerAssetPreviewUrl(item.uri) : null,
+            }))}
+          />
+        ) : null}
         {attachError ? (
           <p className="designer-chat-panel__attach-error" data-testid="designer-chat-panel-attach-error">
             {attachError}
@@ -517,14 +627,50 @@ export function DesignerChatPanel() {
         ) : null}
         {/* Canvas chat sidebar: hide attach control; landing prompt keeps its own attach UI. */}
         <div className="designer-chat-panel__composer-box">
+          {DESIGNER_CHAT_MENTIONS_ENABLED && atMenu && atCandidates.length > 0 ? (
+            <ul className="designer-chat-panel__at-menu" role="listbox" data-testid="designer-chat-panel-at-menu">
+              {atCandidates.map((item, index) => {
+                const preview = item.type === 'image' ? designerAssetPreviewUrl(item.uri) : null;
+                return (
+                  <li key={item.nodeId} role="option" aria-selected={index === atMenu.index}>
+                    <button
+                      type="button"
+                      className={index === atMenu.index ? 'is-active' : ''}
+                      data-testid="designer-chat-panel-at-option"
+                      data-node-id={item.nodeId}
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                        chooseMention(item.label);
+                      }}
+                    >
+                      <span className="designer-chat-panel__at-thumb" data-kind={item.type} aria-hidden>
+                        {preview ? <img src={preview} alt="" /> : <MentionKindIcon type={item.type} />}
+                      </span>
+                      <span className="designer-chat-panel__at-label" title={item.label}>
+                        {item.label}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
           <textarea
+            ref={textareaRef}
             className="designer-chat-panel__input"
             placeholder={t('designer.chat.inputPlaceholder')}
             value={draft}
             disabled={sending}
             data-testid="designer-chat-panel-input"
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={onDraftChange}
             onKeyDown={onKeyDown}
+            onBlur={() => setAtMenu(null)}
+            onCompositionStart={() => {
+              composingRef.current = true;
+            }}
+            onCompositionEnd={() => {
+              composingRef.current = false;
+            }}
           />
           <div className="designer-chat-panel__composer-actions">
             {sessionId ? (

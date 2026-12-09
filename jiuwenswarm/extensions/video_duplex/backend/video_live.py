@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 import uuid
 
+from jiuwenswarm.common.schema.message import ReqMethod
 from jiuwenswarm.common.utils import append_jsonl_log, get_user_workspace_dir
 from jiuwenswarm.extensions.video_duplex.backend.error_details import duplex_failure
 from jiuwenswarm.extensions.video_duplex.backend import (
@@ -28,11 +29,8 @@ from jiuwenswarm.extensions.video_duplex.backend.qwen_omni_gateway import (
 from jiuwenswarm.extensions.video_duplex.backend.qwen_omni_tools import qwen_omni_tools
 from jiuwenswarm.extensions.video_duplex.backend.tasks.prompts import task_receipt_followup
 from jiuwenswarm.extensions.video_duplex.backend.video_files import normalize_file_items
-from jiuwenswarm.server.runtime.session.session_history import append_history_record
-from jiuwenswarm.server.runtime.session.session_metadata import (
-    get_session_metadata,
-    update_session_metadata,
-)
+from .task_adapter import task_agent_query
+
 _ALLOWED_IMAGE_MIME_TYPES = {"image/jpeg", "image/png", "image/webp"}
 logger = logging.getLogger(__name__)
 
@@ -703,6 +701,8 @@ def register_video_live_handler(
         await channel.send_response(ws, req_id, ok=True, payload={"logged": True})
 
     async def _append_conversation(ws, req_id, params, session_id):
+        from agent_gateway.channel_manager.web.web_connect import WebChannel
+
         del session_id
         visible_session_id = str(params.get("session_id") or "").strip()
         event_id = str(params.get("event_id") or "").strip()
@@ -713,7 +713,7 @@ def register_video_live_handler(
                 req_id,
                 ok=False,
                 code="SESSION_NOT_READY",
-                message="A persisted session is required before appending Full-duplex history.",
+                error="A persisted session is required before appending Full-duplex history.",
             )
             return
         if not event_id or len(event_id) > 160:
@@ -722,7 +722,7 @@ def register_video_live_handler(
                 req_id,
                 ok=False,
                 code="INVALID_EVENT_ID",
-                message="event_id is required and must not exceed 160 characters.",
+                error="event_id is required and must not exceed 160 characters.",
             )
             return
         if kind not in _CONVERSATION_EVENT_KINDS:
@@ -731,7 +731,7 @@ def register_video_live_handler(
                 req_id,
                 ok=False,
                 code="INVALID_EVENT_KIND",
-                message="Unsupported Full-duplex conversation event kind.",
+                error="Unsupported Full-duplex conversation event kind.",
             )
             return
 
@@ -750,7 +750,7 @@ def register_video_live_handler(
                 req_id,
                 ok=False,
                 code="CONTENT_TOO_LARGE",
-                message="Full-duplex history content exceeds 100000 characters.",
+                error="Full-duplex history content exceeds 100000 characters.",
             )
             return
 
@@ -777,7 +777,7 @@ def register_video_live_handler(
                     req_id,
                     ok=False,
                     code="INVALID_TOOL_CALL",
-                    message="tool_call must be an object.",
+                    error="tool_call must be an object.",
                 )
                 return
             event_type = "chat.tool_call"
@@ -791,7 +791,7 @@ def register_video_live_handler(
                     req_id,
                     ok=False,
                     code="INVALID_TOOL_RESULT",
-                    message="tool_result must be an object.",
+                    error="tool_result must be an object.",
                 )
                 return
             event_type = "chat.tool_result"
@@ -802,59 +802,53 @@ def register_video_live_handler(
             if not files:
                 await channel.send_response(
                     ws, req_id, ok=False, code="INVALID_FILES",
-                    message="files must contain named file resources.",
+                    error="files must contain named file resources.",
                 )
                 return
             event_type = "chat.file"
             extra = {"files": files}
             content = ""
 
-        previous_title: str | None = None
-        metadata = get_session_metadata(visible_session_id, cache_bust=True)
-        if role == "user" and content.strip():
-            # Refresh before history writes so a rename by AgentServer is respected.
-            previous_title = str(metadata.get("title") or "")
-            if previous_title == "Full-duplex conversation":
-                # Older plugin versions persisted this placeholder as a real title.
-                # Reuse Jiuwen's auto-title policy when that conversation resumes.
-                update_session_metadata(
-                    session_id=visible_session_id,
-                    clear_title=True,
-                    user_content=content,
-                    touch_last_message_at=False,
-                    sync_write=True,
-                )
+        try:
+            result = await task_agent_query(
+                agent_client, ReqMethod.VIDEO_CONVERSATION_APPEND,
+                {
+                    "event_id": event_id,
+                    "role": role,
+                    "content": content,
+                    "timestamp": timestamp,
+                    "event_type": event_type,
+                    "extra": extra,
+                    "wait_for_persistence": params.get("wait_for_persistence") is True,
+                },
+                visible_session_id,
+                WebChannel.connection_user_id(ws) or "",
+                metadata=getattr(ws, "_web_routing", None),
+            )
+        except Exception as exc:
+            await channel.send_response(
+                ws, req_id, ok=False, code="VIDEO_HISTORY_UNAVAILABLE",
+                error=duplex_failure(exc, stage="全双工历史同步", request_id=req_id),
+            )
+            return
 
-        append_history_record(
-            session_id=visible_session_id,
-            request_id=f"video-duplex-{event_id}",
-            channel_id="video_duplex",
-            role=role,
-            content=content,
-            timestamp=timestamp,
-            event_type=event_type,
-            extra=extra,
-            mode=str(metadata.get("mode") or ("team.design" if metadata.get("work_mode") == "design" else "agent")),
-        )
-        if previous_title is not None:
-            title = str(get_session_metadata(visible_session_id).get("title") or "")
-            if title and title != previous_title:
-                # The native listener updates both the header and workspace sidebar.
-                await channel.send_event(ws, "session.updated", {
-                    "session_id": visible_session_id,
-                    "title": title,
-                    "display_title": title,
-                })
+        title = result.get("updated_title")
+        if title:
+            await channel.send_event(ws, "session.updated", {
+                "session_id": visible_session_id,
+                "title": title,
+                "display_title": title,
+            })
         await channel.send_response(
             ws,
             req_id,
             ok=True,
-            payload={"persisted": True, "event_id": event_id},
+            payload={**result, "accepted": result.get("accepted", True),
+                     "persisted": result.get("persisted", True), "event_id": event_id},
         )
 
     async def _core_receipts(ws, req_id, params, session_id):
-        from .task_adapter import task_identity, task_agent_query
-        from jiuwenswarm.common.schema.message import ReqMethod
+        from .task_adapter import task_identity
 
         try:
             owner, scope = task_identity(ws, str((params or {}).get("search_session_id") or ""))

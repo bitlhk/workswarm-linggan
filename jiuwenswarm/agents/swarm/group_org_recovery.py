@@ -29,9 +29,9 @@ async def _file_io(operation: Callable[[], _T]) -> _T:
             if task.cancelled():
                 raise
             cancellation = exc
-        except Exception:
+        except Exception as exc:
             if cancellation is not None:
-                raise cancellation
+                raise cancellation from exc
             raise
     if cancellation is not None:
         raise cancellation
@@ -70,24 +70,28 @@ def close_card(record: dict, status: str, reason: str | None = None) -> bool:
 
 
 def _active(session_id: str, plan_id: str) -> bool:
-    from jiuwenswarm.agents.swarm import group_org_bootstrap as boot
+    from jiuwenswarm.agents.swarm.group_org_bootstrap import (
+        organization_member_runs, owner_run_is_active, queue_run_is_active,
+    )
 
-    return (boot._owner_run_active(session_id, plan_id) or boot._queue_run_active(session_id, plan_id)
-            or any(sid == session_id and pid == plan_id and not task.done()
-                   for (sid, pid, _), task in boot._member_runs.items()))
+    if owner_run_is_active(session_id, plan_id) or queue_run_is_active(session_id, plan_id):
+        return True
+    for (sid, pid, _), task in organization_member_runs().items():
+        if sid == session_id and pid == plan_id and not task.done():
+            return True
+    return False
 
 
 async def _pool_for(plan: dict):
     """Use Core's shared database, without launching any team to clean old rows."""
     from openjiuwen.agent_teams.organization.task_pool import OrgTaskManager
     from openjiuwen.agent_teams.spawn.shared_resources import get_shared_db
-    from openjiuwen.agent_teams.tools.database.config import DatabaseConfig
-    from jiuwenswarm.agents.harness.team.config_loader import resolve_team_sqlite_db_path
+    from jiuwenswarm.agents.harness.team.config_loader import resolve_team_runtime_database_config
 
-    path = await _file_io(resolve_team_sqlite_db_path)
-    if path is None:
+    config = await _file_io(resolve_team_runtime_database_config)
+    if config is None:
         raise RuntimeError("No verified organization database for offline cleanup")
-    db = get_shared_db(DatabaseConfig(connection_string=str(path)))
+    db = get_shared_db(config)
     await db.initialize()
     pool = OrgTaskManager(db=db, organization_id=plan["organization_id"])
     await pool.initialize()
@@ -96,17 +100,19 @@ async def _pool_for(plan: dict):
 
 async def _runtime_has_binding(runtime, session_id: str, plan: dict, pool) -> bool:
     """A live old binding is evidence of possible recovery, not permission to stop it."""
-    from jiuwenswarm.agents.swarm import group_org_bootstrap as boot
+    from jiuwenswarm.agents.swarm.group_org_bootstrap import (
+        bound_organization_id, instance_team_id, live_team_backend,
+    )
 
-    teams = {boot.instance_team_id(session_id, name) for name in plan.get("members", [])}
+    teams = {instance_team_id(session_id, name) for name in plan.get("members", [])}
     bindings = await _file_io(partial(groups.group_organization_teams, session_id, plan["organization_id"]))
     teams.update(row["team_id"] for row in bindings)
     summary = await pool.get_summary_team()
     if summary is not None and summary.summary_team_id:
         teams.add(summary.summary_team_id)
     for team_id in teams:
-        backend = await boot._live_backend(runtime, team_id, session_id)
-        if backend is not None and boot._bound_organization(backend) == plan["organization_id"]:
+        backend = await live_team_backend(runtime, team_id, session_id)
+        if backend is not None and bound_organization_id(backend) == plan["organization_id"]:
             return True
         # A Summary Team belongs only to this organization; do not delete its
         # backing rows while it is loaded, even if it lacks an org manager.
@@ -129,9 +135,9 @@ async def reconcile_group(session_id: str) -> None:
         return
     if not group.get("organization_plans"):
         return
-    runtime, _, _ = boot._organization_runtime()
+    runtime, _, _ = boot.load_organization_runtime()
     # Same lock as instance binding, plus the cross-process group write lock.
-    async with boot._lock_for(session_id):
+    async with boot.session_organization_lock(session_id):
         async with groups.group_lock(session_id):
             plans = await _file_io(partial(groups.group_organization_plans, session_id))
             for saved in plans:
@@ -140,9 +146,19 @@ async def reconcile_group(session_id: str) -> None:
                     continue
                 store = GroupExecutions(session_id)
                 records = await _file_io(store.read)
-                cards = [r for r in records.values() if r.get("execution_kind") == "organization"
-                         and r.get("organization_plan_id") == plan_id]
-                owner = saved.get("run_owner") or next((r.get("owner") for r in cards if r.get("owner")), None)
+                cards = []
+                for record in records.values():
+                    if record.get("execution_kind") != "organization":
+                        continue
+                    if record.get("organization_plan_id") != plan_id:
+                        continue
+                    cards.append(record)
+                owner = saved.get("run_owner")
+                if not owner:
+                    for record in cards:
+                        if record.get("owner"):
+                            owner = record.get("owner")
+                            break
                 if not owner:
                     continue
                 try:
@@ -156,12 +172,14 @@ async def reconcile_group(session_id: str) -> None:
                     if await _runtime_has_binding(runtime, session_id, saved, pool):
                         continue
                 except Exception:
-                    logger.warning("Organization recovery ownership unavailable session=%s plan=%s", session_id, plan_id,
-                                   exc_info=True)
+                    logger.warning(
+                        "Organization recovery ownership unavailable session=%s plan=%s",
+                        session_id, plan_id, exc_info=True,
+                    )
                     continue
                 # Re-read under the binding lock. A recovered generation must
                 # never be fenced by an earlier snapshot.
-                current = await _file_io(partial(boot._plan_record, session_id, plan_id))
+                current = await _file_io(partial(boot.organization_plan_record, session_id, plan_id))
                 if current != saved or _active(session_id, plan_id):
                     continue
                 reason = "服务重启或执行进程退出，组织任务已中断，请重新发起。"
@@ -182,14 +200,18 @@ async def reconcile_group(session_id: str) -> None:
                 # any subsequent point leaves a retryable cleanup marker.
                 try:
                     await asyncio.wait_for(pool.dissolve_organization(), 15)
-                    await _file_io(partial(groups.clear_group_organization_binding, session_id, saved["organization_id"]))
+                    await _file_io(partial(
+                        groups.clear_group_organization_binding, session_id, saved["organization_id"],
+                    ))
                     await _file_io(partial(groups.update_group_organization_plan, session_id, plan_id,
                                            cleanup_status="done", cleanup_error=None))
                 except Exception as exc:
                     await _file_io(partial(groups.update_group_organization_plan, session_id, plan_id,
                                            cleanup_status="pending", cleanup_error=str(exc)[:500]))
-                    logger.warning("Organization cleanup pending session=%s plan=%s", session_id, plan_id, exc_info=True)
-                boot._plan_event(session_id, plan_id).set()
+                    logger.warning(
+                        "Organization cleanup pending session=%s plan=%s", session_id, plan_id, exc_info=True,
+                    )
+                boot.organization_plan_event(session_id, plan_id).set()
                 for record in changed:
                     try:
                         await store.publish(record, "updated")
@@ -200,13 +222,12 @@ async def reconcile_group(session_id: str) -> None:
         async with groups.group_lock(session_id):
             plans = await _file_io(partial(groups.group_organization_plans, session_id))
             if (any(plan.get("cleanup_status") == "done" for plan in plans)
-                    and any(key[0] == session_id and not job.get("started")
-                            for key, job in boot._deferred_direct.items())):
+                    and boot.has_deferred_direct(session_id)):
                 for plan in plans:
                     plan_id = str(plan.get("plan_id") or "")
                     if (plan.get("status") not in {"pending", "running"}
                             or _active(session_id, plan_id)
-                            or boot._now_ms() - int(plan.get("created_at") or 0)
+                            or int(time.time() * 1000) - int(plan.get("created_at") or 0)
                             <= int(boot.PLAN_STALE_SECONDS * 1000)):
                         continue
                     owner = plan.get("run_owner")
@@ -216,7 +237,7 @@ async def reconcile_group(session_id: str) -> None:
                         alive = await _file_io(partial(lifecycle.runtime_owner_alive, owner))
                         if alive and owner != await _file_io(lifecycle.current_runtime_owner):
                             continue
-                        current = await _file_io(partial(boot._plan_record, session_id, plan_id))
+                        current = await _file_io(partial(boot.organization_plan_record, session_id, plan_id))
                     except Exception:
                         logger.warning("Organization expiration ownership unavailable session=%s plan=%s",
                                        session_id, plan_id, exc_info=True)
@@ -226,7 +247,7 @@ async def reconcile_group(session_id: str) -> None:
                     await _file_io(partial(groups.update_group_organization_plan, session_id,
                                            plan_id, status="expired"))
                     expired.append(plan_id)
-                    boot._plan_event(session_id, plan_id).set()
+                    boot.organization_plan_event(session_id, plan_id).set()
                 if expired:
                     plans = await _file_io(partial(groups.group_organization_plans, session_id))
         # Schedule direct replies only after releasing the cross-process lock.

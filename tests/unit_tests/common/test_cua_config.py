@@ -30,7 +30,6 @@ def panel_config(tmp_path, monkeypatch):
     monkeypatch.setattr(handlers, "ENV_FILE", tmp_path / ".env")
     monkeypatch.setattr(handlers, "_get_crypto_provider", lambda: None)
     monkeypatch.setattr(cua_config, "cua_repl_unavailable_reason", lambda: "native_build_failed")
-    monkeypatch.setattr(cua_config, "is_legacy_cua_available", lambda: False)
     monkeypatch.setattr(config_service, "get_config_file", lambda: path)
     monkeypatch.setattr(config_service, "get_env_file", lambda: tmp_path / ".env")
     original = handlers.provider
@@ -144,6 +143,11 @@ def test_frozen_backend_uses_external_resource_layout(tmp_path, monkeypatch, sys
     monkeypatch.setattr(cua_config.sys, "_MEIPASS", str(tmp_path), raising=False)
     monkeypatch.setattr(cua_config.platform, "mac_ver", lambda: ("14.0", (), ""))
     monkeypatch.setattr(cua_config.importlib.util, "find_spec", lambda name: object())
+    if system == "darwin":
+        from computer_use import paths
+
+        prepare = Mock(side_effect=AssertionError("The settings probe must not prepare SDK resources"))
+        monkeypatch.setattr(paths, "repository_root", prepare)
     assert not cua_config.is_cua_repl_available()
     root = tmp_path / "computer_use/_resources/os_adapter"
     files = (["macos/.build/Jiuwen CUA.app/Contents/MacOS/computer-use-driver"] if system == "darwin"
@@ -161,6 +165,8 @@ def test_frozen_backend_uses_external_resource_layout(tmp_path, monkeypatch, sys
     monkeypatch.setattr(cua_config.importlib.util, "find_spec", lambda name: object())
     path.unlink()
     assert not cua_config.is_cua_repl_available()
+    if system == "darwin":
+        prepare.assert_not_called()
 
 
 @pytest.mark.parametrize("result", [None, {}, {"command": None}, AttributeError("SDK probe failed")])
@@ -207,26 +213,31 @@ def test_source_macos_reports_driver_availability_without_building(monkeypatch, 
     assert cua_config.is_cua_backend_available() is (not expected)
 
 
-@pytest.mark.parametrize(("system", "legacy_available"), [
-    ("darwin", False), ("win32", False), ("linux", True),
+@pytest.mark.parametrize(("sdk", "expected"), [
+    (SimpleNamespace(paths=SimpleNamespace()), ""),
+    (SimpleNamespace(), "backend_missing"),
 ])
-def test_legacy_fallback_after_repl_build_failure_is_linux_only(monkeypatch, system, legacy_available):
-    monkeypatch.setattr(cua_config, "sys", SimpleNamespace(platform=system))
+def test_source_sdk_needs_the_paths_module_but_can_lack_the_status_probe(monkeypatch, sdk, expected):
     monkeypatch.setattr(cua_config, "_is_harmony_desktop", lambda: False)
-    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(cua_config.sys, "platform", "linux")
+    monkeypatch.setattr(cua_config.sys, "frozen", False, raising=False)
     monkeypatch.setattr(cua_config.importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setitem(sys.modules, "computer_use", sdk)
+    assert cua_config.cua_repl_unavailable_reason() == expected
+
+
+def test_linux_switch_is_unavailable_without_the_repl_backend(monkeypatch):
+    monkeypatch.setattr(cua_config, "sys", SimpleNamespace(platform="linux"))
     monkeypatch.setattr(cua_config, "cua_repl_unavailable_reason", lambda: "native_build_failed")
 
-    assert not cua_config.is_cua_repl_available()
-    assert cua_config.is_legacy_cua_available() is legacy_available
-    assert cua_config.is_cua_backend_available() is legacy_available
+    assert not cua_config.is_cua_backend_available()
     assert cua_config.cua_backend_settings() == {
-        "cua_backend_available": "true" if legacy_available else "false",
-        "cua_backend_unavailable_reason": "" if legacy_available else "native_build_failed",
+        "cua_backend_available": "false",
+        "cua_backend_unavailable_reason": "native_build_failed",
     }
 
 
-def test_harmony_has_no_desktop_backend_even_with_sdk_and_legacy_dependencies(monkeypatch):
+def test_harmony_has_no_desktop_backend_even_with_sdk_installed(monkeypatch):
     monkeypatch.setenv("JIUWENSWARM_RUNTIME_PLATFORM", " Harmony ")
     monkeypatch.setenv("DISPLAY", ":0")
     monkeypatch.setattr(cua_config.sys, "platform", "linux")
@@ -234,5 +245,4 @@ def test_harmony_has_no_desktop_backend_even_with_sdk_and_legacy_dependencies(mo
     monkeypatch.setattr(cua_config.importlib.util, "find_spec", lambda name: object())
 
     assert not cua_config.is_cua_repl_available()
-    assert not cua_config.is_legacy_cua_available()
     assert not cua_config.is_cua_backend_available()

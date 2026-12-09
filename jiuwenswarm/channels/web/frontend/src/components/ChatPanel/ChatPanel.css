@@ -66,6 +66,38 @@
   padding: 0 24px;
 }
 
+/* The header shares its row with the neighbour panel's tab bar. When the chat
+   column gets narrow, wrap the meta and action groups onto extra rows instead
+   of letting them spill over the tabs. Wrapping (rather than clipping) keeps
+   every control reachable, including inline plugin popovers. Surfaces that pin
+   the header to 48px (navigation, trajectory, diagnosis) keep their own
+   single-row layout. */
+.single-agent-surface--chat:not(.single-agent-surface--navigation) .chat-panel-header {
+  height: auto;
+  min-height: 68px;
+  padding-block: 8px;
+  flex-wrap: wrap;
+}
+
+/* Zero flex-basis keeps the meta from triggering a wrap before the actions
+   themselves are too wide: it yields space to them on the shared row. */
+.single-agent-surface--chat:not(.single-agent-surface--navigation) .chat-panel-header__meta {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.single-agent-surface--chat:not(.single-agent-surface--navigation) .chat-panel-header__actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+/* Fixed-size controls stay whole and move to the next row instead of shrinking. */
+.single-agent-surface--chat:not(.single-agent-surface--navigation) .chat-panel-header__actions > * {
+  flex: 0 0 auto;
+}
+
 .chat-panel-header__title {
   min-width: 0;
   max-width: 350px;
@@ -82,6 +114,7 @@
 
 .chat-panel-header__meta {
   min-width: 0;
+  flex: 1 1 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -119,8 +152,31 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-shrink: 0;
+  min-width: 0;
+  max-height: 100%;
+  flex: 0 1 auto;
   cursor: pointer;
+}
+
+.chat-panel-header__actions > :not(.chat-panel-header__plugin-actions) {
+  flex-shrink: 0;
+}
+
+.chat-panel-header__plugin-title,
+.chat-panel-header__plugin-actions {
+  min-width: 0;
+  max-width: 320px;
+  max-height: 68px;
+  flex: 0 1 auto;
+  align-items: flex-start;
+  /* Keep the full controls available for native focus scrolling. */
+  overflow: auto;
+  padding: 3px;
+}
+
+.chat-panel-header__plugin-title > .webui-host-instance,
+.chat-panel-header__plugin-actions > .webui-host-instance {
+  flex: 0 0 auto;
 }
 
 .chat-header-icon-btn {
@@ -161,6 +217,17 @@
   display: block;
 }
 
+.chat-panel-header__plugin-action.ant-btn-icon-only {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+
+.chat-panel-header__plugin-action.ant-btn-icon-only svg {
+  width: 18px;
+  height: 18px;
+}
+
 .chat-input-container {
   container-type: inline-size;
   display: flex;
@@ -175,7 +242,7 @@
 .chat-input-container--work-home {
   border: 0;
   border-radius: 24px;
-  background: var(--color-action-secondary);
+  background: var(--color-chat-composer-context-surface);
   box-shadow: var(--effect-chat-composer-shadow);
   padding: 4px 4px 0;
   overflow: visible;
@@ -186,7 +253,7 @@
   position: relative;
   border: 1px solid var(--color-border-default);
   border-radius: 20px;
-  background: var(--color-surface-card);
+  background: var(--color-chat-composer-surface);
   box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.06);
   overflow: hidden;
   z-index: 2;
@@ -413,6 +480,25 @@
   min-width: 0;
 }
 
+.chat-input-task-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chat-input-task-feedback {
+  color: var(--color-feedback-danger);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.chat-input-task-feedback[data-variant='unknown'] {
+  color: var(--color-feedback-warning);
+}
+
 .chat-active-team-group .team-event-group-row__meta {
   min-width: 0;
 }
@@ -548,7 +634,7 @@
   overflow: hidden;
   border: 1px solid var(--color-border-default);
   border-radius: 4px;
-  background: var(--color-surface-card);
+  background: var(--color-surface-popover);
   box-shadow: var(--effect-chat-modal-shadow);
 }
 
@@ -1566,7 +1652,9 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  flex: 1 1 0;
+  /* Keep a content-based basis so the group shrinks proportionally instead of
+     collapsing to zero and painting its controls over the action row. */
+  flex: 0 1 auto;
   min-width: 0;
 }
 
@@ -1617,6 +1705,13 @@
   min-width: 0;
 }
 
+/* The picker lives in the composer action row with fixed-size action buttons.
+   Without a max-width its content-sized trigger cannot ellipsize, so a long
+   model name overflows the row and flex-shrinks the send button (#7349). */
+.chat-model-selector .chat-mode-select {
+  max-width: 100%;
+}
+
 .chat-model-selector__error {
   max-width: 220px;
   color: var(--color-danger, #c23);
@@ -1660,6 +1755,17 @@
 .chat-mode-select__trigger:disabled:hover {
   border-color: transparent;
   background: transparent;
+}
+
+.chat-team-quota-hint {
+  max-width: 280px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-text-muted);
+}
+
+.chat-team-quota-hint--blocked {
+  color: #b42318;
 }
 
 .chat-input-container--enterprise .chat-mode-select__trigger:disabled {
@@ -1785,7 +1891,7 @@
   padding: 8px;
   border: 1px solid var(--color-border-default);
   border-radius: 10px;
-  background: var(--color-surface-card);
+  background: var(--color-surface-popover);
   box-shadow: var(--effect-shadow-lg);
 }
 
@@ -1934,7 +2040,7 @@
   padding: 24px 8px 8px;
   border: 1px solid var(--color-border-default);
   border-radius: 8px;
-  background: var(--color-surface-card);
+  background: var(--color-surface-popover);
   box-shadow: var(--effect-shadow-lg);
   box-sizing: border-box;
 }
@@ -3033,7 +3139,7 @@
 .perm-warning-modal {
   width: 420px;
   max-width: calc(100vw - 48px);
-  background: var(--color-surface-card);
+  background: var(--color-surface-popover);
   border: 1px solid var(--color-border-default);
   border-radius: 16px;
   box-shadow: var(--effect-shadow-lg);
@@ -3315,7 +3421,7 @@
   padding: 14px 16px;
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-lg);
-  background: var(--color-surface-card);
+  background: var(--color-surface-popover);
   box-shadow: var(--effect-shadow-md, 0 4px 12px rgba(0, 0, 0, 0.08));
 }
 
@@ -3446,7 +3552,7 @@
   padding: 8px;
   border: 1px solid var(--color-border-default);
   border-radius: 14px;
-  background: var(--color-surface-card);
+  background: var(--color-surface-popover);
   box-shadow: var(--effect-shadow-lg);
   box-sizing: border-box;
 }
@@ -3937,7 +4043,7 @@
   padding: 8px 10px;
   border: 1px solid rgba(var(--color-border-default-rgb), 0.9);
   border-radius: 10px;
-  background: var(--color-surface-card);
+  background: var(--color-surface-popover);
   box-shadow: var(--effect-chat-menu-shadow);
 }
 
@@ -4026,7 +4132,7 @@
   padding: 6px;
   border: 1px solid rgba(var(--color-border-default-rgb), 0.74);
   border-radius: 8px;
-  background: var(--color-surface-card);
+  background: var(--color-surface-popover);
   box-shadow: var(--effect-chat-popover-shadow);
 }
 
@@ -4059,6 +4165,20 @@
   width: min(620px, calc(100% - 32px));
   transform: translateX(-50%);
   pointer-events: none;
+}
+
+.chat-input-webui-above {
+  width: 100%;
+  min-width: 0;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--color-surface-muted);
+  overflow-wrap: anywhere;
+}
+
+.chat-input-webui-above > .webui-host-instance {
+  min-width: 0;
 }
 
 .chat-input-local-alert {
@@ -4122,6 +4242,8 @@
 }
 
 .chat-input-btn {
+  /* Keep the action hit targets intact when the model label needs to shrink. */
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4330,13 +4452,7 @@
    =========================== */
 
 /* Welcome screen */
-.chat-scroll:has(.chat-welcome:not(.chat-welcome--group-create)) {
-  scrollbar-gutter: stable both-edges;
-}
-
 .chat-welcome {
-  --welcome-bee-size: clamp(88px, 12cqw, 128px);
-
   position: relative;
   display: flex;
   flex-direction: column;
@@ -4344,13 +4460,42 @@
   justify-content: center;
   height: 100%;
   width: 100%;
-  padding: 2rem 1.5rem;
+  padding: 2rem 1.5rem 6rem 1.5rem;
+}
+
+.chat-welcome:not(.chat-welcome--group-create) {
+  height: 100%;
+  min-height: 0;
+  /* Use the spare space above the content instead of below the suggestions. */
+  padding-top: clamp(24px, 12vh, 112px);
+  padding-bottom: 12px;
+}
+
+.chat-scroll:has(.chat-welcome:not(.chat-welcome--group-create)) {
+  overflow: hidden;
+  padding-block: 0;
+}
+
+.chat-content--welcome:has(.chat-welcome:not(.chat-welcome--group-create)) {
+  height: 100%;
+  min-height: 0;
+}
+
+.chat-welcome:not(.chat-welcome--group-create) > .chat-welcome__heading,
+.chat-welcome:not(.chat-welcome--group-create) > .chat-welcome__composer {
+  flex-shrink: 0;
 }
 
 .chat-welcome__composer {
   position: relative;
   width: min(100%, 768px);
   margin-bottom: 24px;
+}
+
+:where(.chat-welcome__composer .chat-input-container--enterprise) {
+  /* Enterprise composers do not use the work-home input card. */
+  position: relative;
+  z-index: 2;
 }
 
 .chat-welcome__banner {
@@ -4364,7 +4509,7 @@
 
 .chat-welcome__banner--bubble {
   top: -155px;
-  right: 0;
+  right: -114px;
   z-index: 12;
   background: var(--color-surface-card);
   border-radius: 16px;
@@ -4374,7 +4519,7 @@
   padding: 12px 16px;
   font-size: 14px;
   color: var(--color-chat-supporting-text);
-  transition: opacity 0.4s ease, transform 0.4s ease;
+  transition: right 0.3s ease, top 0.3s ease, opacity 0.4s ease, transform 0.4s ease;
   opacity: 0;
   transform: scale(0);
   pointer-events: none;
@@ -4473,9 +4618,9 @@
 }
 
 .chat-welcome__banner--bee {
-  top: calc(var(--welcome-bee-size) * -0.76);
+  top: -152px;
   right: 0;
-  width: var(--welcome-bee-size);
+  width: 200px;
   height: auto;
   /* 夹在输入容器背景与输入卡片(z-index:2)之间：与卡片重叠的部分被卡片遮挡 */
   z-index: 1;
@@ -4484,25 +4629,32 @@
   mix-blend-mode: multiply;
 }
 
+/* 插件吉祥物：沿用蜜蜂的显示区域，按比例完整显示；透明图片不做正片叠底 */
+.chat-welcome__banner--mascot {
+  height: 200px;
+  object-fit: contain;
+  mix-blend-mode: normal;
+}
+
 .chat-welcome__heading {
   font-size: 32px;
   font-weight: 600;
   color: var(--color-text-strong);
   line-height: 48px;
   margin: 0 0 20px 0;
-  text-align: center;
-  width: min(100%, 768px);
-  padding-inline: calc(var(--welcome-bee-size) * 0.78);
+  text-align: left;
+  align-self: flex-start;
+  width: calc(100% - 160px);
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  column-gap: 8px;
+  gap: 8px;
 }
 
-@container (max-width: 720px) {
+/* 视口 ≤930px 时缩小欢迎标题字号（原为 JS 断点 isMdDown/900px 控制，2026-09-03 改为 CSS 媒体查询并上调阈值） */
+@media (max-width: 930px) {
   .chat-welcome__heading {
     font-size: 24px;
-    line-height: 32px;
+    line-height: 30px;
   }
 }
 
@@ -4529,7 +4681,6 @@
 /* 4.9 专家团「通过聊天创建」欢迎态：只由专家团入口挂载，普通新会话保留原首页。 */
 .chat-welcome--group-create {
   gap: 0;
-  padding-bottom: 6rem;
   transform: translateY(-92px);
 }
 
@@ -4548,8 +4699,7 @@
   width: min(776px, calc(100% + 8px));
   max-width: none;
   box-sizing: border-box;
-  padding-inline: 64px 0;
-  row-gap: 8px;
+  padding-left: 64px;
   margin-bottom: 18px;
   font-size: 36px;
   line-height: 56px;
@@ -4607,7 +4757,7 @@
   .chat-welcome--group-create .chat-welcome__heading {
     align-self: center;
     width: 100%;
-    padding-inline: 0;
+    padding-left: 0;
     text-align: center;
   }
 
@@ -4634,13 +4784,22 @@
   margin-bottom: 0;
 }
 
-/* Scope changes clear the slate before its replacement arrives. Keep room for
-   the heading (26px), four single-line cards (32px each), and four gaps (10px)
-   so the vertically centered heading and composer do not jump during the read.
-   Longer cards can still grow naturally instead of being clipped. */
+/* Recommendations share the available home-page height with the composer. */
 .chat-welcome:not(.chat-welcome--group-create) > .chat-suggestions {
-  min-height: 194px;
+  min-height: 0;
   flex-shrink: 0;
+}
+
+@media (max-height: 600px) {
+  .chat-welcome:not(.chat-welcome--group-create) > .chat-suggestions > :nth-child(n + 4) {
+    display: none;
+  }
+}
+
+@media (max-height: 450px) {
+  .chat-welcome:not(.chat-welcome--group-create) > .chat-suggestions {
+    display: none;
+  }
 }
 
 .chat-suggestions__title {
