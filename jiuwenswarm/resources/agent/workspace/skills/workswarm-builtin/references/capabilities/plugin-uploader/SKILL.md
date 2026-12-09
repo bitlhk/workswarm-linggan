@@ -18,8 +18,6 @@ description: 将已创建的 WorkSwarm 插件上传到灵感广场，核对当�
 
 在 WorkSwarm Python 环境运行本目录的脚本：
 
-Windows 便携版使用当前安装目录下的 `resources/backend/workswarm.exe` 执行以下命令中的脚本，并传入脚本绝对路径。在已登录的桌面任务内执行才能沿用学员本人身份。
-
 ```text
 python scripts/upload_plugin.py <插件ID>
 python scripts/upload_plugin.py <插件ID> --publish

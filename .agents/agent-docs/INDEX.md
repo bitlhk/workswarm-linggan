@@ -1211,7 +1211,7 @@ generated: true
 | [B_20261130_1519_app-publish-version-authority](bugfix/jiuwenswarm/extensions/app_market/B_20261130_1519_app-publish-version-authority.md) | B | 应用发布版本与入口声明的归属 | kdgmpw | 无独立 D：沿用 S_03 的应用分发与安装契约，补充 #7389 的版本归属规则。 |
 | [B_20261209_1609_publish-content-guard](bugfix/jiuwenswarm/server/runtime/marketplace/B_20261209_1609_publish-content-guard.md) | B | 上传期间能力文件变更不能标记为已发布基线 | EagleZhou | 无独立 D：PR |
 | [B_20261209_1748_creator-windows-directory-identity](bugfix/jiuwenswarm/server/runtime/marketplace/B_20261209_1748_creator-windows-directory-identity.md) | B | Windows 原生解析路径误判插件本地归属 | EagleZhou | 无独立 D：用户要求真实测试插件创建和上传时发现的 Windows 路径身份缺陷；修复以符合既有创建/更新归属约定，无独立设计。 |
-| [B_20261209_1946_bundled-plugin-workflows](bugfix/jiuwenswarm/server/runtime/marketplace/B_20261209_1946_bundled-plugin-workflows.md) | B | 便携版插件编辑上传缺少依赖且创建目录与宿主不一致 | yansuqing | 无独立 D：修复已发布插件脚本在桌面运行时的依赖和路径解析。 |
+| [B_20261209_1946_bundled-plugin-workflows](bugfix/jiuwenswarm/server/runtime/marketplace/B_20261209_1946_bundled-plugin-workflows.md) | B | 插件创建与上传流程中的 EXE 依赖缺失和工作区路径问题 | yansuqing | 无独立 D：修复已发布插件脚本在桌面运行时的依赖和路径解析。 |
 | [S_03_app-hub-distribution](specs/jiuwenswarm/extensions/app_market/S_03_app-hub-distribution.md) | S | Hub 应用分发与本地安装契约 | kdgmpw | — |
 
 <a id="module-jiuwenswarm-server-runtime-mcp"></a>
