@@ -51,7 +51,9 @@ async def prepare_plugin_edit(
     manifest = packages.read_package_manifest(source)
     if not isinstance(manifest, dict) or manifest.get("id") != package_id:
         raise ValueError("Plugin manifest identity does not match its directory")
-    local = source.parent == local_root
+    # The native Windows resolver uses extended-length paths (\\?\), while
+    # workspace roots can use ordinary paths. Compare directory identity.
+    local = local_root.is_dir() and source.parent.samefile(local_root)
     entries = packages.read_plugin_marketplace_entries()
     entry = next((item for item in entries if item.get("id") == package_id), {})
     origin = entry.get("origin")
