@@ -1895,36 +1895,10 @@ class _SpaStaticHandler(SimpleHTTPRequestHandler):
             raise _BadRequestError("invalid_path") from exc
 
     def _handle_uag_audit(self, parsed: ParseResult) -> None:
-        """Serve the built-in desktop panel, scoped to the requested conversation."""
-        import asyncio
+        """Keep the desktop HTTP access boundary while delegating edition behavior."""
+        from jiuwenswarm.extensions.linggan.web import handle_audit_request
 
-        from jiuwenswarm.common.uag_audit import audit_binding, read_conversation
-
-        if not self.desktop_token:
-            self._write_json(404, {"code": "AUDIT_UNAVAILABLE"}, no_store=True)
-            return
-        if self._check_desktop_access():
-            return
-        if self.headers.get("Sec-Fetch-Site") != "same-origin":
-            self._write_json(403, {"code": "AUDIT_SCOPE_REQUIRED"}, no_store=True)
-            return
-        configured = audit_binding() is not None
-        if parsed.path.endswith("/config"):
-            self._write_json(200, {"enabled": configured}, no_store=True)
-            return
-        if not configured:
-            self._write_json(503, {"code": "AUDIT_NOT_CONFIGURED"}, no_store=True)
-            return
-        query = parse_qs(parsed.query, keep_blank_values=True)
-        if set(query) != {"session"} or len(query["session"]) != 1:
-            self._write_json(400, {"code": "AUDIT_REQUEST_INVALID"}, no_store=True)
-            return
-        try:
-            rows = asyncio.run(read_conversation(query["session"][0]))
-        except Exception:
-            self._write_json(503, {"code": "AUDIT_UNAVAILABLE"}, no_store=True)
-            return
-        self._write_json(200, {"rows": rows}, no_store=True)
+        handle_audit_request(self, parsed)
 
     def _write_json(self, status: int, payload: dict | None, *, no_store: bool = False) -> None:
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")

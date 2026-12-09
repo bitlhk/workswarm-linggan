@@ -43,6 +43,7 @@ generated: true
 | [jiuwenswarm/channels/web/frontend/src/features/rsi](#module-jiuwenswarm-channels-web-frontend-src-features-rsi) |
 | [jiuwenswarm/channels/web/frontend/src/features/settings](#module-jiuwenswarm-channels-web-frontend-src-features-settings) |
 | [jiuwenswarm/channels/web/frontend/src/features/settings/modules/models](#module-jiuwenswarm-channels-web-frontend-src-features-settings-modules-models) |
+| [jiuwenswarm/channels/web/frontend/src/hooks](#module-jiuwenswarm-channels-web-frontend-src-hooks) |
 | [jiuwenswarm/channels/web/frontend/src/i18n/locales](#module-jiuwenswarm-channels-web-frontend-src-i18n-locales) |
 | [jiuwenswarm/common](#module-jiuwenswarm-common) |
 | [jiuwenswarm/common/config_panel](#module-jiuwenswarm-common-config_panel) |
@@ -327,6 +328,7 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [B_20261130_1120_rea-assigned-issue-closure](jiuwenswarm/channels/web/B_20261130_1120_rea-assigned-issue-closure.md) | B | 负责人名下 REA issue 批次核验与残留修复 | zhongxiaotian | 无独立 D：批次内均为既有 REA 安装、状态投影和输入协议缺陷修复，不改变能力卡分组、安装模式或平台支持规则。 |
+| [B_20261208_2220_welcome-banner-clipping](jiuwenswarm/channels/web/B_20261208_2220_welcome-banner-clipping.md) | B | 首页欢迎气泡顶部遮挡修复 | EagleZhou | 无独立 D：用户截图明确显示气泡被顶部裁切，本次为局部布局缺陷修复，无独立设计。 |
 
 <a id="module-jiuwenswarm-channels-web-frontend-src-components-InteractionSlot"></a>
 
@@ -389,6 +391,14 @@ generated: true
 | [B_20261117_1727_model-output-token-limit](jiuwenswarm/channels/web/frontend/B_20261117_1727_model-output-token-limit.md) | B | 模型单次最大输出配置修复 | lizhiyuan | 无独立 D：用户在本轮会话确认的模型设置范围调整，未形成独立设计文档。 |
 | [B_20261201_1510_free-model-quota-label](jiuwenswarm/channels/web/B_20261201_1510_free-model-quota-label.md) | B | 免费模型额度标签写明为剩余额度 | weixin_44262710 | 无独立 D：仅修正现有免费模型卡片的额度文案歧义，不涉及新契约，无独立设计。 |
 | [B_20261201_1617_free-model-quota-refresh-text](jiuwenswarm/B_20261201_1617_free-model-quota-refresh-text.md) | B | 免费模型卡片写死“每周一8点刷新”，与后端每日刷新策略不符 | weixin_44262710 | 无独立 D：恢复已约定的“按额度接口 reset_period/reset_at 展示刷新节奏”契约，仅改前端展示，不调整后端额度策略。 |
+
+<a id="module-jiuwenswarm-channels-web-frontend-src-hooks"></a>
+
+## jiuwenswarm/channels/web/frontend/src/hooks
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [B_20261208_2220_welcome-banner-clipping](jiuwenswarm/channels/web/B_20261208_2220_welcome-banner-clipping.md) | B | 首页欢迎气泡顶部遮挡修复 | EagleZhou | 无独立 D：用户截图明确显示气泡被顶部裁切，本次为局部布局缺陷修复，无独立设计。 |
 
 <a id="module-jiuwenswarm-channels-web-frontend-src-i18n-locales"></a>
 

@@ -9,7 +9,7 @@ import { useOrganizationConversationKey } from '../../features/teamOrganization/
 import { useTranslation } from 'react-i18next';
 import { conversationKey, useChatStore, useSessionStore, useTodoStore } from '../../stores';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Building2, Info, ShieldCheck } from 'lucide-react';
+import { Building2, Info } from 'lucide-react';
 import { useTeamOrganizationUiEnabled } from '../../features/teamOrganization/featureConfig';
 import { OrganizationTeamsList } from '../teamArea/OrganizationTeamsList';
 import { useSessionArtifacts, useSessionArtifactsCount } from '../ArtifactsPanel';
@@ -59,7 +59,7 @@ import { useMinWidth } from '../../hooks/useResponsive';
 import { DesktopBrowserPane } from '../DesktopBrowserPane';
 import { AppMarketPreviewReload, AppMarketSessionPreview } from '../AppMarketPanel/AppMarketSessionPreview';
 import './ToolPanel.css';
-import { UagAuditPanel, useUagAuditEnabled } from './UagAuditPanel';
+import { ApplicationPluginConversationPanels } from '../../applicationPlugins/hostContributions';
 import { SessionAssetList } from '../../features/sessionAssets/SessionAssetList';
 import { selectSessionAssets, useSessionAssetsStore } from '../../features/sessionAssets/sessionAssets';
 import { applicationTasksToTeamTasks, EMPTY_APPLICATION_TASKS, useApplicationTaskStore } from '../../applicationPlugins/taskProgressStore';
@@ -568,7 +568,6 @@ export function ToolPanel({
       setSingleAgentPanelActiveTab(key as SingleAgentToolTab);
     }
   };
-  const auditEnabled = useUagAuditEnabled(/^web_[A-Za-z0-9_]{8,96}$/.test(resolvedSessionId));
 
   if (panelExpanded && mode !== 'auto_harness') {
     const isTeam = mode === 'team';
@@ -991,20 +990,6 @@ export function ToolPanel({
         </CollapsibleSection>
       ),
     },
-    auditEnabled && {
-      key: `uag-audit-${resolvedSessionId}`,
-      testId: 'tool-panel-audit-pane',
-      render: () => (
-        <CollapsibleSection
-          title={t('uagAudit.title')}
-          icon={<ShieldCheck size={16} aria-hidden="true" />}
-          showExpandButton={false}
-          dataTestId="tool-panel-audit-section"
-        >
-          <UagAuditPanel key={resolvedSessionId} sessionId={resolvedSessionId} />
-        </CollapsibleSection>
-      ),
-    },
   ].filter(Boolean) as {
     key: string;
     testId: string;
@@ -1026,6 +1011,7 @@ export function ToolPanel({
             {section.render()}
           </div>
         ))}
+        <ApplicationPluginConversationPanels sessionId={resolvedSessionId} />
       </div>
     </div>
   );

@@ -277,6 +277,7 @@ import { executeDesktopSave } from './utils/desktopSave';
 import { restoreSessionEquipment } from './utils/enabledExtensions';
 import { generateUuidV4 } from './utils/uuid';
 import { ApplicationPluginOutlet } from './applicationPlugins/ApplicationPluginOutlet';
+import { ApplicationPluginHostProvider } from './applicationPlugins/hostContributions';
 import { enabledApplicationPlugins } from './applicationPlugins/manifest';
 import { useApplicationPlugins } from './applicationPlugins/useApplicationPlugins';
 import type { ApplicationPluginNavKey } from './applicationPlugins/types';
@@ -5752,6 +5753,7 @@ const showWorkspaceDivider = effectiveTeamAreaExpanded && !showConversationNotFo
 
   if (isJiuwenMate) {
     return (
+      <ApplicationPluginHostProvider plugins={isConnected ? applicationPlugins : []}>
       <SidebarFooterProvider ready={webUIReady} sessionId={null}>
         {applicationPresentation}
         <JiuwenMateApp
@@ -5769,6 +5771,7 @@ const showWorkspaceDivider = effectiveTeamAreaExpanded && !showConversationNotFo
         />
         <LoginDialog />
       </SidebarFooterProvider>
+      </ApplicationPluginHostProvider>
     );
   }
 
@@ -5783,7 +5786,8 @@ const showWorkspaceDivider = effectiveTeamAreaExpanded && !showConversationNotFo
     ) : null;
 
   return (
-    <SidebarFooterProvider ready={webUIReady} sessionId={sidebarSessionId}>
+    <ApplicationPluginHostProvider plugins={isConnected ? applicationPlugins : []}>
+      <SidebarFooterProvider ready={webUIReady} sessionId={sidebarSessionId}>
     {applicationPresentation}
     <WebUISlotProvider
       sessionId={sidebarSessionId}
@@ -6515,6 +6519,7 @@ const showWorkspaceDivider = effectiveTeamAreaExpanded && !showConversationNotFo
     </div>
     </WebUISlotProvider>
     </SidebarFooterProvider>
+      </ApplicationPluginHostProvider>
   );
 }
 

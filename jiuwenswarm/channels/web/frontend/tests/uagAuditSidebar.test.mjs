@@ -15,7 +15,7 @@ const temp = mkdtempSync(path.join(frontend, '.uag-sidebar-test-'));
 const outfile = path.join(temp, 'sidebar.mjs');
 buildSync({
   stdin: {
-    contents: "export { CollapsibleSection } from './CollapsibleSection.tsx'; export { UagAuditPanel } from './UagAuditPanel.tsx';",
+    contents: "export { CollapsibleSection } from './CollapsibleSection.tsx'; export { UagAuditPanel } from '../../../../../../extensions/linggan/frontend/UagAuditPanel.tsx';",
     resolveDir: path.join(frontend, 'src/components/ToolPanel'),
     loader: 'ts',
   },

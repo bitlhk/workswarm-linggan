@@ -16,7 +16,7 @@ files:
   - jiuwenswarm/channels/desktop/electron/preload.cjs
   - jiuwenswarm/channels/web/app_web.py
   - jiuwenswarm/channels/web/frontend/src/App.tsx
-  - jiuwenswarm/channels/web/frontend/src/components/SessionSidebar/LingganAccount.tsx
+  - jiuwenswarm/extensions/linggan/frontend/LingganAccount.tsx
   - jiuwenswarm/common/uag_audit.py
   - jiuwenswarm/common/uag_identity.py
   - jiuwenswarm/common/mcp_config.py

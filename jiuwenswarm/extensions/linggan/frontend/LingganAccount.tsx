@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { UserRound } from 'lucide-react';
+import './LingganAccount.css';
 import { useTranslation } from 'react-i18next';
-import type { ElectronLingganAccount } from '../../types/electron';
+import type { ElectronLingganAccount } from '../../../channels/web/frontend/src/types/electron';
 
 export function LingganAccount() {
   const { t } = useTranslation();

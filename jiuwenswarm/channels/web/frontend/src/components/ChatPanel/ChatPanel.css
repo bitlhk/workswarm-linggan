@@ -4463,6 +4463,29 @@
   padding: 2rem 1.5rem 6rem 1.5rem;
 }
 
+.chat-welcome:not(.chat-welcome--group-create) {
+  height: 100%;
+  min-height: 0;
+  /* Use the spare space above the content instead of below the suggestions. */
+  padding-top: clamp(24px, 12vh, 112px);
+  padding-bottom: 12px;
+}
+
+.chat-scroll:has(.chat-welcome:not(.chat-welcome--group-create)) {
+  overflow: hidden;
+  padding-block: 0;
+}
+
+.chat-content--welcome:has(.chat-welcome:not(.chat-welcome--group-create)) {
+  height: 100%;
+  min-height: 0;
+}
+
+.chat-welcome:not(.chat-welcome--group-create) > .chat-welcome__heading,
+.chat-welcome:not(.chat-welcome--group-create) > .chat-welcome__composer {
+  flex-shrink: 0;
+}
+
 .chat-welcome__composer {
   position: relative;
   width: min(100%, 768px);
@@ -4761,13 +4784,22 @@
   margin-bottom: 0;
 }
 
-/* Scope changes clear the slate before its replacement arrives. Keep room for
-   the heading (26px), four single-line cards (32px each), and four gaps (10px)
-   so the vertically centered heading and composer do not jump during the read.
-   Longer cards can still grow naturally instead of being clipped. */
+/* Recommendations share the available home-page height with the composer. */
 .chat-welcome:not(.chat-welcome--group-create) > .chat-suggestions {
-  min-height: 194px;
+  min-height: 0;
   flex-shrink: 0;
+}
+
+@media (max-height: 600px) {
+  .chat-welcome:not(.chat-welcome--group-create) > .chat-suggestions > :nth-child(n + 4) {
+    display: none;
+  }
+}
+
+@media (max-height: 450px) {
+  .chat-welcome:not(.chat-welcome--group-create) > .chat-suggestions {
+    display: none;
+  }
 }
 
 .chat-suggestions__title {

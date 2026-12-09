@@ -144,3 +144,7 @@ Edition defaults live in `jiuwenswarm/resources/editions/linggan.yaml`; the shar
 Trace export, runtime plugin/connector versions and tool ownership remain available. Copy feedback also remains enabled by default: it associates identifiers with the original answer trace without sending copied text. With split Gateway configuration, feedback reads the conversation's effective telemetry settings. Set `observability.record_answer_copies: false` in user configuration to disable copy feedback.
 
 The backend vendor catalog supplies Semantic Gateway under Other, retaining `Auto-sr` and the default endpoint; users enter an API key and choose a context window. Desktop declaration and service-readiness retries share a 30-second budget and stop when the connection context changes. Frozen macOS backends initialize native TLS before application startup and fail on invalid certificate settings.
+
+## Bundled workbench integration
+
+The Linggan edition provides its account entry and gateway audit panel through the bundled native application extension `linggan-workbench`. It ships with desktop builds, has no entry or user-plugin toggle in My Extensions, and mounts its UI after the backend declares it available. Electron login, credential caching, and model, tool, and Trace runtime initialization retain their respective process boundaries.

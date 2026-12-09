@@ -159,19 +159,35 @@ export function useWelcomeBubblePosition({ panelRef, bubbleRef, active }: Welcom
     const panel = panelRef.current;
     if (!panel || typeof ResizeObserver === 'undefined') return;
 
-    const updateBubbleRight = () => {
+    const updateBubblePosition = () => {
       const bubble = bubbleRef.current;
       if (!bubble) return;
       const width = panel.offsetWidth;
       const matched = BUBBLE_RIGHT_BREAKPOINTS.find((bp) => width >= bp.minWidth);
       const rightValue = matched ? matched.right : BUBBLE_DEFAULT_RIGHT;
       bubble.style.right = `${rightValue}px`;
+      const composer = bubble.offsetParent;
+      const viewport = bubble.closest('.chat-scroll');
+      if (composer && viewport) {
+        // Keep the bubble inside the visible page without moving the composer.
+        const minimumTop = viewport.getBoundingClientRect().top + 12 - composer.getBoundingClientRect().top;
+        bubble.style.top = `${Math.max(-155, minimumTop)}px`;
+      }
     };
 
-    const raf = requestAnimationFrame(updateBubbleRight);
+    const raf = requestAnimationFrame(updateBubblePosition);
 
-    const observer = new ResizeObserver(updateBubbleRight);
+    const observer = new ResizeObserver(updateBubblePosition);
     observer.observe(panel);
+    const bubble = bubbleRef.current;
+    if (bubble) {
+      observer.observe(bubble);
+      if (bubble.parentElement) observer.observe(bubble.parentElement);
+      const welcome = bubble.closest('.chat-welcome');
+      if (welcome) observer.observe(welcome);
+      const suggestions = welcome?.querySelector('.chat-suggestions');
+      if (suggestions) observer.observe(suggestions);
+    }
     return () => {
       cancelAnimationFrame(raf);
       observer.disconnect();

@@ -1,0 +1,8 @@
+id: linggan-workbench
+name: Linggan Workbench
+version: 1.0.0
+description: Bundled Linggan account and audit integration
+author: JiuwenSwarm
+package_type: application
+requires_transport: true
+dependencies: {}

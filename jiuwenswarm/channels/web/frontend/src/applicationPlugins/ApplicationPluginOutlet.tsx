@@ -8,16 +8,7 @@ import type {
 } from './types';
 import './applicationPlugins.css';
 
-type BundledPluginModule = {
-  applicationPluginBeforeChatSend?: (sessionId: string) => Promise<void>;
-  applicationPluginId?: string;
-  applicationPluginSettings?: ComponentType<ApplicationPluginSettingsProps>;
-  applicationPluginTaskInputAction?: ComponentType<ApplicationPluginTaskInputActionProps>;
-  applicationPluginTaskRuntime?: ComponentType<ApplicationPluginTaskRuntimeProps>;
-  default?: ComponentType;
-};
-
-const bundledModules = import.meta.glob<BundledPluginModule>('../../../../../extensions/*/frontend/index.tsx', { eager: true });
+import { bundledModules } from './bundledModules';
 
 export async function flushApplicationConversationHistory(sessionId: string): Promise<void> {
   await Promise.all(Object.values(bundledModules).map((module) =>

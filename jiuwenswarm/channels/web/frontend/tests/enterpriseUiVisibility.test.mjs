@@ -21,6 +21,7 @@ const previousGlobals = new Map();
 for (const [name, value] of Object.entries({
   window: dom.window,
   document: dom.window.document,
+  getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
   localStorage: dom.window.localStorage,
   navigator: dom.window.navigator,
   Node: dom.window.Node,
@@ -49,8 +50,8 @@ const vite = await createServer({
     name: 'no-optional-application-plugins',
     enforce: 'pre',
     transform(code, id) {
-      if (!id.endsWith('/applicationPlugins/ApplicationPluginOutlet.tsx')) return;
-      return code.replace("import.meta.glob<BundledPluginModule>('../../../../../extensions/*/frontend/index.tsx', { eager: true })", '{}');
+      if (!id.endsWith('/applicationPlugins/bundledModules.ts')) return;
+      return code.replace(/import\.meta\.glob<BundledPluginModule>\([\s\S]*?\)/, '{}');
     },
   }],
   resolve: { dedupe: ['react', 'react-dom', 'react-i18next', 'i18next', 'zustand'] },
