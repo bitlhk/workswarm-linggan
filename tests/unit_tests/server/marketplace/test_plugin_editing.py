@@ -72,6 +72,29 @@ async def test_own_published_plugin_updates_in_place_and_uses_login_profile(work
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["create", "update"])
+async def test_native_resolver_path_preserves_local_package_identity(workspace, monkeypatch, mode):
+    root, entries, package = workspace
+    source = package(linked=mode == "update")
+    monkeypatch.setattr(editing.packages, "_built_in_root", lambda kind: root / "built_in")
+
+    def native_resolve(package_id):
+        return editing.packages._resolve_package_dir(
+            package_id, kind=editing.packages._PLUGIN_PACKAGE_KIND,
+            kind_label="plugin", package_type="plugin",
+        )
+
+    # On Windows the real resolver returns an extended-length path, unlike the
+    # normal Path returned by the lightweight workspace fixture.
+    monkeypatch.setattr(editing.packages, "resolve_plugin_dir", native_resolve)
+    result = await editing.prepare_plugin_edit("wealth", mode=mode)
+    assert result["cloned"] is False
+    assert Path(result["path"]).samefile(source)
+    assert result["registrationMode"] == mode
+    assert json.loads((source / "manifest.json").read_text(encoding="utf-8"))["authorAccountId"] == "724"
+
+
+@pytest.mark.asyncio
 async def test_other_author_copies_capabilities_without_touching_source(workspace, monkeypatch):
     root, entries, package = workspace
     source = package()
