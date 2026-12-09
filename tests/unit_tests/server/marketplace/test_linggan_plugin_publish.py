@@ -47,6 +47,8 @@ def setup(tmp_path, monkeypatch):
     saved = []
     monkeypatch.setattr(publishing.packages, "upsert_plugin_marketplace_entry", lambda *args, **kwargs: saved.append((args, kwargs)))
     state = {"remote": None, "package_exists": False, "calls": [], "blob": None, "configs": [], "authorizations": 0}
+    state["labeler"] = AsyncMock(return_value=["course-development"])
+    monkeypatch.setattr(publishing, "ensure_development_label", state["labeler"])
 
     def registry(request):
         assert request.url.host == "registry.linggan.top"
@@ -101,6 +103,8 @@ async def test_preview_is_deterministic_and_never_uploads_or_mutates(setup):
     assert ".env" in first["excluded"]
     assert state["calls"] == [] and saved == []
     assert state["authorizations"] == 0
+    state["labeler"].assert_not_awaited()
+    assert first["requestedCatalogLabels"] == ["course-development"]
     assert (source / "manifest.json").read_bytes() == before
 
 
@@ -127,6 +131,8 @@ async def test_publish_roundtrips_through_existing_downloader_and_preserves_loca
     assert "--ignore-scripts" in state["calls"][1]
     assert state["configs"][0] == state["configs"][1]
     assert not state["configs"][0].exists()
+    assert result["catalogLabelsApplied"] is True and result["catalogLabels"] == ["course-development"]
+    state["labeler"].assert_awaited_once_with("724", "@lg-724/wealth-test")
 
 
 @pytest.mark.asyncio
@@ -194,7 +200,19 @@ async def test_ambiguous_publish_never_retries_or_links_local_package(setup, mon
     result = await publishing.upload_plugin("wealth-test", publish=True)
     assert result["status"] == "unknown"
     assert len(state["calls"]) == 2 and not saved
+    state["labeler"].assert_not_awaited()
     assert json.loads((source / "manifest.json").read_text())["linggan"]["publishMode"] == "create"
+
+
+@pytest.mark.asyncio
+async def test_label_failure_preserves_published_result_without_reupload(setup):
+    source, manifest, state, saved, profile = setup
+    state["labeler"].side_effect = ValueError("sensitive-server-body")
+    result = await publishing.upload_plugin("wealth-test", publish=True)
+    assert result["status"] == "published" and result["localMetadataUpdated"] is True
+    assert result["catalogLabelsApplied"] is False and "catalogLabels" not in result
+    assert "sensitive-server-body" not in result["catalogLabelError"]
+    assert len([call for call in state["calls"] if call[0] == "publish"]) == 1
 
 
 @pytest.mark.asyncio
