@@ -14,6 +14,8 @@ description: |
 
 ## 一、产物总览
 
+Windows 便携版通过当前 WorkSwarm 安装目录下的 `resources/backend/workswarm.exe` 运行本文的 Python 脚本。把脚本的绝对路径作为第一个参数，后接插件 ID 或其他参数。请使用脚本返回的工作目录。
+
 ```
 <plugin-name>/
 ├── manifest.json          # 必须

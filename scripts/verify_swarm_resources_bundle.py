@@ -4,6 +4,7 @@
 import argparse
 import logging
 import os
+import runpy
 import subprocess
 import sys
 from importlib import import_module
@@ -20,6 +21,25 @@ def verify_swarm_resources_bundle() -> None:
     discovered = {spec.name for spec in registry.discover_builtin_tool_specs()}
     if "diff_files" not in discovered or "diff_files" not in tools.__all__:
         raise RuntimeError("Frozen built-in tool discovery is missing diff_files")
+
+    capabilities = Path(import_module("jiuwenswarm").__file__).parent / (
+        "resources/agent/workspace/skills/workswarm-builtin/references/capabilities"
+    )
+    creator = capabilities / "plugin-creator" / "scripts"
+    uploader = capabilities / "plugin-uploader" / "scripts"
+    packages = import_module("jiuwenswarm.server.runtime.extension_package_manager")
+    expected = packages.get_local_root("plugin_packages")
+    for script in ("init_plugin.py", "validate_plugin.py", "register_plugin.py"):
+        namespace = runpy.run_path(str(creator / script))
+        if namespace["get_plugin_packages_local_dir"]() != expected:
+            raise RuntimeError(f"{script} resolves a different plugin directory from the host")
+    # Load the real script imports without invoking main or publishing a package.
+    for script in (
+        creator / "prepare_plugin_edit.py",
+        uploader / "upload_plugin.py",
+        uploader / "apply_default_labels.py",
+    ):
+        runpy.run_path(str(script))
 
     translate = import_module("jiuwenswarm.common.i18n.translate")
     catalog = Path(translate.__file__).resolve().parent / "catalog"
