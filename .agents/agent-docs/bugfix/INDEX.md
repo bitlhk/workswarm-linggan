@@ -320,6 +320,7 @@ generated: true
 | [B_20261203_0854_team-reply-history](jiuwenswarm/server/B_20261203_0854_team-reply-history.md) | B | 修复集群模式历史恢复丢失轮内回复 | kdgmpw | 无独立 D：沿用既有模型调用和历史恢复协议，补齐团队回复的分段身份。 |
 | [B_20261203_1615_rea-linux-runtime-and-entry](jiuwenswarm/common/B_20261203_1615_rea-linux-runtime-and-entry.md) | B | REA 在 Linux 使用兼容的受管 Node 运行时并隐藏未验证入口 | zhongxiaotian | 无独立 D：小范围修复现有 REA 安装清单、宿主平台配置契约与入口可见性，无独立设计。 |
 | [B_20261203_1615_team-round-status-owner](jiuwenswarm/channels/web/frontend/B_20261203_1615_team-round-status-owner.md) | B | Team 终态恢复与下一轮状态归属修复 | 刘瑜 | 无独立 D：修复既有轮次状态契约的竞态，无独立 D；延续 session.get_metadata、processing_status 和按事件身份恢复的现有约定。 |
+| [B_20261209_2028_marketplace-build](jiuwenswarm/channels/web/frontend/B_20261209_2028_marketplace-build.md) | B | 插件广场阻塞桌面前端构建 | yansuqing | 无独立 D：恢复现有广场页面和包引用输入框的构建与导入行为。 |
 
 <a id="module-jiuwenswarm-channels-web-frontend-src-components-ChatPanel"></a>
 
@@ -699,6 +700,7 @@ generated: true
 | [B_20261130_1519_app-publish-version-authority](jiuwenswarm/extensions/app_market/B_20261130_1519_app-publish-version-authority.md) | B | 应用发布版本与入口声明的归属 | kdgmpw | 无独立 D：沿用 S_03 的应用分发与安装契约，补充 #7389 的版本归属规则。 |
 | [B_20261209_1609_publish-content-guard](jiuwenswarm/server/runtime/marketplace/B_20261209_1609_publish-content-guard.md) | B | 上传期间能力文件变更不能标记为已发布基线 | EagleZhou | 无独立 D：PR |
 | [B_20261209_1748_creator-windows-directory-identity](jiuwenswarm/server/runtime/marketplace/B_20261209_1748_creator-windows-directory-identity.md) | B | Windows 原生解析路径误判插件本地归属 | EagleZhou | 无独立 D：用户要求真实测试插件创建和上传时发现的 Windows 路径身份缺陷；修复以符合既有创建/更新归属约定，无独立设计。 |
+| [B_20261209_1946_bundled-plugin-workflows](jiuwenswarm/server/runtime/marketplace/B_20261209_1946_bundled-plugin-workflows.md) | B | 插件创建与上传流程中的 EXE 依赖缺失和工作区路径问题 | yansuqing | 无独立 D：修复已发布插件脚本在桌面运行时的依赖和路径解析。 |
 
 <a id="module-jiuwenswarm-server-runtime-session"></a>
 

@@ -4,7 +4,6 @@ import { resolve } from 'node:path';
 import test, { after } from 'node:test';
 import { build } from 'esbuild';
 import React, { act } from 'react';
-import { createRoot } from 'react-dom/client';
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { JSDOM } from 'jsdom';
@@ -35,7 +34,7 @@ await build({
       builder.onLoad({ filter: /.*/, namespace: 'action-exports' }, ({ path }) => ({
         contents: path === 'ui'
           ? [
-            ...['PageCard', 'EntityHeader', 'DetailPromptChip', 'DetailSection', 'PageToolbarSearch', 'PageHeader', 'CategoryTabs', 'Tabs', 'EmptyState', 'Button', 'Dialog', 'CloseButton', 'MarkdownPane', 'PageToolbar', 'Select']
+            ...['PageCard', 'EntityHeader', 'DetailPromptChip', 'DetailSection', 'PageToolbarSearch', 'PageHeader', 'CategoryTabs', 'Tabs', 'EmptyState', 'Button', 'Dialog', 'CloseButton', 'MarkdownPane', 'PageToolbar', 'Select', 'Input']
               .map(name => `export { ${name} } from ${JSON.stringify(resolve(`src/components/ui/${name}/${name}.tsx`))};`),
             `export { FilePreviewContent } from ${JSON.stringify(resolve('src/components/ui/FilePreviewPanel/FilePreviewContent.tsx'))};`,
             `export { FilePreviewPanel } from ${JSON.stringify(resolve('src/components/ui/FilePreviewPanel/FilePreviewPanel.tsx'))};`,
@@ -132,6 +131,8 @@ for (const [key, value] of Object.entries({
   previousGlobals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
   Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 }
+// React DOM selects its input-event implementation when it first sees the document.
+const { createRoot } = await import('react-dom/client');
 after(() => {
   for (const [key, descriptor] of previousGlobals) {
     if (descriptor) Object.defineProperty(globalThis, key, descriptor);
@@ -359,6 +360,28 @@ test('system plugin marketplace installs directly when no plugin is enabled', as
     await act(async () => host.querySelector('[data-testid="connector-market-card-install"]').click());
     assert.deepEqual(calls.systemInstall, ['target-asset']);
     assert.equal(document.querySelector('[data-testid="connector-market-confirm-dialog"]'), null);
+  });
+});
+
+test('Linggan package import submits the reference entered in the shared input', async () => {
+  resetState();
+  const imported = [];
+  await render(UploadFileCreateModal, {
+    mode: 'linggan',
+    onCancel() {},
+    onConfirm: async reference => { imported.push(reference); },
+  }, async () => {
+    const input = document.querySelector('[data-testid="connector-market-upload-npm-package"]');
+    const confirm = document.querySelector('[data-testid="connector-market-upload-confirm"]');
+    assert.equal(confirm.disabled, true);
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, '@scope/workswarm-test@1.0.0');
+      input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    });
+    assert.equal(confirm.disabled, false);
+    await act(async () => confirm.click());
+    assert.deepEqual(imported, ['npm:linggan:@scope/workswarm-test@1.0.0']);
   });
 });
 
