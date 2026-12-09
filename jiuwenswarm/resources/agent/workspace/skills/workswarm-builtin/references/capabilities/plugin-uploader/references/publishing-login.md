@@ -1,13 +1,21 @@
-# 灵感广场发布登录
+# 灵感广场发布身份兑换
 
 官方说明：https://registry.linggan.top/registry-access/
 
-官方登录工具：https://registry.linggan.top/registry-access/login.mjs
+桌面上传不再使用 device 授权和用户持久化 npmrc。`upload_plugin.py --publish` 自动调用宿主的 `linggan_publish_auth.publishing_credentials()`，不需要 Skill 自行取凭据或拼 HTTP 请求。
 
-截至 2026-12-09，官方工具要求 Node.js 22+，发起 device 授权，用户在灵感页面完成授权后，工具交换 npm Token 并写入 `~/.config/linggan-registry/npmrc`。凭据最长有效 15 分钟，平台每次发布重新检查权限。
+接口由平台在 2026-12-09 提供并完成真实联调：
 
-有效缓存直接复用。不存在或失效时，告诉用户需要的是发布权限授权，桌面登录仍可保持，不要求重新填写作者或密码。下载官方脚本到临时目录，核对其当前实现仍只连接 `https://registry.linggan.top` 的 device/poll/npm 登录接口，然后运行；把工具返回的验证链接和验证码交给用户完成授权。不要代替用户点击发布授权，不抓取密码或把凭据发到聊天。
+```http
+POST https://registry.linggan.top/registry-access/exchange
+Content-Type: application/json
+X-UAG-USER-IDENTITY: <当前桌面登录凭据原值>
 
-登录工具成功后重新运行上传脚本；脚本会检查 `whoami` 返回的 `studio_账号ID` 与桌面当前 ID 一致。不要接受另一个账号的发布凭据，不把过期凭据写入代码、插件目录或环境模板。
+{"purpose":"npm-publish","package":"@lg-当前账号ID/目标插件ID"}
+```
 
-如平台后续提供桌面 SSO 凭据交换接口，应接入经过确认的固定端点后再去掉首次发布授权流程，不能仅凭目录支持 `X-UAG-USER-IDENTITY` 推断发布接口也接受它。
+更新时 `package` 使用已准备的完整包名，包括平台仍允许更新的历史 scope，不能强制改成新 scope。平台负责判断实际发布权限。
+
+成功响应字段：`username`、`password`、`authType=npm-login`、`registry`、`loginUrl`、`packages`、`expiresAt`、`expiresIn=900`。宿主核对账号及目标范围，并只向固定 registry 的 npm 登录地址提交临时账号密码，再生成私有临时 npmrc。
+
+原始灵感凭据只发送给兑换端点，不发送给 npm 登录、npm publish 或其他域。所有授权请求禁止跟随重定向；返回的外部 registry/loginUrl 会被拒绝。凭据只在当前上传生命周期使用，不跨用户或并发上传共享，不要求用户填作者或再次确认。过期的桌面登录需要用户在应用中重新登录；兑换失败不会悄悄改用另一个账号的 npmrc，也不会自动重新上传包。

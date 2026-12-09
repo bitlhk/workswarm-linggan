@@ -26,16 +26,16 @@ from jiuwenswarm.common.safe_archive import (
 )
 from jiuwenswarm.common.uag_identity import get_linggan_account_profile
 from jiuwenswarm.server.runtime import extension_package_manager as packages
+from .linggan_publish_auth import publishing_credentials
 from .npm_plugin_source import _LINGGAN_REGISTRY, list_linggan_plugins, parse_npm_reference, _read_response
 
 
-async def _npm(arguments: list[str]) -> str:
+async def _npm(arguments: list[str], *, userconfig: Path) -> str:
     executable = shutil.which("npm")
     if not executable:
         raise ValueError("Node.js and npm are required for Linggan publication")
-    config = Path.home() / ".config" / "linggan-registry" / "npmrc"
-    if not config.is_file():
-        raise ValueError("Linggan publishing login is required; follow registry-access login instructions")
+    if not userconfig.is_file():
+        raise ValueError("Temporary publishing authorization is unavailable")
     # Arguments contain no credential, command string, or user-provided registry.
     command = [executable]
     if Path(executable).suffix.lower() == ".cmd":
@@ -45,8 +45,9 @@ async def _npm(arguments: list[str]) -> str:
             raise ValueError("Could not locate the Node.js npm CLI")
         command = [node, str(cli)]
     process = await asyncio.create_subprocess_exec(
-        *command, *arguments, "--userconfig", str(config), "--registry", _LINGGAN_REGISTRY,
-        "--fetch-retries=0", "--fetch-timeout=30000",
+        *command, *arguments, "--userconfig", str(userconfig), "--registry", _LINGGAN_REGISTRY,
+        "--fetch-retries=0", "--fetch-timeout=30000", "--logs-max=0",
+        "--cache", str(userconfig.parent / "cache"), cwd=str(userconfig.parent),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
     try:
@@ -163,52 +164,53 @@ async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
         }
         if not publish:
             return result
-        username = await _npm(["whoami"])
-        if username != f"studio_{profile['id']}":
-            raise ValueError("Publishing account differs from the current Linggan desktop account")
-        catalog = await list_linggan_plugins()
-        record = next((item for item in catalog if item.get("name") == name), None)
-        if mode == "update" and (not record or record.get("authorAccountId") != profile["id"]):
-            raise ValueError("Could not verify ownership of the target package")
-        if mode == "create" and record:
-            raise ValueError("Target package already exists; do not silently change create to update")
-        # The full npm document also detects package names outside the WorkSwarm catalog.
-        async with httpx.AsyncClient(timeout=15, follow_redirects=False, trust_env=False) as client:
-            async with client.stream("GET", f"{_LINGGAN_REGISTRY}/{quote(name, safe='')}") as response:
-                if response.status_code != 404:
-                    if response.status_code != 200:
-                        raise ValueError(f"Registry lookup returned HTTP {response.status_code}")
-                    if mode == "create":
-                        raise ValueError("Target package already exists")
-        if await _remote_version(name, version) is not None:
-            raise ValueError("This version is already published; create a new local version first")
-        current = await get_linggan_account_profile()
-        if not current or current["id"] != profile["id"]:
-            raise ValueError("Linggan account changed before upload")
-        if _source_digest(source) != source_digest:
-            raise ValueError("Plugin changed before upload; retry after editing finishes")
-        archive = stage / "plugin.tgz"
-        archive.write_bytes(blob)
-        try:
-            await _npm(["publish", str(archive), "--ignore-scripts", "--access", "public"])
-        except (ValueError, TimeoutError):
-            # The registry may have committed before a response was lost. Verify
-            # once by immutable content and never retry the mutation automatically.
-            pass
-        try:
-            remote = await _remote_version(name, version)
-        except (ValueError, httpx.HTTPError):
-            remote = None
-        dist = remote.get("dist") if remote else None
-        if not isinstance(dist, dict) or dist.get("integrity") != integrity:
-            return {**result, "status": "unknown", "message": "Upload outcome could not be verified; check the registry before retrying"}
-        result["status"] = "published"
-        try:
-            linked = _record_published(source, manifest, publication, profile, name, version, package_id, source_digest)
-        except (OSError, ValueError):
-            # A local write failure cannot undo an independently verified publish.
-            linked = False
-        return {**result, "localMetadataUpdated": linked}
+        async with publishing_credentials(profile["id"], name) as userconfig:
+            username = await _npm(["whoami"], userconfig=userconfig)
+            if username != f"studio_{profile['id']}":
+                raise ValueError("Publishing account differs from the current Linggan desktop account")
+            catalog = await list_linggan_plugins()
+            record = next((item for item in catalog if item.get("name") == name), None)
+            if mode == "update" and (not record or record.get("authorAccountId") != profile["id"]):
+                raise ValueError("Could not verify ownership of the target package")
+            if mode == "create" and record:
+                raise ValueError("Target package already exists; do not silently change create to update")
+            # The full npm document also detects package names outside the WorkSwarm catalog.
+            async with httpx.AsyncClient(timeout=15, follow_redirects=False, trust_env=False) as client:
+                async with client.stream("GET", f"{_LINGGAN_REGISTRY}/{quote(name, safe='')}") as response:
+                    if response.status_code != 404:
+                        if response.status_code != 200:
+                            raise ValueError(f"Registry lookup returned HTTP {response.status_code}")
+                        if mode == "create":
+                            raise ValueError("Target package already exists")
+            if await _remote_version(name, version) is not None:
+                raise ValueError("This version is already published; create a new local version first")
+            current = await get_linggan_account_profile()
+            if not current or current["id"] != profile["id"]:
+                raise ValueError("Linggan account changed before upload")
+            if _source_digest(source) != source_digest:
+                raise ValueError("Plugin changed before upload; retry after editing finishes")
+            archive = stage / "plugin.tgz"
+            archive.write_bytes(blob)
+            try:
+                await _npm(["publish", str(archive), "--ignore-scripts", "--access", "public"], userconfig=userconfig)
+            except (ValueError, TimeoutError):
+                # The registry may have committed before a response was lost. Verify
+                # once by immutable content and never retry the mutation automatically.
+                pass
+            try:
+                remote = await _remote_version(name, version)
+            except (ValueError, httpx.HTTPError):
+                remote = None
+            dist = remote.get("dist") if remote else None
+            if not isinstance(dist, dict) or dist.get("integrity") != integrity:
+                return {**result, "status": "unknown", "message": "Upload outcome could not be verified; check the registry before retrying"}
+            result["status"] = "published"
+            try:
+                linked = _record_published(source, manifest, publication, profile, name, version, package_id, source_digest)
+            except (OSError, ValueError):
+                # A local write failure cannot undo an independently verified publish.
+                linked = False
+            return {**result, "localMetadataUpdated": linked}
 
 
 def _record_published(

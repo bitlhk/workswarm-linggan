@@ -29,9 +29,9 @@ python scripts/upload_plugin.py <插件ID> --publish
 
 ## 发布身份
 
-复用官方发布工具保存在 `~/.config/linggan-registry/npmrc` 的短期凭据；有效时无需再次登录或确认。脚本通过 registry `whoami` 核对发布账号与当前桌面账号一致。
+上传脚本自动读取当前桌面灵感登录凭据，通过固定 `/registry-access/exchange` 接口兑换目标包的 15 分钟临时授权，再取得 npm Token。无需用户再次登录发布页面、点链接或确认授权；只有桌面登录已失效时才需要重新登录灵感。
 
-当前官方公开接口未提供已验证的桌面凭据直接换取发布凭据流程。缺失或过期时，按 [发布登录](references/publishing-login.md) 处理；不尝试把桌面凭据当作 npm Token，不读取或展示 npmrc 内容。登录授权和上传确认不是一件事。
+脚本核对返回账号、包范围、固定 registry/loginUrl 和有效期，并通过 `whoami` 再核对发布账号。临时 npm 配置由本次上传独占，正常结束、失败或取消后删除，不读写用户原有 `~/.config/linggan-registry/npmrc`。细节见 [发布身份兑换](references/publishing-login.md)。不得打印或让模型接收登录凭据、临时密码、Token 或 npmrc 内容。
 
 ## 结果
 

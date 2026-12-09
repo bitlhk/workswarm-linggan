@@ -54,6 +54,7 @@ generated: true
 | [jiuwenswarm/resources/agent/workspace/skills](#module-jiuwenswarm-resources-agent-workspace-skills) |
 | [jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin](#module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin) |
 | [jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-creator](#module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-plugin-creator) |
+| [jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-uploader](#module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-plugin-uploader) |
 | [jiuwenswarm/resources/plugins/ttse](#module-jiuwenswarm-resources-plugins-ttse) |
 | [jiuwenswarm/resources/rea](#module-jiuwenswarm-resources-rea) |
 | [jiuwenswarm/runtime](#module-jiuwenswarm-runtime) |
@@ -455,6 +456,14 @@ generated: true
 |---|---|---|---|---|
 | [F_20261209_1424_creator-edit-target](F_20261209_1424_creator-edit-target.md) | F | 插件创建 Skill 的作者归属和编辑目标准备 | EagleZhou | 无独立 D：用户在会话明确确认保留 create/update、由后台对其他作者准备副本，并要求作者 ID 和作者姓名取当前灵感登录信息；按最后确认方案实施。 |
 
+<a id="module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-plugin-uploader"></a>
+
+## jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-uploader
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261209_1722_linggan-publish-exchange](F_20261209_1722_linggan-publish-exchange.md) | F | 复用灵感桌面登录自动兑换目标包发布凭据 | EagleZhou | 无独立 D：用户提供新增 exchange 接口，并确认请求包含 purpose=npm-publish 和目标 package；按明确接口需求实施。 |
+
 <a id="module-jiuwenswarm-resources-plugins-ttse"></a>
 
 ## jiuwenswarm/resources/plugins/ttse
@@ -557,6 +566,7 @@ generated: true
 | [F_20261209_1202_linggan-catalog-identity](F_20261209_1202_linggan-catalog-identity.md) | F | 灵感广场目录请求传递桌面登录身份 | EagleZhou | 无独立 D：用户明确要求在 feat/linggan-0.2.10 为灵感广场接口附加 X-UAG-USER-IDENTITY，复用已有桌面凭据桥，无独立设计。 |
 | [F_20261209_1424_creator-edit-target](F_20261209_1424_creator-edit-target.md) | F | 插件创建 Skill 的作者归属和编辑目标准备 | EagleZhou | 无独立 D：用户在会话明确确认保留 create/update、由后台对其他作者准备副本，并要求作者 ID 和作者姓名取当前灵感登录信息；按最后确认方案实施。 |
 | [F_20261209_1441_linggan-plugin-uploader](F_20261209_1441_linggan-plugin-uploader.md) | F | 内置总 Skill 增加灵感广场插件上传 | EagleZhou | 无独立 D：用户明确要求新增上传 Skill，与现有创建能力放在同一总 Skill 下；明确上传意图不再重复确认，尽量复用登录状态。 |
+| [F_20261209_1722_linggan-publish-exchange](F_20261209_1722_linggan-publish-exchange.md) | F | 复用灵感桌面登录自动兑换目标包发布凭据 | EagleZhou | 无独立 D：用户提供新增 exchange 接口，并确认请求包含 purpose=npm-publish 和目标 package；按明确接口需求实施。 |
 
 <a id="module-jiuwenswarm-server-runtime-session"></a>
 

@@ -76,7 +76,8 @@ files:
 ## 灵感广场插件上传
 
 - `workswarm-builtin` 的 `plugin-uploader` 与 `plugin-creator` 并列；CLI 调用 `marketplace/linggan_plugin_publish.py`，默认仅预览，`--publish` 才远端发布。用户明确上传即授权，无需重复确认。
-- 作者必须与当前桌面登录 ID 一致，npm `whoami` 必须为 `studio_<ID>`；复用官方 npmrc 发布凭据。桌面 SSO 本身不是 npm 发布授权，未验证凭据交换接口时不互相替代。
+- 作者必须与当前桌面登录 ID 一致，npm `whoami` 必须为 `studio_<ID>`。上传经 `linggan_publish_auth.py` 自动兑换临时发布权限：POST 固定 `https://registry.linggan.top/registry-access/exchange`，JSON 为 purpose=npm-publish、package=本次完整包名，X-UAG-USER-IDENTITY 为桌面凭据原值。
+- 兑换响应必须为当前账号、目标包唯一范围、固定 registry/loginUrl、npm-login 类型及不超过 900 秒的有效期，再向固定 npm 登录地址 PUT 临时账号密码换 Token；不向登录地址或 npm 子进程传原始灵感凭据，授权网络请求不跟随重定向。独立临时 npmrc 在上传结束、失败或取消后删除，不读写用户全局 npmrc，不要求额外 device 授权；失败不回退其他账号的凭据。预览不发起兑换。
 - create 使用 `@lg-<ID>/<plugin-id>`，存在则停止；update 使用元数据中的完整包名并从实时目录复核作者。准确版本存在则停止，不自动 bump 或覆盖。
 - 复用安全归档，产物为 npm tgz 内的 `package/workswarm.zip`，ZIP 内仅一个插件根目录；npm 生命周期关闭，凭据及 npm 原始输出不回传。
 - 远端准确版本的 sha512 integrity 匹配才为 published；失联或摘要不匹配为 unknown，不自动重试发布。成功后回写 manifest 发布身份及 marketplace origin，保留安装状态；并发修改不覆盖。

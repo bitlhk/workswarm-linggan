@@ -1,5 +1,6 @@
 """Exercise publication with real archives and an isolated fake npm registry."""
 
+from contextlib import asynccontextmanager
 from base64 import b64encode
 import hashlib
 import io
@@ -45,7 +46,7 @@ def setup(tmp_path, monkeypatch):
     monkeypatch.setattr(publishing.packages, "read_plugin_marketplace_entries", lambda: entries)
     saved = []
     monkeypatch.setattr(publishing.packages, "upsert_plugin_marketplace_entry", lambda *args, **kwargs: saved.append((args, kwargs)))
-    state = {"remote": None, "package_exists": False, "calls": [], "blob": None}
+    state = {"remote": None, "package_exists": False, "calls": [], "blob": None, "configs": [], "authorizations": 0}
 
     def registry(request):
         assert request.url.host == "registry.linggan.top"
@@ -57,8 +58,10 @@ def setup(tmp_path, monkeypatch):
     original = httpx.AsyncClient
     monkeypatch.setattr(publishing.httpx, "AsyncClient", lambda **kwargs: original(transport=httpx.MockTransport(registry), **kwargs))
 
-    async def npm(arguments):
+    async def npm(arguments, *, userconfig):
         state["calls"].append(arguments)
+        assert userconfig.is_file()
+        state["configs"].append(userconfig)
         if arguments == ["whoami"]:
             return "studio_724"
         blob = Path(arguments[1]).read_bytes()
@@ -70,6 +73,19 @@ def setup(tmp_path, monkeypatch):
         return "{}"
 
     monkeypatch.setattr(publishing, "_npm", npm)
+
+    @asynccontextmanager
+    async def credentials(account_id, package_name):
+        state["authorizations"] += 1
+        assert account_id == "724" and package_name == "@lg-724/wealth-test"
+        config = tmp_path / "test-npmrc"
+        config.write_text("registry=https://registry.linggan.top/\n", encoding="utf-8")
+        try:
+            yield config
+        finally:
+            config.unlink()
+
+    monkeypatch.setattr(publishing, "publishing_credentials", credentials)
     return source, manifest, state, saved, profile
 
 
@@ -84,6 +100,7 @@ async def test_preview_is_deterministic_and_never_uploads_or_mutates(setup):
     assert first["authorName"] == "Current Name"
     assert ".env" in first["excluded"]
     assert state["calls"] == [] and saved == []
+    assert state["authorizations"] == 0
     assert (source / "manifest.json").read_bytes() == before
 
 
@@ -108,6 +125,8 @@ async def test_publish_roundtrips_through_existing_downloader_and_preserves_loca
     assert saved[0][1]["installed"] is True
     assert saved[0][1]["origin"]["package"] == "@lg-724/wealth-test"
     assert "--ignore-scripts" in state["calls"][1]
+    assert state["configs"][0] == state["configs"][1]
+    assert not state["configs"][0].exists()
 
 
 @pytest.mark.asyncio
@@ -165,7 +184,7 @@ async def test_account_switch_before_upload_stops_mutation(setup):
 async def test_ambiguous_publish_never_retries_or_links_local_package(setup, monkeypatch):
     source, manifest, state, saved, profile = setup
 
-    async def fail(arguments):
+    async def fail(arguments, *, userconfig):
         state["calls"].append(arguments)
         if arguments == ["whoami"]:
             return "studio_724"
@@ -183,8 +202,8 @@ async def test_verified_commit_after_lost_response_is_success(setup, monkeypatch
     source, manifest, state, saved, profile = setup
     original = publishing._npm
 
-    async def lose_response(arguments):
-        result = await original(arguments)
+    async def lose_response(arguments, *, userconfig):
+        result = await original(arguments, userconfig=userconfig)
         if arguments[0] == "publish":
             raise TimeoutError()
         return result
@@ -199,8 +218,8 @@ async def test_concurrent_edit_after_publish_is_not_overwritten(setup, monkeypat
     source, manifest, state, saved, profile = setup
     original = publishing._npm
 
-    async def edit(arguments):
-        result = await original(arguments)
+    async def edit(arguments, *, userconfig):
+        result = await original(arguments, userconfig=userconfig)
         if arguments[0] == "publish":
             manifest["version"] = "1.0.1"
             (source / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
@@ -219,8 +238,8 @@ async def test_capability_changes_during_upload_are_not_marked_as_published(setu
     original = publishing._npm
     before = (source / "manifest.json").read_bytes()
 
-    async def change_capability(arguments):
-        result = await original(arguments)
+    async def change_capability(arguments, *, userconfig):
+        result = await original(arguments, userconfig=userconfig)
         if arguments[0] == "publish":
             skill = source / "skills/probe/SKILL.md"
             if mutation == "edit":
@@ -242,8 +261,8 @@ async def test_capability_edit_during_preflight_stops_before_remote_mutation(set
     source, manifest, state, saved, profile = setup
     original = publishing._npm
 
-    async def edit_during_auth(arguments):
-        result = await original(arguments)
+    async def edit_during_auth(arguments, *, userconfig):
+        result = await original(arguments, userconfig=userconfig)
         if arguments == ["whoami"]:
             (source / "skills/probe/SKILL.md").write_text("Changed before upload", encoding="utf-8")
         return result
@@ -261,7 +280,8 @@ async def test_publishing_credential_for_other_account_is_rejected(setup, monkey
     monkeypatch.setattr(publishing, "_npm", command)
     with pytest.raises(ValueError, match="differs"):
         await publishing.upload_plugin("wealth-test", publish=True)
-    command.assert_awaited_once_with(["whoami"])
+    assert command.await_count == 1 and command.await_args.args == (["whoami"],)
+    assert "userconfig" in command.await_args.kwargs
     assert not saved
 
 
