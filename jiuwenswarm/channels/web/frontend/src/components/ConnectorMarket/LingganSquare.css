@@ -1,0 +1,20 @@
+.page-card.linggan-package-card {
+  height: auto;
+  min-height: 160px;
+  gap: 12px;
+}
+
+.linggan-package-card .entity-header__text {
+  height: auto;
+  min-height: 52px;
+}
+
+.linggan-package-card__author {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}

@@ -37,8 +37,8 @@ description: |
 ## 二、工作流程
 
 ```
-1. 明确意图与信息
-2. 初始化包目录 → scripts/init_plugin.py <plugin-name>   [create only]
+1. 明确意图与信息（保留 create / update）
+2. create 初始化；灵感版由 scripts/prepare_plugin_edit.py 准备最终编辑目标
 3. 填充/更新内容 → references/fill-package.md
 4. 校验 → scripts/validate_plugin.py <plugin-name>
 5. 注册 → scripts/register_plugin.py <plugin-name>
@@ -60,8 +60,8 @@ description: |
 保护规则：
 
 - `create` 前若 `local/<plugin-name>` 已存在，停下确认：修改现有插件，还是换新名字创建。
-- `update` 只允许修改 `local/<plugin-name>`；找不到则提示用户确认插件名，或改走 `create`。
-- `built_in` 永远只读；如需基于内置插件修改，只能创建 local 派生包。
+- `update` 最终只修改可写的 local 目标；找不到来源则提示用户确认插件名，或改走 `create`。
+- `built_in` 永远只读；灵感版由准备脚本创建 local 副本，其他版本继续按原流程创建派生包。
 
 措辞含糊且无法从上下文判断时，先问：新建还是改已有的？确认前不要进入第二步。
 
@@ -78,7 +78,13 @@ description: |
 #### 1.3 update — 定位与确认范围
 
 1. 确定 `<plugin-name>`（kebab-case）
-2. 读取 `local/<plugin-name>/` 下现有 `manifest.json`、已有 `skills/` / `tools/` / `rails/`
+2. 灵感登录版先读取 [编辑目标准备](references/linggan-editing.md)，执行下面命令，再读取返回 `path` 下的 `manifest.json`、`skills/`、`tools/`、`rails/`：
+
+   ```bash
+   python3 <skill_dir>/scripts/prepare_plugin_edit.py <plugin-name> --mode update
+   ```
+
+   保持用户意图为 `mode=update`，不要因为生成副本就重新询问 create/update。记录返回的 `id`、`path`、`registrationMode`；`cloned=true` 时告知用户已创建副本，此后不修改原目录。非灵感版仍定位原有 `local/<plugin-name>/`。
 3. 向用户确认要改什么（展示字段、quick_inputs、增删 skill/tool/rail 等）
 4. 包不存在 → 提示在插件中心确认「我的插件」，或改走 `create`
 
@@ -96,35 +102,41 @@ python3 <skill_dir>/scripts/init_plugin.py <plugin-name>
 
 脚本自行解析落盘路径并在 stdout 输出；生成的模板文件带 `[TODO]` 占位符，实际内容后续填充。勿手建目录或改落盘路径。
 
+灵感登录版初始化后再执行 `prepare_plugin_edit.py <plugin-name> --mode create`，由后台填写当前登录用户的作者姓名、作者 ID 和新建发布元数据。作者信息不向用户收集，不抄来源作者，也不打印登录凭据。身份不可用时说明需登录；不得编造作者继续操作。
+
 ### 第三步：填充/更新内容
 
 读取并遵守 `@references/fill-package.md`。
 
 `create` 完整填充；`update` 只做用户确认范围内的局部修改。涉及 skill/tool/rail 增删时，必须同步回写 `manifest.json`。
 
+灵感版只操作准备脚本返回的目标目录，保留后台生成的 `authorAccountId`、`authorName` 和 `linggan` 元数据。副本已含原插件能力，不再 init 或重建整包。工具或组件冲突仍按原有校验处理。
+
 ### 第四步：校验
 
 `create` 与 `update` 均必须执行：
 
 ```bash
-python3 <skill_dir>/scripts/validate_plugin.py <plugin-name>
+python3 <skill_dir>/scripts/validate_plugin.py <最终目标路径>
 ```
 
 脚本依次跑 L0 规范质量、L1 静态结构、L2 真实热加载。必须用 JiuwenSwarm 运行环境的 python 执行，跑到 `RESULT: PASS` 才算通过；L2 失败或未执行均不能 register。
 
 ### 第五步：注册
 
-`create` 与 `update` 均必须执行（register 对 marketplace 做 upsert，登记为已安装；已安装插件会保留 `installed=true`）。命令按 mode 分派：
+`create` 与 `update` 均必须执行（register 对 marketplace 做 upsert，登记为已安装；已安装插件会保留 `installed=true`）。非灵感版按原 mode 分派；灵感版按准备结果的 `registrationMode` 分派：
 
 ```bash
-# create
+# create / registrationMode=create
 python3 <skill_dir>/scripts/register_plugin.py <plugin-name>
 
-# update
+# 原地 update / registrationMode=update
 python3 <skill_dir>/scripts/register_plugin.py <plugin-name> --bump
 ```
 
-注册成功后才算全流程完成。告知用户：参考「三、输出规范」。
+灵感版以准备结果的 `registrationMode` 分派：`create`（包括 update 生成的新副本）不加 `--bump`；`update` 才加 `--bump`，目标使用返回的绝对 `path`。不能只看用户意图 `mode` 给新副本重复递增版本。
+
+注册成功后才算全流程完成。此步骤只是本地登记，不上传灵感广场；上传由另一个 Skill 按已生成元数据处理。告知用户：参考「三、输出规范」。
 
 ---
 
@@ -140,6 +152,7 @@ python3 <skill_dir>/scripts/register_plugin.py <plugin-name> --bump
 4. **如何启用**：
   - `create`：打开扩展能看到该插件已安装；新对话输入区勾选插件 chip
   - `update`：建议重开对话或切换装备以加载新版本
+5. **灵感版结果**：说明更新原插件还是在副本上修改、最终 ID/版本/目录，以及自动取得的作者信息；副本列明来源包及版本。不要把本地注册成功说成已发布到广场。
 
 ---
 
@@ -147,8 +160,8 @@ python3 <skill_dir>/scripts/register_plugin.py <plugin-name> --bump
 
 ## 四、关键规则
 
-1. **update 只做局部修改**：禁止 init、禁止重写整包；只修改 `local/`，`built_in/` 只读。
-2. **不改唯一标识**：包目录名、manifest `id`、`source`。
+1. **update 只做局部修改**：Skill 禁止 init 或重写原包；允许后台准备副本后局部修改。只修改最终 local 目标，`built_in/` 只读。
+2. **不改原包唯一标识**：原包目录名、manifest `id`、`source` 保持不变；副本新身份由后台生成，之后只操作该新目标，不手动换回原身份。
 3. **至少一种能力组件**：`skills` / `tools` / `rails` 至少声明一类且路径真实存在。
 4. **manifest 以 spec 为准**：组件声明、禁用字段、展示字段规则见 `references/manifest-spec.md`；不要复制本 skill 的 `references/` 进用户包。
 5. **顺序不可跳**：必须 `validate_plugin.py` 跑到 `RESULT: PASS` 后再 `register_plugin.py`；`create/update` 都一样。
@@ -165,3 +178,8 @@ python3 <skill_dir>/scripts/register_plugin.py <plugin-name> --bump
 - `references/tool-spec.md` — Tool 结构模板
 - `references/rail-spec.md` — Rail 结构模板
 - `references/code-quality.md` — tool/rail/scripts Python 代码质量
+- `references/linggan-editing.md` — 灵感版编辑准备、作者归属及发布元数据
+
+## 上传到灵感广场
+
+用户明确要求上传时，继续读取同级 [插件上传](../plugin-uploader/SKILL.md)。仅创建或修改不自动上传；保留生成的作者及 linggan 元数据供上传能力读取。

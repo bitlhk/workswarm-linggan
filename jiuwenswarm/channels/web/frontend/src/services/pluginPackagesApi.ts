@@ -158,6 +158,10 @@ function extractPendingConnectors(error: unknown): string[] | undefined {
 
 export interface LingganPlugin {
   name: string;
+  displayName?: string;
+  authorName?: string;
+  authorAccountId?: string;
+  catalogLabels?: string[];
   version: string;
   description: string;
   local?: {

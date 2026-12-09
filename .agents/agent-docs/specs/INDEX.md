@@ -297,6 +297,7 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [S_01_bundled-workbench](jiuwenswarm/extensions/linggan/S_01_bundled-workbench.md) | S | 灵感内置应用扩展与宿主贡献 | EagleZhou | — |
+| [S_02_equipment-trace](jiuwenswarm/observability/S_02_equipment-trace.md) | S | 运行时组件快照与工具归属上报 | EagleZhou | — |
 
 <a id="module-jiuwenswarm-extensions-sdk"></a>
 

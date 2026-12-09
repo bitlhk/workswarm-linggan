@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import io
 import json
+import os
 import tempfile
 import re
 import tarfile
@@ -17,6 +18,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 import httpx
+
+from jiuwenswarm.common import uag_identity
 
 
 REGISTRY = "https://registry.npmjs.org"
@@ -124,14 +127,37 @@ async def download_workswarm_zip(spec: str, destination: Path, *, linggan: bool 
         raise ValueError("Could not download the npm plugin from the registry.") from exc
 
 
-async def list_linggan_plugins() -> list[dict[str, str]]:
+async def _inject_linggan_catalog_identity(request: httpx.Request) -> None:
+    """Resolve desktop credentials for each send to the fixed catalog endpoint."""
+    request.headers.pop(uag_identity.IDENTITY_HEADER, None)
+    url = request.url
+    registry = httpx.URL(_LINGGAN_REGISTRY)
+    if (
+        url.scheme != registry.scheme or url.host != registry.host or url.port != registry.port
+        or url.userinfo or url.path != "/platform-catalog/api/packages"
+    ):
+        return
+    if os.environ.get("JIUWENSWARM_SSO_ENABLED") == "0":
+        return
+    if (
+        os.environ.get("JIUWENSWARM_SSO_ENABLED") != "1"
+        and not os.environ.get("JIUWENSWARM_SSO_BRIDGE_URL")
+    ):
+        return
+    request.headers[uag_identity.IDENTITY_HEADER] = await uag_identity._credential()
+
+
+async def list_linggan_plugins() -> list[dict]:
     """List WorkSwarm packages across all platform catalog cursor pages."""
-    packages: dict[str, dict[str, str]] = {}
+    packages: dict[str, dict] = {}
     cursor: str | None = None
     seen_cursors: set[str] = set()
     received = 0
     async with asyncio.timeout(_REQUEST_LIMIT):
-        async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
+        async with httpx.AsyncClient(
+            timeout=15, follow_redirects=False,
+            event_hooks={"request": [_inject_linggan_catalog_identity]},
+        ) as client:
             while True:
                 url = f"{_LINGGAN_REGISTRY}/platform-catalog/api/packages?limit=50&platform=workswarm"
                 if cursor is not None:
@@ -157,10 +183,19 @@ async def list_linggan_plugins() -> list[dict[str, str]]:
                     if len(reference) > 320 or not _PACKAGE_SPEC.fullmatch(reference):
                         continue
                     description = package.get("description")
+                    display_name = package.get("displayName")
+                    author_name = package.get("authorName")
+                    author_account_id = package.get("authorAccountId")
+                    labels = package.get("catalogLabels")
                     packages[name] = {
                         "name": name,
                         "version": version,
                         "description": description if isinstance(description, str) else "",
+                        "displayName": display_name.strip() if isinstance(display_name, str) else "",
+                        "authorName": author_name.strip() if isinstance(author_name, str) else "",
+                        "authorAccountId": author_account_id.strip() if isinstance(author_account_id, str) else "",
+                        "catalogLabels": [label for label in labels if isinstance(label, str)]
+                        if isinstance(labels, list) else [],
                     }
                 received += len(objects)
                 if not has_more:

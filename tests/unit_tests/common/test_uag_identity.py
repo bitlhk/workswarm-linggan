@@ -62,6 +62,22 @@ async def test_linggan_trace_identity_uses_only_the_loopback_identity_route(monk
 
 
 @pytest.mark.asyncio
+async def test_linggan_profile_uses_displayed_name_without_exposing_other_profile_fields(monkeypatch):
+    monkeypatch.setenv("JIUWENSWARM_SSO_BRIDGE_URL", "http://127.0.0.1:19007/credential")
+    monkeypatch.setenv("JIUWENSWARM_SSO_BRIDGE_TOKEN", "synthetic-secret")
+    monkeypatch.delenv("JIUWENSWARM_SSO_ENABLED", raising=False)
+
+    def receive(request):
+        assert request.url.path == "/identity"
+        assert request.headers["authorization"] == "Bearer synthetic-secret"
+        return httpx.Response(200, json={"user_id": "724", "user_name": " Current User ", "email": "private@example.test"})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **options: client(transport=httpx.MockTransport(receive), **options))
+    assert await uag.get_linggan_account_profile() == {"id": "724", "name": "Current User"}
+
+
+@pytest.mark.asyncio
 async def test_custom_client_forwards_identity_and_tenant_on_trusted_redirects(monkeypatch):
     monkeypatch.setenv("JIUWENSWARM_UAG_ORIGINS", "https://uag.example")
     monkeypatch.setenv("JIUWENSWARM_UAG_AUDIT_TENANT", "finance-lab")

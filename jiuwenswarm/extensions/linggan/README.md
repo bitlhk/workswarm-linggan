@@ -5,7 +5,8 @@
 - `extension.yaml`、`extension.py`：原生加载与应用扩展清单；仅灵感个人版启用，`render_mode=none` 不生成导航页面。
 - `frontend/`：账号展示、审计卡片及其样式；统一前端宿主按 Gateway 声明确认后挂载。
 - `web.py`：复用桌面 Web 服务的审计 HTTP 适配，保留桌面凭据、同源及会话参数检查。
+- `equipment.py`、`equipment_history.py`：装备版本采集、Trace 装饰与本地历史适配。实际执行进程经 `observability/equipment.py` 门面装配，Gateway 的界面插件初始化不会替其他进程初始化它们。
 
 前端随主应用编译，组件调整后需要重新构建前端；本扩展不提供独立 ZIP 安装或在线热更新。原生 `extensions.enabled` 部署配置仍可过滤此扩展。
 
-本批未迁移 Electron 登录与凭证缓存、模型和工具发送、Trace、装备历史、灵感广场及发布构建；这些能力继续使用现有实现。安装后端扩展不会自动初始化其他进程。
+Electron 登录与凭证缓存、模型和工具发送、Trace exporter、灵感广场及发布构建继续使用现有实现。装备观察器是随应用交付的内部运行时能力，不是可单独安装的系统插件；本轮保持原有采集启用范围，不把它绑定到 Gateway 界面扩展的启停。安装后端界面扩展不会自动初始化其他进程。

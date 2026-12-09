@@ -1,5 +1,11 @@
 # Desktop Linggan SSO (version 1)
 
+Linggan Square cards prefer the package display name, falling back to the package name without its `@scope/` prefix. The category tabs are All, Course Baseline, Course Development, and Other, with Course Baseline selected by default. Packages without a known course label appear under Other. Search also matches display names.
+
+Cards show the author below the version tags and above the description, on a separate line as `Author: authorName-authorAccountId` instead of an `@scope` tag. Missing names fall back to the account ID, and the line is omitted when both fields are absent. Version tags remain available.
+
+The Linggan plugin creator keeps the user's create/update intent. Updates to the current author's plugin use the original package; another author's or a read-only built-in plugin is copied before editing. Author name and ID come from the current Linggan login. Copies start at version 1.0.0 and are not enabled by default. Validation and local registration precede session selection; publication remains a separate upload workflow. The additional author-name bridge field takes effect after a full desktop restart.
+
 SSO defaults to on in the full Electron desktop build. Linggan sign-in completes
 before the backend starts. Set `JIUWENSWARM_SSO_ENABLED=0` to switch it off.
 The frontend development server does not enable SSO by default. Browser-only
@@ -17,8 +23,10 @@ On macOS, the existing `bash scripts/build-macos.sh` command delegates to the ex
 | `JIUWENSWARM_UAG_AUDIT_TENANT` | `linggan` |
 | `JIUWENSWARM_UAG_AGENT_ID` | `WorkSwarm-Finance` |
 
-The identity allowlist accepts exact, comma-separated HTTPS origins. An empty
-allowlist disables injection. Audit settings do not toggle SSO or determine
+Each Linggan Square catalog page retrieves the current credential from the desktop sign-in bridge and sends it in `X-UAG-USER-IDENTITY`, only to `https://registry.linggan.top/platform-catalog/api/packages`. An expired credential fails catalog loading and requires signing in again. With desktop SSO disabled or unconfigured, anonymous access remains available. npm package downloads do not carry this header, and catalog requests do not follow redirects.
+
+The MCP and custom-tool identity allowlist accepts exact, comma-separated HTTPS origins. An empty
+allowlist disables injection for those requests without affecting the fixed Linggan catalog endpoint above. Audit settings do not toggle SSO or determine
 whether a business request can be sent. Set the audit origin to an empty value
 to hide the audit entry. When configuring a different audit gateway, include
 its exact origin in the identity allowlist.
@@ -148,3 +156,10 @@ The backend vendor catalog supplies Semantic Gateway under Other, retaining `Aut
 ## Bundled workbench integration
 
 The Linggan edition provides its account entry and gateway audit panel through the bundled native application extension `linggan-workbench`. It ships with desktop builds, has no entry or user-plugin toggle in My Extensions, and mounts its UI after the backend declares it available. Electron login, credential caching, and model, tool, and Trace runtime initialization retain their respective process boundaries.
+
+Plugin creation and upload are sibling capabilities under `workswarm-builtin`: use `plugin-creator` to create/edit and `plugin-uploader` to publish to Linggan Square. An explicit upload request needs no second confirmation. The current desktop credential is automatically exchanged at `/registry-access/exchange` for a temporary grant scoped to the target package, then an npm token after validating account, scope and expiry. No extra login or authorization link is required. New packages use `@lg-accountID/plugin-ID`; versions are neither overwritten nor automatically bumped. Each upload owns a temporary npm configuration deleted on completion, failure or cancellation, without changing the user's existing npmrc. Only an expired desktop Linggan sign-in requires logging in again.
+## Equipment version records
+
+Loaded plugin and bound connector names and package versions are recorded in Trace, local `history.jsonl` `runtime.equipment` events, and the single agent's `metadata.json.session_equipment`. Local capture does not require remote Trace export. Team members keep separate inventories without replacing the parent session's equipment selection. Custom MCP connections without package versions are explicitly `unknown`.
+
+Versions are pinned at load/binding time; disk updates do not rewrite running instances or old history. Unchanged equipment reuses its snapshot. This internal runtime capability ships with the application and requires no additional user plugin; it is not listed under My Extensions and does not include centralized RSI.

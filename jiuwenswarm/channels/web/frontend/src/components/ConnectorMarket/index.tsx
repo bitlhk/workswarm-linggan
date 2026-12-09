@@ -101,9 +101,9 @@ export function ConnectorMarketPanel({
 }: ConnectorMarketPanelProps = {}) {
   const { t } = useTranslation();
   const [view, setView] = useState<View>({ name: 'market' });
-  // Enterprise hides the plugin plaza; personal keeps the original default.
+  // Enterprise hides plugin plazas; personal opens the Linggan plaza by default.
   const [topTab, setTopTab] = useState<TopTab>(() =>
-    pendingManageView ? 'my' : isEnterprise() ? 'mcp' : 'plugin',
+    pendingManageView ? 'my' : isEnterprise() ? 'mcp' : 'linggan',
   );
   const [myKind, setMyKind] = useState<MarketKind>(() => {
     if (isEnterprise()) {

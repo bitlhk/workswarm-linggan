@@ -10,7 +10,7 @@ globalThis.document = dom.window.document;
 dom.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 dom.window.HTMLDialogElement.prototype.close = function () { this.open = false; };
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-globalThis.squareTranslate = (key) => key;
+globalThis.squareTranslate = (key, params) => key === 'connectorMarket.linggan.author' ? `作者：${params.author}` : key;
 await build({
   entryPoints: ['src/components/ConnectorMarket/LingganSquare.tsx'],
   outfile: 'node_modules/.cache/linggan-square-test.mjs',
@@ -54,12 +54,15 @@ globalThis.squareState = {
 const {LingganSquare} = await import('../node_modules/.cache/linggan-square-test.mjs');
 let root;
 let openedDetails = [];
-async function mount(query = '') {
+async function renderSquare(query = '', course = 'all') {
+  await act(async () => root.render(createElement(LingganSquare,{query,course,onOpenPluginDetail:(id)=>openedDetails.push(id)})));
+}
+async function mount(query = '', course = 'all') {
   calls=[];
   openedDetails=[];
   globalThis.squareStore.setState({installed:{},error:null});
   root=createRoot(document.getElementById('root'));
-  await act(async () => root.render(createElement(LingganSquare,{query,onOpenPluginDetail:(id)=>openedDetails.push(id)})));
+  await renderSquare(query, course);
 }
 const button = () => document.querySelector('[data-testid="connector-market-linggan-install"]');
 test('displays metadata and installs the exact displayed version', async () => {
@@ -67,7 +70,8 @@ test('displays metadata and installs the exact displayed version', async () => {
   assert.match(document.body.textContent, /Wealth assistant/);
   assert.equal(document.querySelector('.entity-header__title').textContent, 'workswarm-wealth');
   assert.deepEqual([...document.querySelectorAll('.entity-header__tags > [data-testid="entity-header-tag"]')]
-    .map(tag => tag.textContent), ['connectorMarket.linggan.latestVersion', '@studio']);
+    .map(tag => tag.textContent), ['connectorMarket.linggan.latestVersion']);
+  assert.equal(document.querySelector('[data-testid="connector-market-linggan-author"]'), null);
   await act(async () => button().click());
   assert.deepEqual(calls,[{path:'npm:linggan:@studio/workswarm-wealth@1.2.3'},{install:'wealth'}]);
   assert.match(button().textContent,/installed/);
@@ -148,4 +152,90 @@ test('uninstalled card opens metadata without importing or installing', async ()
   await act(async () => document.querySelector('[data-testid="connector-market-linggan-preview-close"]').click());
   assert.equal(document.querySelector('[data-testid="connector-market-linggan-preview"]'), null);
   await act(async () => root.unmount());
+});
+
+test('display name is searchable and displayed while installation keeps the full package reference', async () => {
+  listed = [{...pkg, displayName:' 财富助手 '}];
+  try {
+    await mount('财富');
+    assert.equal(document.querySelector('.entity-header__title').textContent, '财富助手');
+    await act(async () => button().click());
+    assert.deepEqual(calls, [{path:'npm:linggan:@studio/workswarm-wealth@1.2.3'}, {install:'wealth'}]);
+  } finally {
+    await act(async () => root.unmount());
+    listed = [pkg];
+  }
+});
+
+test('blank display names fall back to the unscoped package name', async () => {
+  listed = [{...pkg, displayName:'  '}];
+  try {
+    await mount();
+    assert.equal(document.querySelector('.entity-header__title').textContent, 'workswarm-wealth');
+  } finally {
+    await act(async () => root.unmount());
+    listed = [pkg];
+  }
+});
+
+test('course filters include dual labels and keep unlabelled or unknown packages in Other', async () => {
+  listed = [
+    {...pkg, name:'@studio/base', catalogLabels:['course-baseline']},
+    {...pkg, name:'@studio/dev', catalogLabels:['course-development']},
+    {...pkg, name:'@studio/both', catalogLabels:['course-baseline','course-development']},
+    {...pkg, name:'@studio/unlabelled'},
+    {...pkg, name:'@studio/unknown', catalogLabels:['future-label']},
+  ];
+  const names = () => [...document.querySelectorAll('[data-testid="connector-market-linggan-card"]')]
+    .map(card => card.dataset.variant);
+  try {
+    await mount();
+    assert.equal(names().length, 5);
+    await act(async () => root.render(createElement(LingganSquare, {
+      query: '', onOpenPluginDetail: (id) => openedDetails.push(id),
+    })));
+    assert.deepEqual(names(), ['@studio/base', '@studio/both']);
+    await renderSquare('', 'course-baseline');
+    assert.deepEqual(names(), ['@studio/base', '@studio/both']);
+    await renderSquare('', 'course-development');
+    assert.deepEqual(names(), ['@studio/dev', '@studio/both']);
+    await renderSquare('', 'other');
+    assert.deepEqual(names(), ['@studio/unlabelled', '@studio/unknown']);
+    await renderSquare('', 'all');
+    assert.equal(names().length, 5);
+    assert.deepEqual(calls, []);
+  } finally {
+    await act(async () => root.unmount());
+    listed = [pkg];
+  }
+});
+
+test('author is a separate line and no scope tag is displayed', async () => {
+  listed = [{...pkg, authorName:' Course Studio ', authorAccountId:' 28 '}];
+  try {
+    await mount();
+    assert.equal(document.querySelector('[data-testid="connector-market-linggan-author"]').textContent, '作者：Course Studio-28');
+    const author = document.querySelector('[data-testid="connector-market-linggan-author"]');
+    assert.ok(author.closest('.entity-header__meta'));
+    assert.equal(author.previousElementSibling.dataset.testid, 'entity-header-tags');
+    assert.ok(document.querySelector('.entity-header').compareDocumentPosition(document.querySelector('.page-card__body'))
+      & window.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.doesNotMatch(document.querySelector('.entity-header__tags').textContent, /@studio/);
+  } finally {
+    await act(async () => root.unmount());
+    listed = [pkg];
+  }
+});
+
+test('partial author information does not leave a dangling separator', async () => {
+  for (const [authorName, authorAccountId, expected] of [[null,'28','28'], ['Course Studio',null,'Course Studio']]) {
+    listed = [{...pkg, authorName, authorAccountId}];
+    try {
+      await mount();
+      assert.equal(document.querySelector('[data-testid="connector-market-linggan-author"]').textContent, `作者：${expected}`);
+    } finally {
+      await act(async () => root.unmount());
+      listed = [pkg];
+    }
+  }
 });

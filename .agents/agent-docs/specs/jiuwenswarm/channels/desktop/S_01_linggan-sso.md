@@ -31,7 +31,7 @@ files:
 - 登录窗口默认打开 `https://www.linggan.top/login`，可用 `JIUWENSWARM_SSO_LOGIN_URL` 指定登录地址。
 - 独立内存 partition 保存安全、HttpOnly 的 app_session_id，不写入前端存储。主进程通过 Electron safeStorage 加密，将会话缓存到 app.getPath('userData')/linggan-sso/<issuer-scope-sha256>.bin；不保存密码。缓存按完整登录/校验地址隔离，最长 7 天且不超过 Cookie 到期时间。无系统加密（包括 Linux basic_text）时不缓存，删除旧缓存并回退交互登录。
 - 官方灵感登录与校验 origin 下，主进程在登录后通过同一次 auth.me 查询取得显示名和账号 ID；查询失败不阻断启动。渲染层仅接收 signedIn、displayName、id，不接收原始凭据。侧栏在姓名下展示可用的 ID，完整值通过悬停标题和无障碍名称提供；退出清除姓名和 ID，签发端拒绝当前凭据时清除展示的 ID。旧宿主缺少 id 字段时正常显示姓名。
-- 同一次 auth.me 查询获取正整数 `id`。鉴权回环桥接的 `GET /identity` 仅返回当前登录会话的字符串账号 ID，退出或换号时清除。桌面用户发起的单 Agent 和 Team Trace 仅在根 Span 写入 `user.id`，回复复制等子 Span 通过 Trace ID 关联。
+- 同一次 auth.me 查询获取正整数 `id`。鉴权回环桥接的 `GET /identity` 返回当前登录会话的字符串 `user_id` 和与界面相同的 `user_name`（可为空），不返回邮箱或凭据；退出或换号时清除。旧调用方仍只读取 ID。桌面用户发起的单 Agent 和 Team Trace 仅在根 Span 写入 `user.id`，回复复制等子 Span 通过 Trace ID 关联，不因此增加作者姓名上报。
 - 主进程提供随机认证密钥保护的 IPv4 loopback GET /credential；拒绝带 Origin
   的请求。每次取凭据向固定 HTTPS 校验端点发送 Cookie，要求 204，拒绝跳转。
 - Agent、Gateway 和桌面 Web 子服务获本地桥接连接配置；SSO 原始凭据不作为环境变量传入。
