@@ -27,6 +27,8 @@ python scripts/upload_plugin.py <插件ID> --publish
 
 新包使用 `@lg-当前账号ID/插件ID`；更新使用准备元数据中的准确包名。上传不自动递增版本，不覆盖已发布版本。遇到同名、版本冲突、作者不符时说明具体原因，让创建能力处理正确的新版本或副本。
 
+新建或更新发布成功后，默认通过广场的分类接口补上 `course-development`（课程开发），保留已有标签。`requestedCatalogLabels` 是预览的目标标签；只有 `catalogLabelsApplied=true` 才表示已确认保存，`catalogLabels` 为接口复读确认的实际标签，不把写入 npm 元数据当作分类成功。
+
 ## 发布身份
 
 上传脚本自动读取当前桌面灵感登录凭据，通过固定 `/registry-access/exchange` 接口兑换目标包的 15 分钟临时授权，再取得 npm Token。无需用户再次登录发布页面、点链接或确认授权；只有桌面登录已失效时才需要重新登录灵感。
@@ -39,5 +41,6 @@ python scripts/upload_plugin.py <插件ID> --publish
 - `published`：远端准确版本的完整性摘要与本次上传一致。返回包名、版本及本地来源回写结果；提示广场目录可能需要刷新。
 - `unknown`：请求可能已经提交但无法核实。先检查远端版本，禁止自动重传或自动 bump；不能称为上传失败或成功。
 - 发布成功后才回写本地 `linggan.packageName/publishMode` 和 marketplace origin，保留安装状态。若发布期间本地发生修改，返回 `localMetadataUpdated=false`，说明远端已发布但本地需要核对。
+- `published` 且 `catalogLabelsApplied=false`：包已发布，分类尚未确认，说明部分成功，不重新发布或升版。只重试标签：`python scripts/apply_default_labels.py <完整包名>`。此命令使用当前登录身份，平台继续核对包归属及标签分配权限，不创建或修改全局标签。
 
 下载是公开的。预览排除项后核对插件不包含不应发布的数据；不要展示凭据、客户数据、npm 原始错误输出。脚本打包沿用宿主的安全归档能力，上传关闭 npm 生命周期脚本，不修改全局 npm 配置。

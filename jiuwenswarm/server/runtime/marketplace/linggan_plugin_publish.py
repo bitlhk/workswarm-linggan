@@ -27,6 +27,7 @@ from jiuwenswarm.common.safe_archive import (
 from jiuwenswarm.common.uag_identity import get_linggan_account_profile
 from jiuwenswarm.server.runtime import extension_package_manager as packages
 from .linggan_publish_auth import publishing_credentials
+from .linggan_catalog_labels import DEFAULT_CATALOG_LABEL, ensure_development_label
 from .npm_plugin_source import _LINGGAN_REGISTRY, list_linggan_plugins, parse_npm_reference, _read_response
 
 
@@ -161,6 +162,7 @@ async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
             "authorAccountId": profile["id"], "authorName": profile["name"],
             "sha256": hashlib.sha256(blob).hexdigest(), "sizeBytes": len(blob),
             "files": list(packed.files), "excluded": list(packed.excluded),
+            "requestedCatalogLabels": [DEFAULT_CATALOG_LABEL],
         }
         if not publish:
             return result
@@ -210,6 +212,12 @@ async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
             except (OSError, ValueError):
                 # A local write failure cannot undo an independently verified publish.
                 linked = False
+            try:
+                labels = await ensure_development_label(profile["id"], name)
+                result.update({"catalogLabelsApplied": True, "catalogLabels": labels})
+            except (ValueError, RuntimeError):
+                result.update({"catalogLabelsApplied": False,
+                               "catalogLabelError": "Package published, but catalog labels were not verified; retry labeling without republishing"})
             return {**result, "localMetadataUpdated": linked}
 
 
