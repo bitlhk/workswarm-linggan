@@ -34,6 +34,8 @@ from jiuwenswarm.observability.equipment import (
     package_component, remember_connector,
     remember_skill_connectors,
 )
+from jiuwenswarm.observability import equipment as equipment_observation
+from jiuwenswarm.extensions.linggan import equipment as equipment_runtime
 
 
 def _package(root: Path, version: str = "1.2.3") -> Path:
@@ -93,6 +95,91 @@ async def test_inventory_tracks_successful_load_unload_and_pinned_versions(tmp_p
     await load_traced_plugin(agent, str(path))
     assert collect_equipment(agent).components[0].version == "2.0.0"
     assert collect_equipment(agent).snapshot_id != snapshot.snapshot_id
+
+
+async def test_lifecycle_facade_loads_and_attaches_once_per_agent(tmp_path, agent_factory):
+    agent = await agent_factory()
+    original = next(rail for rail in agent.configured_rails() if isinstance(rail, EquipmentTraceRail))
+    await agent.unregister_rail(original)
+    equipment_observation.attach(agent)
+    equipment_observation.attach(agent)
+    await agent._ensure_initialized()
+    rails = [rail for rail in agent.configured_rails() if isinstance(rail, EquipmentTraceRail)]
+    assert len(rails) == 1 and rails[0] is not original
+    assert any(isinstance(rail, AgentObservabilityRail) for rail in agent.configured_rails())
+    assert equipment_observation.create_rails()[0] is not equipment_observation.create_rails()[0]
+    record = await equipment_observation.load_plugin(agent, str(_package(tmp_path / "facade")))
+    assert collect_equipment(agent).components[0].version == "1.2.3"
+    await agent.unload_extension(record)
+    assert collect_equipment(agent).components == ()
+
+
+async def test_cached_snapshot_follows_actual_transport_replacement(tmp_path, agent_factory, monkeypatch):
+    agent = await agent_factory()
+    package = _package(tmp_path / "connector", "3.4.5")
+    monkeypatch.setattr("jiuwenswarm.server.runtime.mcp.registry.resolve_package", lambda name: SimpleNamespace(root=package))
+    first = McpServerConfig(server_name="customers", server_path="http://localhost/mcp")
+    equipment_observation.bind_connector(first)
+    agent.ability_manager.add(first)
+    active = {"config": first}
+    monkeypatch.setattr(Runner.resource_mgr, "get_mcp_server_config", lambda server_id: active["config"])
+    before = collect_equipment(agent)
+    assert collect_equipment(agent) is before
+    _package(package, "9.9.9")
+    replacement = first.model_copy(deep=True)
+    equipment_observation.bind_connector(replacement)
+    # The ability object stays unchanged while the actual transport is replaced.
+    active["config"] = replacement
+    after = collect_equipment(agent)
+    assert after.components[0].version == "9.9.9" and after.snapshot_id != before.snapshot_id
+    assert after.mcp_owners[first.server_id].version == "9.9.9"
+    active["config"] = first
+    assert collect_equipment(agent).snapshot_id == before.snapshot_id
+
+
+def test_unchanged_skill_equipment_needs_no_file_or_path_resolution(tmp_path, monkeypatch):
+    package = _package(tmp_path / "connector", "4.5.6")
+    monkeypatch.setattr("jiuwenswarm.server.runtime.mcp.registry.resolve_package", lambda name: SimpleNamespace(root=package))
+    mounted = [str(package / "skills")]
+    agent = SimpleNamespace(ability_manager=SimpleNamespace(list=lambda: []),
+                            configured_rails=lambda: [SimpleNamespace(skills_dir=mounted)])
+    equipment_observation.bind_skill_connectors(agent, [{"name": "cli", "dir": mounted[0]}], mounted)
+    before = collect_equipment(agent)
+    identity, payload = before.snapshot_id, before.payload
+
+    def no_io(*args, **kwargs):
+        raise AssertionError("Unchanged tool observation must not read package files or resolve paths")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "resolve", no_io)
+        patch.setattr(Path, "read_text", no_io)
+        patch.setattr(Path, "read_bytes", no_io)
+        patch.setattr(equipment_runtime, "_json", no_io)
+        for _ in range(20):
+            snapshot = collect_equipment(agent)
+            assert snapshot is before
+            assert snapshot.snapshot_id == identity and snapshot.payload == payload
+    mounted.clear()
+    assert collect_equipment(agent).components == ()
+
+
+async def test_one_callback_shares_snapshot_between_history_and_trace(agent_factory, monkeypatch):
+    agent = await agent_factory()
+    rail = next(rail for rail in agent.configured_rails() if isinstance(rail, EquipmentTraceRail))
+    captured = []
+    original = equipment_runtime.collect_equipment
+    calls = []
+
+    def collect(owner):
+        calls.append(owner)
+        return original(owner)
+
+    monkeypatch.setattr(equipment_runtime, "collect_equipment", collect)
+    monkeypatch.setattr(rail, "_record_local", lambda ctx, snapshot: captured.append(snapshot))
+    monkeypatch.setattr(rail, "_stamp_agent", lambda ctx, snapshot: captured.append(snapshot))
+    await rail.before_invoke(AgentCallbackContext(agent=agent))
+    assert calls == [agent]
+    assert len(captured) == 2 and captured[0] is captured[1]
 
 
 async def test_failed_load_is_absent(tmp_path, agent_factory):

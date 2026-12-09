@@ -356,9 +356,7 @@ from jiuwenswarm.runtime.symphony.llm import (
     register_request_model,
 )
 from jiuwenswarm.common.hooks_config import load_hooks_config
-from jiuwenswarm.observability.equipment import (
-    EquipmentTraceRail, load_traced_plugin, remember_connector, remember_skill_connectors,
-)
+from jiuwenswarm.observability import equipment as equipment_observation
 from jiuwenswarm.common.agentos_runtime import is_agentos_runtime
 from jiuwenswarm.common.log_preview import preview_text
 from jiuwenswarm.common.stage_timer import StageTimer
@@ -4116,7 +4114,7 @@ class JiuWenSwarmDeepAdapter:
             runtime_manager = getattr(self, "_plugin_runtime_manager", None)
             record = await runtime_manager.load(name) if runtime_manager is not None else None
             if record is None:
-                record = await load_traced_plugin(self._instance, str(pkg_dir))
+                record = await equipment_observation.load_plugin(self._instance, str(pkg_dir))
             self._loaded_plugins[name] = (record, desired_version)
 
     @staticmethod
@@ -7137,7 +7135,7 @@ class JiuWenSwarmDeepAdapter:
             resolve_node_launcher=True,
         )
         if config is not None:
-            remember_connector(config)
+            equipment_observation.bind_connector(config)
         return config
 
     @staticmethod
@@ -11638,7 +11636,7 @@ class JiuWenSwarmDeepAdapter:
             self._rsi_harness_config_path = None
             self._rsi_harness_package_id = None
             for name, (path, version) in getattr(self, "_rsi_displaced_plugins", {}).items():
-                restored = await load_traced_plugin(instance, path)
+                restored = await equipment_observation.load_plugin(instance, path)
                 self._loaded_plugins[name] = (restored, version)
             self._rsi_displaced_plugins = {}
             return {"status": "INACTIVE", "resources": resources or []}
@@ -11668,7 +11666,7 @@ class JiuWenSwarmDeepAdapter:
         try:
             if not preserve_displaced:
                 for name, (path, version) in old_displaced.items():
-                    restored = await load_traced_plugin(instance, path)
+                    restored = await equipment_observation.load_plugin(instance, path)
                     loaded_plugins[name] = (restored, version)
             # The catalog copy has a versioned id; it is the same capability
             # bundle as the immutable RSI version, not a second plugin to load.
@@ -11679,7 +11677,7 @@ class JiuWenSwarmDeepAdapter:
                     await instance.unload_extension(baseline[0])
                     loaded_plugins.pop(name)
                     displaced[name] = (path, baseline[1])
-            record = await load_traced_plugin(instance, config_path)
+            record = await equipment_observation.load_plugin(instance, config_path)
         except Exception as exc:
             # Undo the ordinary-plugin transition before restoring the old RSI
             # version. Its LoadRecord must remain the sole resource owner.
@@ -11689,11 +11687,11 @@ class JiuWenSwarmDeepAdapter:
                     await instance.unload_extension(baseline[0])
             for name, (path, version) in displaced.items():
                 if name not in old_displaced:
-                    restored = await load_traced_plugin(instance, path)
+                    restored = await equipment_observation.load_plugin(instance, path)
                     loaded_plugins[name] = (restored, version)
             if old_path:
                 try:
-                    restored = await load_traced_plugin(instance, old_path)
+                    restored = await equipment_observation.load_plugin(instance, old_path)
                 except Exception as restore_exc:
                     raise RsiHarnessInstallConflict(
                         f"RSI Harness {installation_id} 加载失败且旧版本恢复失败"
@@ -13232,7 +13230,7 @@ class JiuWenSwarmDeepAdapter:
                 await self._skill_rail.reload_skills()
                 if instance is not None:
                     selected = getattr(self, "_session_selected_mcp", set())
-                    remember_skill_connectors(
+                    equipment_observation.bind_skill_connectors(
                         instance,
                         [entry for entry in self._skill_manager._mcp_skills_dirs()
                          if entry.get("name") in selected],
@@ -13419,7 +13417,7 @@ class JiuWenSwarmDeepAdapter:
             from openjiuwen.harness.observability import AgentObservabilityRail
 
             rails_list.append(AgentObservabilityRail())
-            rails_list.append(EquipmentTraceRail())
+            rails_list.extend(equipment_observation.create_rails())
         except Exception as exc:
             logger.warning("%s Failed to attach AgentObservabilityRail: %s", log_prefix, exc)
         stage_timer.mark("observability_rail")

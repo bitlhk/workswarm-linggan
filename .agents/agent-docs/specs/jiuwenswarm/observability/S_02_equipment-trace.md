@@ -5,12 +5,15 @@ type: S
 author: EagleZhou
 author_email: zhousai5@huawei.com
 modules:
+  - jiuwenswarm/extensions/linggan
   - jiuwenswarm/observability
   - jiuwenswarm/server/runtime/agent_adapter
   - jiuwenswarm/agents/swarm
   - jiuwenswarm/server/runtime/session
   - jiuwenswarm/agents/harness/common
 files:
+  - jiuwenswarm/extensions/linggan/equipment.py
+  - jiuwenswarm/extensions/linggan/equipment_history.py
   - jiuwenswarm/observability/equipment.py
   - jiuwenswarm/server/runtime/agent_adapter/interface_deep.py
   - jiuwenswarm/server/runtime/agent_adapter/plugin_runtime.py
@@ -24,7 +27,24 @@ files:
 
 # 当前契约
 
-最近修订：2026-12-08。
+最近修订：2026-12-09。
+
+## 运行时接入边界
+
+`observability/equipment.py` 是宿主生命周期门面，公开 `load_plugin`、
+`bind_connector(s)`、`bind_skill_connectors`、`create_rails` 和 `attach`。
+旧 `load_traced_plugin/remember_*` 及组件模型保留兼容出口。宿主不直接装配
+具体 Rail 类型或判断重复挂载；实际实现位于 `extensions/linggan/equipment.py`，
+存储适配位于同目录 `equipment_history.py`，通过宿主既有会话写入接口持久化。
+
+这些入口由实际 AgentServer / Worker 执行进程调用，与 Gateway 的界面扩展
+初始化分离；不增加全局补丁、另一套 exporter 或事件总线，也不改变原有启用范围。
+
+快照按 Agent 实例缓存，命中条件包含 Core 加载记录及资源引用、能力实例、
+实际运行中 MCP 配置的固定组件和 Skill 挂载根。原生卸载、连接替换及挂载根变化
+会失效，不能仅按选择列表或磁盘版本缓存。组件数组不可变，ID 和 JSON 复用；
+一次回调的 history 和 Trace 使用同一快照。未变化的热路径不读包文件、不解析
+新路径、不访问网络；仍检查内存账本和运行中连接，不能用时间缓存掩盖卸载。
 
 `EquipmentTraceRail` 装饰 Core 已有的 Agent / tool Span，不创建第二份工具执行
 Span，不修改 Trace ID、父子关系或 OTLP exporter。单 Agent / Code 挂载于 adapter
@@ -32,7 +52,7 @@ Span，不修改 Trace ID、父子关系或 OTLP exporter。单 Agent / Code 挂
 
 ## 有效状态和版本
 
-- 插件元数据在应用调用 `load_traced_plugin()` 时从待加载包读取，成功后关联
+- 插件元数据在应用调用 `load_plugin()`（旧名 `load_traced_plugin()`）时从待加载包读取，成功后关联
   Core 的 `load_id`。采集仅遍历该 DeepAgent 当前 `_load_records`；卸载或替换的
  记录不再纳入清单。普通插件、原生 runtime 插件、RSI 激活和回滚走同一入口。
 - 内部 ReActAgent 的工具钩子通过 rail 初始化时绑定的弱引用访问所属 DeepAgent，

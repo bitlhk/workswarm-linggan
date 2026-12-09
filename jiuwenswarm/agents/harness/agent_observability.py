@@ -400,11 +400,9 @@ def attach_subagent_observability(subagent: Any) -> None:
     if subagent is None:
         return
     try:
-        from jiuwenswarm.observability.equipment import EquipmentTraceRail
+        from jiuwenswarm.observability import equipment as equipment_observation
 
-        configured = subagent.configured_rails() if hasattr(subagent, "configured_rails") else []
-        if hasattr(subagent, "add_rail") and not any(isinstance(rail, EquipmentTraceRail) for rail in configured):
-            subagent.add_rail(EquipmentTraceRail())
+        equipment_observation.attach(subagent)
         from openjiuwen.agent_teams.observability.rail import (
             ObservabilityRail,
             maybe_observability_rail,
@@ -551,8 +549,8 @@ def _subagent_from_session_id(session_id: str) -> tuple[str, str] | None:
     return parent, rest.split("_")[0]
 
 
-def get_equipment_history_context(session_id: str) -> tuple[str, str, str, str] | None:
-    """Resolve equipment audit ownership using the existing request binding."""
+def get_parent_request_context(session_id: str) -> tuple[str, str, str, str] | None:
+    """Resolve the product request owning a runtime session, including subagents."""
     parent = _subagent_from_session_id(session_id)
     sid = parent[0] if parent is not None else session_id
     context = _PARENT_REQ_BY_SESSION.get(sid)
@@ -560,6 +558,10 @@ def get_equipment_history_context(session_id: str) -> tuple[str, str, str, str] 
         return None
     request_id, channel_id, mode = context
     return sid, request_id, channel_id, mode
+
+
+# Compatibility for existing audit consumers; new adapters use the request contract.
+get_equipment_history_context = get_parent_request_context
 
 
 def _is_image_probe_call(messages: Any) -> bool:
