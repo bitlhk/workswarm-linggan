@@ -5143,13 +5143,6 @@ def install_plugin_package(params: dict) -> None:
     )
 
 
-def retire_desktop_audit_viewer() -> None:
-    """Delegate retirement of the old bundled viewer to its edition adapter."""
-    from jiuwenswarm.extensions.linggan.legacy_packages import retire_desktop_audit_viewer as retire
-
-    retire()
-
-
 def _locate_user_package_dir(
     package_id: str, *, kind: str, kind_label: str
 ) -> Path:

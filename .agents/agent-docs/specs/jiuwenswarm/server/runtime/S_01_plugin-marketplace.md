@@ -94,4 +94,4 @@ files:
 
 ## 宿主与来源适配
 
-灵感下载与更新由 `marketplace/linggan_plugin_update.py` 承担，复用宿主共享替换事务、依赖检查和回滚。旧审计查看包退役由 `extensions/linggan/legacy_packages.py` 承担；原公开入口仅转发，不保留第二份实现。
+灵感下载与更新由 `marketplace/linggan_plugin_update.py` 承担，复用宿主共享替换事务、依赖检查和回滚。
