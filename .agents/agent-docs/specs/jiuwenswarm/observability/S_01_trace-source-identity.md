@@ -6,7 +6,10 @@ author: EagleZhou
 author_email: zhousai5@huawei.com
 modules:
   - jiuwenswarm/observability
+  - jiuwenswarm/common
 files:
+  - jiuwenswarm/common/config.py
+  - jiuwenswarm/common/observability_config.py
   - jiuwenswarm/observability/linggan_trace.py
   - jiuwenswarm/common/linggan_config.py
   - jiuwenswarm/resources/editions/linggan.yaml
@@ -15,7 +18,7 @@ files:
 
 # 当前契约
 
-最近修订：2026-11-27。
+最近修订：2026-12-11。
 
 单 Agent 和团队观测初始化后，通过同一个 SDK SpanProcessor 为该进程的观测
 Span 写入以下生产者属性；重复安装在同一个 provider 上保持幂等：
@@ -42,7 +45,9 @@ scope 内，SERVER Span 满足无父节点或显式 `openjiuwen.trace.root=true`
 
 ## 灵感默认配置与复制反馈
 
-共用 `resources/config.yaml` 保持上游模板。灵感构建在全新初始化和原生模板迁移入口，通过 `resources/editions/linggan.yaml` 合成模板默认值；只有缺失用户字段才由模板补齐。已有 endpoint、exporter、运行模式开关、正文策略及 `record_answer_copies` 均优先；旧观测配置先由上游迁移，再补默认项。非灵感构建、AgentOS 部署和无关模板不应用此覆盖层。
+共用 `resources/config.yaml` 保持上游模板。灵感构建在全新初始化和原生模板迁移入口，通过 `resources/editions/linggan.yaml` 合成模板默认值。用户自定义字段优先，缺失项由模板补齐；旧观测分段先迁移，再应用灵感默认恢复。非灵感构建、AgentOS 部署和无关模板不应用此覆盖层。
+
+迁移识别旧通用模板的完整组合：Team 开启、Agent 关闭、file 导出、localhost:4317 端点，且已知共享字段均保持旧模板值。该组合与旧分段并存时，以旧分段的实际观测配置为准；旧分段已被删除时，灵感原生升级恢复 Agent/Team 开启、OTLP gRPC 公网端点和灵感长度默认值。自定义端点、导出器、采样率、轨迹目录或明确改变的运行开关不匹配此组合，继续保留；复制反馈的独立关闭始终保留。重复迁移保持幂等。
 
 灵感默认启用 Agent/Team 的 OTLP gRPC 导出，端点 `https://trace.linggan.top:443`；保留此前正文与长度策略，并默认启用复制反馈。没有借此覆盖用户显式关闭或自定义 Collector 的设置。
 

@@ -53,6 +53,7 @@ generated: true
 | [jiuwenswarm/extensions_v2/webui](#module-jiuwenswarm-extensions_v2-webui) |
 | [jiuwenswarm/gateway/channel_manager/web](#module-jiuwenswarm-gateway-channel_manager-web) |
 | [jiuwenswarm/instance_manager](#module-jiuwenswarm-instance_manager) |
+| [jiuwenswarm/observability](#module-jiuwenswarm-observability) |
 | [jiuwenswarm/office/word](#module-jiuwenswarm-office-word) |
 | [jiuwenswarm/resources/agent/workspace/skills](#module-jiuwenswarm-resources-agent-workspace-skills) |
 | [jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin](#module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin) |
@@ -432,6 +433,7 @@ generated: true
 | [B_20261130_1120_rea-assigned-issue-closure](jiuwenswarm/channels/web/B_20261130_1120_rea-assigned-issue-closure.md) | B | 负责人名下 REA issue 批次核验与残留修复 | zhongxiaotian | 无独立 D：批次内均为既有 REA 安装、状态投影和输入协议缺陷修复，不改变能力卡分组、安装模式或平台支持规则。 |
 | [B_20261130_1528_rea-macos-clean-install-and-empty-ask](jiuwenswarm/channels/web/B_20261130_1528_rea-macos-clean-install-and-empty-ask.md) | B | macOS REA 干净安装失败与 ask_user 空选择挂起 | xiaotian077 | 无独立 D：修复现有 REA 安装、状态投影和 ask_user 协议，不新增独立设计；固定 REA 6.8.0 与既有平台支持边界不变。 |
 | [B_20261203_1615_rea-linux-runtime-and-entry](jiuwenswarm/common/B_20261203_1615_rea-linux-runtime-and-entry.md) | B | REA 在 Linux 使用兼容的受管 Node 运行时并隐藏未验证入口 | zhongxiaotian | 无独立 D：小范围修复现有 REA 安装清单、宿主平台配置契约与入口可见性，无独立设计。 |
+| [B_20261211_2006_linggan-observability-default-recovery](jiuwenswarm/common/B_20261211_2006_linggan-observability-default-recovery.md) | B | 灵感升级保留旧观测上报配置并恢复丢失的默认值 | EagleZhou | 无独立 D：用户明确要求默认开启并推送，沿用现有灵感配置覆盖层，修复兼容迁移，无独立设计。 |
 
 <a id="module-jiuwenswarm-common-config_panel"></a>
 
@@ -505,6 +507,14 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [B_20261123_1757_harmony-process-identity](jiuwenswarm/server/B_20261123_1757_harmony-process-identity.md) | B | HarmonyOS 拒绝读取全局 proc stat 时 Worker HELLO 失败 | 刘瑜 | 无独立 D：按用户明确修复任务和已有受限系统回退补齐调用方，无独立设计。 |
+
+<a id="module-jiuwenswarm-observability"></a>
+
+## jiuwenswarm/observability
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [B_20261211_2006_linggan-observability-default-recovery](jiuwenswarm/common/B_20261211_2006_linggan-observability-default-recovery.md) | B | 灵感升级保留旧观测上报配置并恢复丢失的默认值 | EagleZhou | 无独立 D：用户明确要求默认开启并推送，沿用现有灵感配置覆盖层，修复兼容迁移，无独立设计。 |
 
 <a id="module-jiuwenswarm-office-word"></a>
 

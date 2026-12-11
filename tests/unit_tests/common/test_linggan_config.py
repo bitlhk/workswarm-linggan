@@ -90,3 +90,76 @@ def test_deployment_and_unrelated_templates_do_not_receive_edition_defaults(monk
     assert linggan_config.edition_template_defaults(tmp_path / "config.yaml", template) is template
     monkeypatch.setattr("jiuwenswarm.common.agentos_runtime.is_agentos_runtime", lambda: True)
     assert linggan_config.edition_template_defaults(TEMPLATE, template) is template
+
+
+def test_upgrade_repairs_old_unified_template_defaults_and_is_stable(tmp_path):
+    destination = tmp_path / "config.yaml"
+    settings = YAML().load(TEMPLATE)["observability"]
+    with destination.open("w", encoding="utf-8") as stream:
+        YAML().dump({"observability": settings}, stream)
+
+    assert config.migrate_config_from_template(TEMPLATE, destination) is True
+    migrated = YAML().load(destination)["observability"]
+    assert migrated["agent"]["enabled"] is True
+    assert migrated["team"]["enabled"] is True
+    assert migrated["exporter"] == "otlp_grpc"
+    assert migrated["endpoint"] == "https://trace.linggan.top:443"
+    assert migrated["attribute_value_max_length"] == 0
+    assert migrated["record_answer_copies"] is True
+    assert config.migrate_config_from_template(TEMPLATE, destination) is False
+
+
+def test_upgrade_preserves_copy_opt_out_when_repairing_template_transport(tmp_path):
+    destination = tmp_path / "config.yaml"
+    settings = YAML().load(TEMPLATE)["observability"]
+    settings["record_answer_copies"] = False
+    with destination.open("w", encoding="utf-8") as stream:
+        YAML().dump({"observability": settings}, stream)
+    config.migrate_config_from_template(TEMPLATE, destination)
+    migrated = YAML().load(destination)["observability"]
+    assert migrated["agent"]["enabled"] is True
+    assert migrated["endpoint"] == "https://trace.linggan.top:443"
+    assert migrated["record_answer_copies"] is False
+
+
+def test_upgrade_preserves_an_explicitly_disabled_otlp_agent(tmp_path):
+    destination = tmp_path / "config.yaml"
+    destination.write_text(
+        "observability:\n  agent:\n    enabled: false\n  team:\n    enabled: true\n"
+        "  exporter: otlp_grpc\n  endpoint: https://trace.linggan.top:443\n", encoding="utf-8",
+    )
+    config.migrate_config_from_template(TEMPLATE, destination)
+    assert YAML().load(destination)["observability"]["agent"]["enabled"] is False
+
+
+@pytest.mark.parametrize("edition", ["", "community"])
+def test_old_template_defaults_are_not_repaired_for_other_editions(monkeypatch, tmp_path, edition):
+    monkeypatch.setattr(_build_config, "EDITION", edition)
+    destination = tmp_path / "config.yaml"
+    settings = YAML().load(TEMPLATE)["observability"]
+    with destination.open("w", encoding="utf-8") as stream:
+        YAML().dump({"observability": settings}, stream)
+    config.migrate_config_from_template(TEMPLATE, destination)
+    migrated = YAML().load(destination)["observability"]
+    assert migrated["agent"]["enabled"] is False
+    assert migrated["exporter"] == "file"
+    assert migrated["endpoint"] == "http://localhost:4317"
+
+
+def test_native_upgrade_migrates_legacy_otlp_over_copied_defaults(tmp_path):
+    destination = tmp_path / "config.yaml"
+    legacy = {"enabled": True, "exporter": "otlp_grpc", "endpoint": "https://collector.test:443",
+              "attribute_value_max_length": 0}
+    data = {"observability": YAML().load(TEMPLATE)["observability"],
+            "agent_observability": dict(legacy), "team_observability": dict(legacy)}
+    with destination.open("w", encoding="utf-8") as stream:
+        YAML().dump(data, stream)
+    assert config.migrate_config_from_template(TEMPLATE, destination) is True
+    result = YAML().load(destination)
+    assert "agent_observability" not in result and "team_observability" not in result
+    settings = result["observability"]
+    assert settings["agent"]["enabled"] is True and settings["team"]["enabled"] is True
+    assert settings["exporter"] == "otlp_grpc"
+    assert settings["endpoint"] == "https://collector.test:443"
+    assert settings["attribute_value_max_length"] == 0
+    assert config.migrate_config_from_template(TEMPLATE, destination) is False

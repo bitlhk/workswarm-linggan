@@ -4267,7 +4267,10 @@ def migrate_config_from_template(
     template_data = load_yaml_round_trip(template_path)
     if not isinstance(template_data, dict):
         return False
-    from jiuwenswarm.common.linggan_config import edition_template_defaults
+    from jiuwenswarm.common.linggan_config import (
+        edition_template_defaults,
+        migrate_edition_observability_defaults,
+    )
 
     template_data = edition_template_defaults(template_path, template_data)
 
@@ -4289,6 +4292,9 @@ def migrate_config_from_template(
         # 必须在 _deep_merge 之前执行：合并会先按模板塞入默认的 observability 段，
         # 旧段里用户改过的 exporter / endpoint 等就会被模板默认值挡住。
         legacy_observability_migrated = migrate_legacy_observability_config(user_data)
+        edition_observability_migrated = migrate_edition_observability_defaults(
+            template_path, user_data, template_data,
+        )
 
         # Deep merge: template provides defaults, user values preserved.
         # user_data is updated in place, which keeps comments and formatting.
@@ -4311,7 +4317,7 @@ def migrate_config_from_template(
                 extensions["extension_dirs"] = local_extension_dirs
                 changes += 1
         changes += _deep_merge(template_data, user_data, prune=prune)
-        if legacy_observability_migrated:
+        if legacy_observability_migrated or edition_observability_migrated:
             changes += 1
         if legacy_symphony_migrated:
             changes += 1

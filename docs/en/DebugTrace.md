@@ -443,6 +443,11 @@ No. The whole mechanism is best-effort: any write failure is swallowed and warne
 
 ---
 
+**Q: Why are question traces and copied-answer adoption missing after a Linggan upgrade?**
+The Linggan edition enables tracing for single / coding agents and teams, plus answer-copy feedback, by default. It exports through OTLP gRPC with TLS to `https://trace.linggan.top:443`, without a token. Upgrades repair the complete generic-template combination left by older migrations: `team.enabled: true`, `agent.enabled: false`, `exporter: file`, and `endpoint: http://localhost:4317`, with other known tracing fields still at their template defaults. A collector configured in the legacy sections takes precedence over this copied template.
+
+Custom collectors, explicitly disabled agents with an OTLP configuration, and `record_answer_copies: false` remain unchanged. This Linggan default repair does not apply to other editions or AgentOS. Restart a running local Swarm desktop app after changing these settings so its exporter and copy-feedback plugin reload.
+
 ## 9. Related Documentation
 
 - [Logging System](Logs.md) — system-level operation logs (complementary to this doc)
