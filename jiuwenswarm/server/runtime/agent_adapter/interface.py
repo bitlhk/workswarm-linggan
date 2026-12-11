@@ -3744,7 +3744,9 @@ class JiuWenSwarm:
                 )
             elif method == ReqMethod.PLUGIN_PACKAGES_LIST:
                 if params.get("source") == "linggan":
-                    payload = {"packages": await package_manager.list_linggan_plugin_cards()}
+                    from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import list_linggan_plugin_cards
+
+                    payload = {"packages": await list_linggan_plugin_cards()}
                 else:
                     cards = await package_manager.list_plugin_packages_with_hub(params)
                     payload = {"packages": cards}
@@ -3772,7 +3774,7 @@ class JiuWenSwarm:
                     )
             elif method == ReqMethod.PLUGIN_PACKAGES_INSTALL:
                 if "linggan_version" in params:
-                    from jiuwenswarm.server.runtime.plugin_package_replacement import update_linggan_plugin
+                    from jiuwenswarm.server.runtime.marketplace.linggan_plugin_update import update_linggan_plugin
 
                     install = update_linggan_plugin(params, before_replace=self._prepare_live_plugin_replacement)
                 else:
@@ -3831,7 +3833,9 @@ class JiuWenSwarm:
                 payload = {}
                 await _revoke_template_memory(runtime_name)
             elif method == ReqMethod.PLUGIN_PACKAGES_IMPORT_LOCAL:
-                payload = await package_manager.import_plugin_package_from_source(params)
+                from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import import_plugin_package_from_source
+
+                payload = await import_plugin_package_from_source(params)
             else:
                 # lifecycle: create → ok + {}
                 getattr(package_manager, _PACKAGE_ROUTES[method])(params)

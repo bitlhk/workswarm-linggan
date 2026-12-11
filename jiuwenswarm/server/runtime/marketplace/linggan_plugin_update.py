@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from jiuwenswarm.server.runtime.plugin_package_lifecycle import package_fingerprint
-from jiuwenswarm.server.runtime.plugin_package_replacement import _replace_staged_plugin
+from jiuwenswarm.server.runtime.plugin_package_replacement import replace_staged_plugin
 
 
 async def update_linggan_plugin(params: dict, *, before_replace: Any = None) -> tuple[bool, dict]:
@@ -51,7 +51,7 @@ async def update_linggan_plugin(params: dict, *, before_replace: Any = None) -> 
         unpacked = staging / "contents"
         catalog._extract_archive(archive, unpacked)
         staged = catalog._find_package_root(unpacked, "plugin")
-        manifest, staged_id = catalog.validate_linggan_plugin(staged)
+        manifest, staged_id = catalog.validate_staged_plugin(staged)
         if staged_id != package_id:
             raise ValueError("The Linggan release has a different WorkSwarm plugin ID")
         connectors = catalog._connector_names_from_manifest(manifest)
@@ -65,7 +65,7 @@ async def update_linggan_plugin(params: dict, *, before_replace: Any = None) -> 
                 raise RuntimeError("Plugin dependencies changed during replacement")
             catalog.upsert_plugin_marketplace_entry(package_id, installed=True, origin=new_origin)
 
-        return await _replace_staged_plugin(
+        return await replace_staged_plugin(
             destination, staged, is_current=is_current, commit=commit,
             metadata_paths=(catalog.marketplace_path(kind),), before_replace=before_replace,
         )

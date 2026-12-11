@@ -1694,7 +1694,7 @@ def _seed_replaceable_plugin() -> Path:
 @pytest.mark.parametrize("outcome", ["updated", "rollback", "local_edit", "wrong_id"])
 async def test_linggan_origin_and_update(extension_workspace, monkeypatch, outcome):
     from jiuwenswarm.server.runtime.marketplace import npm_plugin_source
-    from jiuwenswarm.server.runtime.plugin_package_replacement import update_linggan_plugin
+    from jiuwenswarm.server.runtime.marketplace.linggan_plugin_update import update_linggan_plugin
 
     name = "@studio/workswarm-sales"
     package_id = "sales-plugin"
@@ -1716,13 +1716,13 @@ async def test_linggan_origin_and_update(extension_workspace, monkeypatch, outco
         {"name": name, "version": "1.10.0", "description": "Sales"},
         {"name": "@another/workswarm-sales", "version": "1.10.0", "description": "Different scope"},
     ]))
-    result = await catalog.import_plugin_package_from_source({"path": f"npm:linggan:{name}@1.9.0"})
+    result = await npm_plugin_source.import_plugin_package_from_source({"path": f"npm:linggan:{name}@1.9.0"})
     assert result == {"id": package_id}
-    pending, unrelated = await catalog.list_linggan_plugin_cards()
+    pending, unrelated = await npm_plugin_source.list_linggan_plugin_cards()
     assert pending["local"]["installed"] is False
     assert "local" not in unrelated
     assert catalog.install_equipment_gated("plugin_packages", {"id": package_id})[0]
-    card, _ = await catalog.list_linggan_plugin_cards()
+    card, _ = await npm_plugin_source.list_linggan_plugin_cards()
     assert card["local"] == {
         "id": package_id, "version": "1.9.0", "installed": True,
         "connection_state": "connected", "update_available": True,
@@ -1754,7 +1754,7 @@ async def test_linggan_origin_and_update(extension_workspace, monkeypatch, outco
         if not ok:
             assert payload["error_code"] == "PLUGIN_LINGGAN_LOCAL_MODIFIED"
 
-    card, _ = await catalog.list_linggan_plugin_cards()
+    card, _ = await npm_plugin_source.list_linggan_plugin_cards()
     version = "1.10.0" if outcome == "updated" else "1.9.0"
     assert card["local"]["version"] == version
     assert card["local"]["update_available"] is (outcome != "updated")

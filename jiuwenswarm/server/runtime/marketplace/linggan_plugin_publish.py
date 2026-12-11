@@ -110,7 +110,7 @@ async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
     source = root / package_id
     if source.is_symlink() or source.resolve().parent != root:
         raise ValueError("Only local plugin packages can be uploaded")
-    manifest, native_id = packages.validate_linggan_plugin(source)
+    manifest, native_id = packages.validate_staged_plugin(source)
     if native_id != package_id:
         raise ValueError("Plugin ID does not match its directory")
     profile = await get_linggan_account_profile()
@@ -137,7 +137,7 @@ async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
         snapshot.mkdir()
         extract_archive_safely(stage / "workswarm.zip", snapshot)
         snapshot_root = snapshot / package_id
-        snapshot_manifest, _ = packages.validate_linggan_plugin(snapshot_root)
+        snapshot_manifest, _ = packages.validate_staged_plugin(snapshot_root)
         if snapshot_manifest != manifest:
             raise ValueError("Plugin changed during packing; retry after editing finishes")
         source_digest = _source_digest(snapshot_root)

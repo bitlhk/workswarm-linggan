@@ -31,7 +31,7 @@ def _restore_file(path: Path, content: bytes | None) -> None:
         temporary.unlink(missing_ok=True)
 
 
-async def _replace_staged_plugin(
+async def replace_staged_plugin(
     destination: Path,
     staged: Path,
     *,
@@ -40,6 +40,7 @@ async def _replace_staged_plugin(
     metadata_paths: tuple[Path, ...],
     before_replace: Any,
 ) -> tuple[bool, dict]:
+    """Replace a staged plugin under the package lock and roll back failed commits."""
     package_id = destination.name
     stale = {"error": "Local plugin changed; refresh and retry", "error_code": "PLUGIN_REPLACEMENT_STALE"}
     try:
@@ -78,13 +79,6 @@ async def _replace_staged_plugin(
         return False, {"error": "Plugin is executing or closing; retry when idle",
                        "error_code": "PLUGIN_REPLACEMENT_BUSY"}
     return True, {"id": package_id, "replaced": True}
-
-
-async def update_linggan_plugin(params: dict, *, before_replace: Any = None) -> tuple[bool, dict]:
-    """Delegate edition-specific acquisition to the Linggan source adapter."""
-    from jiuwenswarm.server.runtime.marketplace.linggan_plugin_update import update_linggan_plugin as update
-
-    return await update(params, before_replace=before_replace)
 
 
 async def handle_local_conflict(
@@ -156,7 +150,7 @@ async def handle_local_conflict(
             store.upsert(record)
             catalog.upsert_plugin_marketplace_entry(package_id, installed=True, source="hub")
 
-        return await _replace_staged_plugin(
+        return await replace_staged_plugin(
             destination, staged, is_current=is_current, commit=commit,
             metadata_paths=(store.path, catalog.marketplace_path(kind)), before_replace=before_replace,
         )
