@@ -17,6 +17,7 @@ generated: true
 | [agent-core/openjiuwen/symphony](#module-agent-core-openjiuwen-symphony) |
 | [agent_gateway/channel_manager/im_platforms/xiaoyi](#module-agent_gateway-channel_manager-im_platforms-xiaoyi) |
 | [agent_gateway/message_handler](#module-agent_gateway-message_handler) |
+| [docker](#module-docker) |
 | [gateway/channel_manager/web](#module-gateway-channel_manager-web) |
 | [jiuwenswarm](#module-jiuwenswarm) |
 | [jiuwenswarm/agents/harness/code/rails/heartbeat](#module-jiuwenswarm-agents-harness-code-rails-heartbeat) |
@@ -49,6 +50,7 @@ generated: true
 | [jiuwenswarm/common/config_panel](#module-jiuwenswarm-common-config_panel) |
 | [jiuwenswarm/debug_launcher.py](#module-jiuwenswarm-debug_launcher-py) |
 | [jiuwenswarm/extensions/app_market](#module-jiuwenswarm-extensions-app_market) |
+| [jiuwenswarm/extensions/linggan](#module-jiuwenswarm-extensions-linggan) |
 | [jiuwenswarm/extensions_v2](#module-jiuwenswarm-extensions_v2) |
 | [jiuwenswarm/extensions_v2/webui](#module-jiuwenswarm-extensions_v2-webui) |
 | [jiuwenswarm/gateway/channel_manager/web](#module-jiuwenswarm-gateway-channel_manager-web) |
@@ -73,6 +75,7 @@ generated: true
 | [jiuwenswarm/server/runtime/assets](#module-jiuwenswarm-server-runtime-assets) |
 | [jiuwenswarm/server/runtime/commands](#module-jiuwenswarm-server-runtime-commands) |
 | [jiuwenswarm/server/runtime/marketplace](#module-jiuwenswarm-server-runtime-marketplace) |
+| [jiuwenswarm/server/runtime/mcp](#module-jiuwenswarm-server-runtime-mcp) |
 | [jiuwenswarm/server/runtime/session](#module-jiuwenswarm-server-runtime-session) |
 | [jiuwenswarm/server/runtime/skill](#module-jiuwenswarm-server-runtime-skill) |
 | [jiuwenswarm/server/supervisor](#module-jiuwenswarm-server-supervisor) |
@@ -111,6 +114,14 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [B_20261028_1445_xiaoyi-team-join-delivery](gateway/channel_manager/im_platforms/xiaoyi/B_20261028_1445_xiaoyi-team-join-delivery.md) | B | 小艺成员加入团队后仅在通知栏收到 Team Leader 消息 | zhongxiaotian | 无独立 D：当前团队席位和 fan-out 契约未变化，本次仅修复小艺平台任务生命周期。 |
+
+<a id="module-docker"></a>
+
+## docker
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [B_20261211_2307_linggan-migration-host-boundaries](jiuwenswarm/common/B_20261211_2307_linggan-migration-host-boundaries.md) | B | 灵感配置迁移持久化与宿主边界收敛 | EagleZhou | 无独立 D：用户明确要求修复并全局审查新旧混合，沿用已确认的灵感独立适配与最小宿主接入方案，无独立 D。 |
 
 <a id="module-gateway-channel_manager-web"></a>
 
@@ -434,6 +445,7 @@ generated: true
 | [B_20261130_1528_rea-macos-clean-install-and-empty-ask](jiuwenswarm/channels/web/B_20261130_1528_rea-macos-clean-install-and-empty-ask.md) | B | macOS REA 干净安装失败与 ask_user 空选择挂起 | xiaotian077 | 无独立 D：修复现有 REA 安装、状态投影和 ask_user 协议，不新增独立设计；固定 REA 6.8.0 与既有平台支持边界不变。 |
 | [B_20261203_1615_rea-linux-runtime-and-entry](jiuwenswarm/common/B_20261203_1615_rea-linux-runtime-and-entry.md) | B | REA 在 Linux 使用兼容的受管 Node 运行时并隐藏未验证入口 | zhongxiaotian | 无独立 D：小范围修复现有 REA 安装清单、宿主平台配置契约与入口可见性，无独立设计。 |
 | [B_20261211_2006_linggan-observability-default-recovery](jiuwenswarm/common/B_20261211_2006_linggan-observability-default-recovery.md) | B | 灵感升级保留旧观测上报配置并恢复丢失的默认值 | EagleZhou | 无独立 D：用户明确要求默认开启并推送，沿用现有灵感配置覆盖层，修复兼容迁移，无独立设计。 |
+| [B_20261211_2307_linggan-migration-host-boundaries](jiuwenswarm/common/B_20261211_2307_linggan-migration-host-boundaries.md) | B | 灵感配置迁移持久化与宿主边界收敛 | EagleZhou | 无独立 D：用户明确要求修复并全局审查新旧混合，沿用已确认的灵感独立适配与最小宿主接入方案，无独立 D。 |
 
 <a id="module-jiuwenswarm-common-config_panel"></a>
 
@@ -467,6 +479,14 @@ generated: true
 | [B_20261128_0955_local-app-delete-safeguards](jiuwenswarm/extensions/app_market/B_20261128_0955_local-app-delete-safeguards.md) | B | 本地应用删除确认、目录保护与清理反馈 | kdgmpw | 无独立 D：在允许删除本地应用目录之后收紧同一删除路径的确认与保护条件，沿用 S_03 契约，无独立设计。 |
 | [B_20261130_0958_app-reinstall-isolation](jiuwenswarm/extensions/app_market/B_20261130_0958_app-reinstall-isolation.md) | B | 应用重新下载时的任务互斥和目录归属 | kdgmpw | 无独立 D：沿用 S_03 的本地转换和安装事务契约，补充 #7346 的重新下载规则。 |
 | [B_20261130_1519_app-publish-version-authority](jiuwenswarm/extensions/app_market/B_20261130_1519_app-publish-version-authority.md) | B | 应用发布版本与入口声明的归属 | kdgmpw | 无独立 D：沿用 S_03 的应用分发与安装契约，补充 #7389 的版本归属规则。 |
+
+<a id="module-jiuwenswarm-extensions-linggan"></a>
+
+## jiuwenswarm/extensions/linggan
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [B_20261211_2307_linggan-migration-host-boundaries](jiuwenswarm/common/B_20261211_2307_linggan-migration-host-boundaries.md) | B | 灵感配置迁移持久化与宿主边界收敛 | EagleZhou | 无独立 D：用户明确要求修复并全局审查新旧混合，沿用已确认的灵感独立适配与最小宿主接入方案，无独立 D。 |
 
 <a id="module-jiuwenswarm-extensions_v2"></a>
 
@@ -709,6 +729,15 @@ generated: true
 | [B_20261130_1519_app-publish-version-authority](jiuwenswarm/extensions/app_market/B_20261130_1519_app-publish-version-authority.md) | B | 应用发布版本与入口声明的归属 | kdgmpw | 无独立 D：沿用 S_03 的应用分发与安装契约，补充 #7389 的版本归属规则。 |
 | [B_20261209_1609_publish-content-guard](jiuwenswarm/server/runtime/marketplace/B_20261209_1609_publish-content-guard.md) | B | 上传期间能力文件变更不能标记为已发布基线 | EagleZhou | 无独立 D：PR |
 | [B_20261209_1748_creator-windows-directory-identity](jiuwenswarm/server/runtime/marketplace/B_20261209_1748_creator-windows-directory-identity.md) | B | Windows 原生解析路径误判插件本地归属 | EagleZhou | 无独立 D：用户要求真实测试插件创建和上传时发现的 Windows 路径身份缺陷；修复以符合既有创建/更新归属约定，无独立设计。 |
+| [B_20261211_2307_linggan-migration-host-boundaries](jiuwenswarm/common/B_20261211_2307_linggan-migration-host-boundaries.md) | B | 灵感配置迁移持久化与宿主边界收敛 | EagleZhou | 无独立 D：用户明确要求修复并全局审查新旧混合，沿用已确认的灵感独立适配与最小宿主接入方案，无独立 D。 |
+
+<a id="module-jiuwenswarm-server-runtime-mcp"></a>
+
+## jiuwenswarm/server/runtime/mcp
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [B_20261211_2307_linggan-migration-host-boundaries](jiuwenswarm/common/B_20261211_2307_linggan-migration-host-boundaries.md) | B | 灵感配置迁移持久化与宿主边界收敛 | EagleZhou | 无独立 D：用户明确要求修复并全局审查新旧混合，沿用已确认的灵感独立适配与最小宿主接入方案，无独立 D。 |
 
 <a id="module-jiuwenswarm-server-runtime-session"></a>
 

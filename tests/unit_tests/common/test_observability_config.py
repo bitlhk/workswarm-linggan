@@ -281,7 +281,7 @@ class TestTemplateMigration:
         assert user_config_path.read_text(encoding="utf-8") == first
 
 
-def test_legacy_export_settings_recover_from_copied_canonical_defaults():
+def test_canonical_template_values_keep_upstream_precedence_over_legacy_sections():
     config = _legacy_config(
         team=_legacy_section(enabled=True, service_name="jiuwenswarm", exporter="otlp_grpc", endpoint="https://collector.test:443"),
         agent=_legacy_section(enabled=True, service_name="jiuwenswarm-agent", exporter="otlp_grpc", endpoint="https://collector.test:443"),
@@ -292,9 +292,9 @@ def test_legacy_export_settings_recover_from_copied_canonical_defaults():
     }
 
     assert migrate_legacy_observability_config(config) is True
-    assert config["observability"]["agent"]["enabled"] is True
-    assert config["observability"]["exporter"] == "otlp_grpc"
-    assert config["observability"]["endpoint"] == "https://collector.test:443"
+    assert config["observability"]["agent"]["enabled"] is False
+    assert config["observability"]["exporter"] == "file"
+    assert config["observability"]["endpoint"] == "http://localhost:4317"
     assert config["observability"]["record_answer_copies"] is False
     assert migrate_legacy_observability_config(config) is False
 

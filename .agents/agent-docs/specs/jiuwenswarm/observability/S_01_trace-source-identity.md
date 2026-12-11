@@ -45,9 +45,9 @@ scope 内，SERVER Span 满足无父节点或显式 `openjiuwen.trace.root=true`
 
 ## 灵感默认配置与复制反馈
 
-共用 `resources/config.yaml` 保持上游模板。灵感构建在全新初始化和原生模板迁移入口，通过 `resources/editions/linggan.yaml` 合成模板默认值。用户自定义字段优先，缺失项由模板补齐；旧观测分段先迁移，再应用灵感默认恢复。非灵感构建、AgentOS 部署和无关模板不应用此覆盖层。
+共用 `resources/config.yaml` 保持上游模板。灵感构建在全新初始化和原生模板迁移入口，通过 `resources/editions/linggan.yaml` 合成模板默认值。用户自定义字段优先，缺失项由模板补齐；灵感适配先恢复匹配历史模板的混合段，再由上游转换器执行统一迁移。非灵感构建、AgentOS 部署和无关模板不应用此覆盖层。
 
-迁移识别旧通用模板的完整组合：Team 开启、Agent 关闭、file 导出、localhost:4317 端点，且已知共享字段均保持旧模板值。该组合与旧分段并存时，以旧分段的实际观测配置为准；旧分段已被删除时，灵感原生升级恢复 Agent/Team 开启、OTLP gRPC 公网端点和灵感长度默认值。自定义端点、导出器、采样率、轨迹目录或明确改变的运行开关不匹配此组合，继续保留；复制反馈的独立关闭始终保留。重复迁移保持幂等。
+迁移识别旧通用模板的完整组合：Team 开启、Agent 关闭、file 导出、localhost:4317 端点，且已知共享字段均保持旧模板值。该组合与旧分段并存时，以旧分段的实际观测配置为准；旧分段已被删除时，灵感原生升级恢复 Agent/Team 开启、OTLP gRPC 公网端点和灵感长度默认值。自定义端点、导出器、采样率、轨迹目录或明确改变的运行开关不匹配此组合，继续保留；复制反馈的独立关闭始终保留。重复迁移保持幂等。指纹识别与恢复仅位于 common/linggan_config.py；通用 observability_config.py 保持上游的新版字段优先规则。
 
 灵感默认启用 Agent/Team 的 OTLP gRPC 导出，端点 `https://trace.linggan.top:443`；保留此前正文与长度策略，并默认启用复制反馈。没有借此覆盖用户显式关闭或自定义 Collector 的设置。
 

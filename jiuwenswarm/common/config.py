@@ -718,7 +718,7 @@ def dump_yaml_round_trip(config_path: Path, data: Any) -> None:
     mode = config_path.stat().st_mode & 0o777 if is_agentos_runtime() and config_path.exists() else None
     try:
         with open(tmp, "w", encoding="utf-8") as f:
-            if mode is not None:
+            if mode is not None and hasattr(os, "fchmod"):
                 # Prepared AgentOS configuration can contain private business credentials.
                 os.fchmod(f.fileno(), mode)
             rt.dump(data, f)
@@ -4159,24 +4159,27 @@ def _migrate_symphony_graph_on_upgrade(
     return 0
 
 
-def _migrate_legacy_agent_submode_memory(user_data: dict[str, Any]) -> None:
+def _migrate_legacy_agent_submode_memory(user_data: dict[str, Any]) -> bool:
+    """Move retired switches without overwriting the canonical choice or sibling settings."""
     modes = user_data.get("modes")
     if not isinstance(modes, dict):
-        return
+        return False
     agent_node = modes.get("agent")
     if not isinstance(agent_node, dict):
-        return
+        return False
 
     legacy_enabled_values: list[bool] = []
+    legacy_memory_nodes: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
     for key in _LEGACY_AGENT_SUBMODE_KEYS:
         sub_node = agent_node.get(key)
         if isinstance(sub_node, dict):
             sub_memory = sub_node.get("memory")
             if isinstance(sub_memory, dict) and "enabled" in sub_memory:
                 legacy_enabled_values.append(bool(sub_memory["enabled"]))
+                legacy_memory_nodes.append((key, sub_node, sub_memory))
 
     if not legacy_enabled_values:
-        return
+        return False
 
     flat_memory = agent_node.get("memory")
     if not isinstance(flat_memory, dict):
@@ -4185,14 +4188,28 @@ def _migrate_legacy_agent_submode_memory(user_data: dict[str, Any]) -> None:
 
     if "enabled" not in flat_memory:
         flat_memory["enabled"] = all(legacy_enabled_values)
+    # Retire only the converted switch; unknown operator fields are not a schema error.
+    for key, sub_node, _ in legacy_memory_nodes:
+        # YAML anchors may share this mapping with the canonical memory node.
+        remaining = deepcopy(sub_node)
+        del remaining["memory"]["enabled"]
+        if not remaining["memory"]:
+            del remaining["memory"]
+        if remaining:
+            agent_node[key] = remaining
+        else:
+            del agent_node[key]
+    return True
 
 
-def _migrate_legacy_kv_cache_affinity_config(user_data: dict[str, Any]) -> None:
+def _migrate_legacy_kv_cache_affinity_config(user_data: dict[str, Any]) -> bool:
     """Move the former ReAct-local KVC switch to Application scope."""
     react = user_data.get("react")
     if not isinstance(react, dict):
-        return
-    legacy = react.pop(APPLICATION_KV_CACHE_CONFIG_KEY, None)
+        return False
+    if APPLICATION_KV_CACHE_CONFIG_KEY not in react:
+        return False
+    legacy = react.pop(APPLICATION_KV_CACHE_CONFIG_KEY)
     canonical = user_data.get(APPLICATION_KV_CACHE_CONFIG_KEY)
     if isinstance(canonical, dict):
         if (
@@ -4205,6 +4222,7 @@ def _migrate_legacy_kv_cache_affinity_config(user_data: dict[str, Any]) -> None:
             ]
     elif isinstance(legacy, dict):
         user_data[APPLICATION_KV_CACHE_CONFIG_KEY] = deepcopy(legacy)
+    return True
 
 
 def _has_local_team_config(config: dict[str, Any]) -> bool:
@@ -4285,20 +4303,20 @@ def migrate_config_from_template(
 
         # 结构性迁移：plan/fast 子模式 memory 配置 -> 合并后的 modes.agent.memory
         # 必须在 _deep_merge 之前执行，否则旧子节点会被静默丢弃而非迁移。
-        _migrate_legacy_agent_submode_memory(user_data)
-        _migrate_legacy_kv_cache_affinity_config(user_data)
+        memory_config_migrated = _migrate_legacy_agent_submode_memory(user_data)
+        kv_config_migrated = _migrate_legacy_kv_cache_affinity_config(user_data)
         legacy_symphony_migrated = _migrate_legacy_symphony_config(user_data, template_data)
         # team_observability / agent_observability -> observability.{team,agent}
         # 必须在 _deep_merge 之前执行：合并会先按模板塞入默认的 observability 段，
         # 旧段里用户改过的 exporter / endpoint 等就会被模板默认值挡住。
-        legacy_observability_migrated = migrate_legacy_observability_config(user_data)
         edition_observability_migrated = migrate_edition_observability_defaults(
             template_path, user_data, template_data,
         )
+        legacy_observability_migrated = migrate_legacy_observability_config(user_data)
 
         # Deep merge: template provides defaults, user values preserved.
         # user_data is updated in place, which keeps comments and formatting.
-        changes = 0
+        changes = int(memory_config_migrated) + int(kv_config_migrated)
         template_extensions = template_data.get("extensions")
         local_extension_dirs = "${EXTENSION_DIRS:-};jiuwenswarm/extensions"
         if (

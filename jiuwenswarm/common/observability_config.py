@@ -145,21 +145,6 @@ def _merge_legacy_value(
     return True, customized[winner]
 
 
-def is_legacy_observability_template(section: Mapping[str, Any]) -> bool:
-    """Identify the old canonical template accidentally copied beside legacy settings."""
-    if section.get("exporter") != "file" or section.get("endpoint") != "http://localhost:4317":
-        return False
-    for scope, default in (("team", True), ("agent", False)):
-        switch = section.get(scope)
-        if not isinstance(switch, Mapping) or set(switch) != {"enabled"} or switch["enabled"] is not default:
-            return False
-    for key, default in _LEGACY_SHARED_DEFAULTS.items():
-        if key in section and section[key] != default:
-            return False
-    service_name = section.get("service_name")
-    return service_name is None or service_name in _LEGACY_SERVICE_NAME_DEFAULTS.values()
-
-
 def migrate_legacy_observability_config(
     config: MutableMapping[str, Any],
     *,
@@ -168,8 +153,7 @@ def migrate_legacy_observability_config(
     """Fold ``team_observability`` / ``agent_observability`` into ``observability``.
 
     The legacy sections are removed. Values already present in the canonical
-    section win, except a complete unchanged upstream template shadowing legacy
-    settings. Legacy values also fill missing keys. Each legacy
+    section win; legacy values only fill keys it does not set. Each legacy
     ``enabled`` flag becomes ``observability.<scope>.enabled``. Shared fields
     that disagree between the two legacy sections resolve to the operator's
     edit over a shipped default, then to the enabled section, then to Team.
@@ -199,8 +183,6 @@ def migrate_legacy_observability_config(
         canonical = {}
         config[OBSERVABILITY_CONFIG_KEY] = canonical
 
-    prefer_legacy = is_legacy_observability_template(canonical)
-
     for scope, section in legacy_sections.items():
         if "enabled" not in section:
             continue
@@ -208,7 +190,7 @@ def migrate_legacy_observability_config(
         if not isinstance(switch, MutableMapping):
             switch = {}
             canonical[scope] = switch
-        if "enabled" not in switch or prefer_legacy:
+        if "enabled" not in switch:
             switch["enabled"] = bool(section["enabled"])
 
     shared_keys: list[str] = []
@@ -217,9 +199,7 @@ def migrate_legacy_observability_config(
             if key != "enabled" and key not in OBSERVABILITY_SCOPES and key not in shared_keys:
                 shared_keys.append(str(key))
     for key in shared_keys:
-        if key in canonical and (
-            not prefer_legacy or key not in (*_LEGACY_SHARED_DEFAULTS, "service_name")
-        ):
+        if key in canonical:
             continue
         found, value = _merge_legacy_value(key, legacy_sections, log_conflicts=log_conflicts)
         if found:

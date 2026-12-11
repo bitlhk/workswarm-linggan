@@ -40,3 +40,8 @@ python -m pytest tests/unit_tests/common/test_observability_config.py tests/unit
 # 适用边界
 
 没有配置来源标记，无法区分完整模板组合与用户特意选回全部模板默认值；本次按用户要求对灵感版恢复默认上报，其余自定义配置保留。初始化/迁移入口或指纹识别规则改变时需重验本记录的兼容与幂等测试。真实 Trace、账号根 Span 和复制采纳须在本机进程重新加载配置后再复测。
+
+
+# 后续复查
+
+本记录的初始修复后来发现产品边界遗漏；通用观测规则已恢复上游，灵感识别与恢复收回独立适配。旧字段持久化、宿主边界及真实桌面/AgentOps 复测见 [B_20261211_2307_linggan-migration-host-boundaries](B_20261211_2307_linggan-migration-host-boundaries.md)。首次混合写入的操作者与具体步骤尚不能从现有证据确定。

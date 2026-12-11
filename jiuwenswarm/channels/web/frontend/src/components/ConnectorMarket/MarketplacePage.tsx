@@ -16,7 +16,7 @@ import { localizedText } from '../../types/localized';
 import type { SystemPluginSummary } from '../../types/systemPlugin';
 import { connectorApi, type ConnectorSourceProvider } from '../../services/connectorApi';
 import { pluginPackagesApi } from '../../services/pluginPackagesApi';
-import { localizedText, type PluginPackageSummary } from '../../types/pluginPackage';
+import type { PluginPackageSummary } from '../../types/pluginPackage';
 import { LingganSquare, type LingganCourse } from './LingganSquare';
 import { MarketCard } from './MarketCard';
 import { MyMarketCard } from './MyMarketCard';

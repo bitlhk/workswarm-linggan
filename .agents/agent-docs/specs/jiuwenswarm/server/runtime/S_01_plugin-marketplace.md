@@ -90,3 +90,8 @@ files:
 - 分类 GET/POST 仅访问固定 `/platform-catalog/api/manage`，逐次读取桌面原始凭据，禁止重定向；核对 subject、标签存在性与 assignableLabels/canManageLabels，不以管理员权限创建标签。POST 只提交 action=assign、目标 package、合并 labels 和 GET 得到的 revision，不覆盖全局配置。
 - 一个确定的 409 冲突允许复读合并后重试一次；响应不明只复读确认，不盲目重发。确认所有拟保留标签后才返回 catalogLabelsApplied=true/实际 catalogLabels。分类失败不改写 published 事实，返回 catalogLabelsApplied=false/catalogLabelError；只重试 `apply_default_labels.py`，不重新上传包。
 - 验证入口：`tests/unit_tests/server/marketplace/test_linggan_plugin_publish.py`。真实平台发布与授权仍需单独联调，单元测试不代表真实包已上架。
+
+
+## 宿主与来源适配
+
+灵感下载与更新由 `marketplace/linggan_plugin_update.py` 承担，复用宿主共享替换事务、依赖检查和回滚。旧审计查看包退役由 `extensions/linggan/legacy_packages.py` 承担；原公开入口仅转发，不保留第二份实现。

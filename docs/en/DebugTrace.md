@@ -448,6 +448,8 @@ The Linggan edition enables tracing for single / coding agents and teams, plus a
 
 Custom collectors, explicitly disabled agents with an OTLP configuration, and `record_answer_copies: false` remain unchanged. This Linggan default repair does not apply to other editions or AgentOS. Restart a running local Swarm desktop app after changing these settings so its exporter and copy-feedback plugin reload.
 
+Completed migrations retain the effective canonical switches and remove only converted legacy memory switches. Unknown operator fields and explicit canonical settings remain intact. Structural changes are saved even when the version and other template fields are unchanged; repeated startup is stable.
+
 ## 9. Related Documentation
 
 - [Logging System](Logs.md) — system-level operation logs (complementary to this doc)

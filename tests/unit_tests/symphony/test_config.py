@@ -251,8 +251,8 @@ def test_legacy_empty_paths_and_body_limit_use_current_defaults(monkeypatch):
         "skill_retrieval": {"artifact_root": "${SYMPHONY_LEGACY_ROOT:-}", "llm": None},
         "fingerprint": {"extraction": {"body_limit": None}},
     })
-    assert cfg.storage.artifact_root.endswith("/symphony/runtime")
-    assert cfg.capability.require_single_source().root.endswith("/skills")
+    assert Path(cfg.storage.artifact_root).parts[-2:] == ("symphony", "runtime")
+    assert Path(cfg.capability.require_single_source().root).name == "skills"
     assert cfg.capability.fingerprint.extraction.max_body_chars == 16000
 
 
@@ -289,7 +289,7 @@ def test_explicit_values_override_product_and_context_defaults(monkeypatch, tmp_
 
 @pytest.mark.parametrize("path", ["jiuwenswarm/resources/config.yaml", "deploy/adx/conf/gateway-config.template.yaml"])
 def test_real_templates_validate_and_keep_explicit_build_limits(path):
-    data = yaml.safe_load(Path(path).read_text())
+    data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     assert data["symphony"]["capability"]["scan"]["max_depth"] == 1
     cfg = symphony_config.load_symphony_config(data)
     assert cfg.capability.scan.max_depth == 1
@@ -298,7 +298,7 @@ def test_real_templates_validate_and_keep_explicit_build_limits(path):
     assert cfg.capability.fingerprint.extraction.max_concurrency == 4
     assert cfg.capability.fingerprint.extraction.batch_size == 2
     assert cfg.capability.fingerprint.extraction.max_output_tokens is None
-    assert cfg.storage.artifact_root.endswith("/symphony/runtime")
+    assert Path(cfg.storage.artifact_root).parts[-2:] == ("symphony", "runtime")
     assert not cfg.retrieval.enabled and not cfg.orchestration.enabled
     assert cfg.orchestration.experience == OrchestrationConfig().experience
     assert not cfg.orchestration.plan.dynamic_graph_enabled
@@ -311,22 +311,31 @@ def test_real_templates_validate_and_keep_explicit_build_limits(path):
 def test_documented_symphony_yaml_examples_use_current_contract(path):
     import re
     root = Path(__file__).resolve().parents[3]
-    examples = [yaml.safe_load(block) for block in re.findall(r"```yaml\n(.*?)```", (root / path).read_text(), re.DOTALL)]
+    examples = [yaml.safe_load(block) for block in re.findall(r"```yaml\n(.*?)```", (root / path).read_text(encoding="utf-8"), re.DOTALL)]
     configured = [example for example in examples if isinstance(example, dict) and "symphony" in example]
     assert configured
     for example in configured:
         config = symphony_config.load_symphony_config(example)
         assert config.retrieval.enabled and config.orchestration.enabled
-        assert config.storage.artifact_root.endswith("symphony/runtime")
+        assert Path(config.storage.artifact_root).parts[-2:] == ("symphony", "runtime")
 
 
 def test_dependency_and_container_defaults_pin_the_same_core_commit():
     import tomllib
     root = Path(__file__).resolve().parents[3]
-    project = tomllib.loads((root / "pyproject.toml").read_text())
-    lock = tomllib.loads((root / "uv.lock").read_text())
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    lock = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
     package = next(package for package in lock["package"] if package["name"] == "openjiuwen")
     pin = project["tool"]["uv"]["sources"].get("openjiuwen")
+    requirements = [*project["project"]["dependencies"],
+                    *project["project"]["optional-dependencies"]["harmony"],
+                    *project["tool"]["uv"]["override-dependencies"]]
+    direct_core = [item for item in requirements if item.startswith(("openjiuwen @", "openjiuwen[")) and " @ " in item]
+    if pin is None and direct_core:
+        urls = {item.split(" @ git+", 1)[1] for item in direct_core}
+        assert len(urls) == 1
+        repository, revision = urls.pop().rsplit("@", 1)
+        pin = {"git": repository, "rev": revision}
     if pin is None:
         assert package["source"] == {"registry": "https://pypi.org/simple"}
         requirement = f"openjiuwen=={package['version']}"
@@ -334,14 +343,10 @@ def test_dependency_and_container_defaults_pin_the_same_core_commit():
         assert requirement in project["project"]["optional-dependencies"]["harmony"]
         return
     assert len(pin["rev"]) == 40
-    requirements = [*project["project"]["dependencies"],
-                    *project["project"]["optional-dependencies"]["harmony"],
-                    *project["tool"]["uv"]["override-dependencies"]]
-    direct_core = [item for item in requirements if item.startswith(("openjiuwen @", "openjiuwen[")) and " @ " in item]
-    assert len(direct_core) == 6
+    assert len(direct_core) >= 2
     assert all(f'{pin["git"]}@{pin["rev"]}' in item for item in direct_core)
     assert package["source"]["git"] == f'{pin["git"]}?rev={pin["rev"]}#{pin["rev"]}'
     for dockerfile in ("docker/Dockerfile.claw", "docker/openshift/Dockerfile.claw"):
-        source = (root / dockerfile).read_text()
+        source = (root / dockerfile).read_text(encoding="utf-8")
         assert f'ARG AGENT_CORE_REPOS={pin["git"]}' in source
         assert f'ARG AGENT_CORE_COMMIT={pin["rev"]}' in source

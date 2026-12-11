@@ -163,3 +163,19 @@ def test_native_upgrade_migrates_legacy_otlp_over_copied_defaults(tmp_path):
     assert settings["endpoint"] == "https://collector.test:443"
     assert settings["attribute_value_max_length"] == 0
     assert config.migrate_config_from_template(TEMPLATE, destination) is False
+
+
+@pytest.mark.parametrize("edition", ["", "community"])
+def test_mixed_observability_recovery_does_not_change_other_editions(monkeypatch, tmp_path, edition):
+    monkeypatch.setattr(_build_config, "EDITION", edition)
+    destination = tmp_path / "config.yaml"
+    settings = YAML().load(TEMPLATE)["observability"]
+    data = {"observability": settings, "agent_observability": {
+        "enabled": True, "exporter": "otlp_grpc", "endpoint": "https://collector.test:443"}}
+    with destination.open("w", encoding="utf-8") as stream:
+        YAML().dump(data, stream)
+    config.migrate_config_from_template(TEMPLATE, destination)
+    saved = YAML().load(destination)["observability"]
+    assert saved["agent"]["enabled"] is False
+    assert saved["exporter"] == "file"
+    assert saved["endpoint"] == "http://localhost:4317"

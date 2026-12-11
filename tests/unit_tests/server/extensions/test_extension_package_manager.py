@@ -587,7 +587,7 @@ class TestAgentGroupResolution:
         catalog.upsert_agent_group_marketplace_entry(
             "finance-group", installed=True, source="local"
         )
-        assert catalog.resolve_agent_group_dir("finance-group") == package.resolve()
+        assert catalog.resolve_agent_group_dir("finance-group").samefile(package)
 
     def test_resolve_agent_group_rejects_conflict(
         self,
@@ -778,13 +778,13 @@ class TestAgentGroupLifecycle:
 
         catalog.install_agent_group({"id": "delivery-review-team"})
         resolved = catalog.resolve_agent_group_dir("delivery-review-team")
-        assert resolved == (
+        assert resolved.samefile(
             extension_workspace.parent.parent
             / ".agent_teams"
             / AGENT_GROUPS
             / "local"
             / "delivery-review-team"
-        ).resolve()
+        )
         assert catalog.is_agent_group_installed("delivery-review-team") is True
         card = catalog.show_agent_group("delivery-review-team")
         assert card is not None and card["capabilities"]["canUse"] is True
@@ -977,7 +977,7 @@ class TestAgentGroupLifecycle:
         )
         assert imported.is_dir()
         assert catalog.is_agent_group_installed("imported-review") is True
-        assert catalog.resolve_agent_group_dir("imported-review") == imported.resolve()
+        assert catalog.resolve_agent_group_dir("imported-review").samefile(imported)
 
     def test_import_rejects_duplicate_display_name(
         self, extension_workspace: Path, tmp_path: Path
@@ -1090,7 +1090,7 @@ class TestAgentGroupLifecycle:
             / "resource-review"
         )
         assert installed_copy.is_dir()
-        assert catalog.resolve_agent_group_dir("resource-review") == installed_copy.resolve()
+        assert catalog.resolve_agent_group_dir("resource-review").samefile(installed_copy)
 
         catalog.uninstall_agent_group({"id": "resource-review"})
         assert not installed_copy.exists()
