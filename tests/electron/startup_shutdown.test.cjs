@@ -228,7 +228,7 @@ function windowFixture() {
     restore() {}, maximize() {}, focus() {},
   });
   Object.assign(f.context, {
-    mainWindow: window, tray: null, resolveIconPath: () => 'logo.ico',
+    desktopName: 'WorkSwarm 灵感版', mainWindow: window, tray: null, resolveIconPath: () => 'logo.ico',
     Tray: class extends EventEmitter {
       destroyed = false;
       isDestroyed() { return this.destroyed; }

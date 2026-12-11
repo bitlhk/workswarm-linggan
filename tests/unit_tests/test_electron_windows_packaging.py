@@ -123,9 +123,13 @@ def test_legacy_user_upgrade_reuses_app_id_and_previous_install_location():
     old = (ROOT / "scripts/installer.iss").read_text(encoding="utf-8")
     electron = (ROOT / "scripts/installer-electron.iss").read_text(encoding="utf-8")
     old_app_id = next(line for line in old.splitlines() if line.startswith("AppId="))
-    electron_app_id = next(line for line in electron.splitlines() if line.startswith("AppId="))
-    assert electron_app_id == old_app_id
-    assert "DefaultDirName={localappdata}\\Programs\\{#MyAppName}" in electron
+    assert '6DC96977-C194-44FE-812D-D4F0B576BD905' in old_app_id
+    assert '#define DesktopGuid "6DC96977-C194-44FE-812D-D4F0B576BD905"' in electron
+    assert '#ifdef LINGGAN_DESKTOP\n  #define DesktopGuid "ADB35A24-8227-46AD-998C-F1C49BC07C34"' in electron
+    assert "AppId={{{#DesktopGuid}}" in electron
+    assert "DefaultDirName={localappdata}\\Programs\\{#DesktopDisplayName}" in electron
+    admin = electron.split("function GetLegacyAdminUninstaller(", 1)[1].split("function LegacyAdmin", 1)[0]
+    assert admin.index("#ifndef LINGGAN_DESKTOP") < admin.index("TryFallbackUninstaller")
     assert "UsePreviousAppDir=yes" in electron
     assert "LegacyUserInstallDir" not in electron
 

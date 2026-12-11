@@ -82,8 +82,9 @@ def _default_profile_paths() -> list[Path]:
     env_state = (os.getenv("BROWSER_RUNTIME_STATE_DIR") or "").strip()
     if env_state:
         paths.append(Path(env_state) / ".browser" / "profiles.json")
-    paths.append(Path.home() / ".jiuwenswarm" / ".browser" / "profiles.json")
-    workspace = Path.home() / ".jiuwenswarm" / "agent" / "workspace"
+    root = Path(os.getenv("JIUWENSWARM_DATA_DIR") or Path.home() / ".jiuwenswarm")
+    paths.append(root / ".browser" / "profiles.json")
+    workspace = root / "agent" / "workspace"
     paths.append(workspace / "browser-move" / ".browser" / "profiles.json")
     # 去重保序
     seen: set[str] = set()

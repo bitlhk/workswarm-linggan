@@ -325,7 +325,9 @@ def test_extension_migration_preserves_null_when_dotenv_changes_in_child(tmp_pat
 
     if launch != "instance-dotenv":
         if launch == "--name":
-            registry = tmp_path / ".jiuwenswarm" / "instances.yaml"
+            from jiuwenswarm.common.workspace_paths import default_workspace
+
+            registry = default_workspace(tmp_path) / "instances.yaml"
             registry.parent.mkdir()
             registry.write_text(yaml.safe_dump({"instances": {"duplex": {"workspace": str(workspace)}}}), encoding="utf-8")
         argument = "duplex" if launch == "--name" else str(dotenv_path)

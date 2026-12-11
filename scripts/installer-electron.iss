@@ -34,18 +34,25 @@
 ; 图标统一用基于 SourcePath（脚本所在目录，ISPP 预定义变量）的绝对路径引用。
 #define ProjectRoot ExtractFileDir(RemoveBackslashUnlessRoot(SourcePath))
 
+#ifndef DesktopDisplayName
+  #define DesktopDisplayName MyAppName
+#endif
+#ifdef LINGGAN_DESKTOP
+  #define DesktopGuid "ADB35A24-8227-46AD-998C-F1C49BC07C34"
+#else
+  #define DesktopGuid "6DC96977-C194-44FE-812D-D4F0B576BD905"
+#endif
+
 [Setup]
-; Keep the established desktop AppId so per-user Python desktop installs are
-; upgraded in place instead of being uninstalled as a separate product.
-AppId={{6DC96977-C194-44FE-812D-D4F0B576BD905}
-AppName={#MyAppName}
+AppId={{{#DesktopGuid}}
+AppName={#DesktopDisplayName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
-DefaultDirName={localappdata}\Programs\{#MyAppName}
+DefaultDirName={localappdata}\Programs\{#DesktopDisplayName}
 ; In-place updates must retain a user's existing custom per-user directory.
 UsePreviousAppDir=yes
-DefaultGroupName={#MyAppName}
+DefaultGroupName={#DesktopDisplayName}
 OutputDir={#ProjectRoot}\dist
 #ifdef ELECTRON_FRONTEND_ONLY
   OutputBaseFilename={#MyAppName}-frontend-test-{#MyAppVersion}
@@ -66,7 +73,11 @@ PrivilegesRequired=lowest
 ; 与 installer.iss 一致：冻结后端子进程终身持有这些命名互斥体
 ; （jiuwenswarm_exe_entry.py），Setup/Uninstall 在应用运行时直接拒绝，
 ; 而不是靠 CloseApplications 强杀丢掉未保存的界面状态。
+#ifdef LINGGAN_DESKTOP
+AppMutex={#DesktopDisplayName}.App,Global\{#DesktopDisplayName}.App
+#else
 AppMutex=JiuwenSwarm.App,Global\JiuwenSwarm.App,WorkSwarm.App,Global\WorkSwarm.App
+#endif
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
@@ -110,10 +121,15 @@ Filename: "{app}\resources\backend\{#BackendExecutableName}"; Parameters: "--des
 Filename: "{app}\resources\backend\{#BackendExecutableName}"; Parameters: "--desktop-remove-office-addins"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveOfficeAddins"
 #endif
 
+#ifdef DesktopAppId
+  #define ShortcutIdentity "; AppUserModelID: " + DesktopAppId
+#else
+  #define ShortcutIdentity ""
+#endif
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\logo-{#MyAppVersion}.ico"
-Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; IconFilename: "{app}\logo-{#MyAppVersion}.ico"
+Name: "{group}\{#DesktopDisplayName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\logo-{#MyAppVersion}.ico"{#ShortcutIdentity}
+Name: "{group}\{cm:UninstallProgram,{#DesktopDisplayName}}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#DesktopDisplayName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; IconFilename: "{app}\logo-{#MyAppVersion}.ico"{#ShortcutIdentity}
 
 [UninstallDelete]
 ; 清理运行期可能落在安装目录内的文件（后端子进程的工作目录在 resources\backend
@@ -123,7 +139,7 @@ Type: files; Name: "{app}\{#MyAppExeName}"
 Type: dirifempty; Name: "{app}"
 
 [Run]
-Filename: "{win}\explorer.exe"; Parameters: """{app}\{#MyAppExeName}"""; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall
+Filename: "{win}\explorer.exe"; Parameters: """{app}\{#MyAppExeName}"""; Description: "{cm:LaunchProgram,{#StringChange(DesktopDisplayName, '&', '&&')}}"; Flags: nowait postinstall
 
 [Code]
 #include "windows-cli-preservation.iss"
@@ -133,8 +149,8 @@ Filename: "{win}\explorer.exe"; Parameters: """{app}\{#MyAppExeName}"""; Descrip
 // 安装需要 runas 调用旧卸载器；新安装随后落到当前用户目录。
 
 const
-  LegacyUninstallSubkey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6DC96977-C194-44FE-812D-D4F0B576BD905}_is1';
-  LegacyUninstallWowSubkey = 'Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{6DC96977-C194-44FE-812D-D4F0B576BD905}_is1';
+  LegacyUninstallSubkey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#DesktopGuid}}_is1';
+  LegacyUninstallWowSubkey = 'Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{{#DesktopGuid}}_is1';
   LegacyAdminUninstallPollIntervalMs = 500;
   LegacyAdminUninstallWaitAttempts = 240;
 
@@ -195,6 +211,7 @@ var
   Pf32: String;
 begin
   Result := False;
+  #ifndef LINGGAN_DESKTOP
   // 1) 注册表优先：覆盖旧安装器允许的任意自定义安装目录。
   if TryRegUninstaller(HKLM, LegacyUninstallSubkey, ExePath) then
     Result := True
@@ -217,6 +234,7 @@ begin
     else if TryFallbackUninstaller(Pf32, 'JiuwenSwarm', ExePath) then
       Result := True;
   end;
+  #endif
 end;
 
 function LegacyAdminUninstallEntryExists(): Boolean;

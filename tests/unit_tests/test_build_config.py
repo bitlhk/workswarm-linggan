@@ -318,8 +318,7 @@ def test_electron_release_artifact_names_come_from_build_config() -> None:
     assert "$InstallerFileName = $BuildSetupFilename" in windows
     assert '"/DBuildSetupBaseName=$BuildSetupBaseName"' in windows
     assert "OutputBaseFilename={#BuildSetupBaseName}" in installer
-    assert "BUILD_APP_BUNDLE_NAME=" in macos
-    assert "BUILD_DMG_FILENAME=" in macos
+    assert 'eval "$BUILD_VALUES"' in macos
     assert 'APP_BUNDLE="$ELECTRON_APP_DIR/$BUILD_APP_BUNDLE_NAME"' in macos
     assert 'DMG_NAME="$BUILD_DMG_FILENAME"' in macos
 

@@ -10,7 +10,8 @@ import subprocess
 import traceback
 from pathlib import Path
 
-from jiuwenswarm.common._build_config import DISPLAY_NAME, ERROR_LOG_NAME
+from jiuwenswarm.common._build_config import DESKTOP_DISPLAY_NAME, EDITION, ERROR_LOG_NAME
+from jiuwenswarm.common.workspace_paths import workspace_path
 
 _DESKTOP_STOP_BUNDLED_EMAIL_MCP = "--desktop-stop-bundled-email-mcp"
 
@@ -123,11 +124,8 @@ if _CONFIGURE_FROZEN_RUNTIME and _CORE_POSIX_HELPER_ERROR is None:
     # `jiuwenswarm.exe script.py ...` via the runpy branch below.
     os.environ["JIUWENSWARM_EXECUTABLE"] = str(Path(sys.executable).resolve())
     _ORIGINAL_CWD = os.getcwd()
-    _data_dir_env = os.environ.get("JIUWENSWARM_DATA_DIR")
-    if _data_dir_env:
-        _target_cwd = Path(_data_dir_env).expanduser()
-    else:
-        _target_cwd = Path(os.path.expanduser("~")) / ".jiuwenswarm"
+    _target_cwd = workspace_path()
+    os.environ["JIUWENSWARM_DATA_DIR"] = str(_target_cwd)
     try:
         _target_cwd.mkdir(parents=True, exist_ok=True)
         os.chdir(str(_target_cwd))
@@ -287,9 +285,9 @@ _LEGACY_WINDOWS_APP_MUTEX_NAMES = (
     r"Global\JiuwenSwarm.App",
 )
 _WINDOWS_APP_MUTEX_NAMES = (
-    *_LEGACY_WINDOWS_APP_MUTEX_NAMES,
-    f"{DISPLAY_NAME}.App",
-    rf"Global\{DISPLAY_NAME}.App",
+    *(_LEGACY_WINDOWS_APP_MUTEX_NAMES if not EDITION else ()),
+    f"{DESKTOP_DISPLAY_NAME}.App",
+    rf"Global\{DESKTOP_DISPLAY_NAME}.App",
 )
 _WINDOWS_APP_MUTEX_HANDLES: list[int] = []
 
@@ -395,7 +393,7 @@ _SINGLE_INSTANCE_LOCK_FD: int | None = None
 def _acquire_single_instance_lock() -> bool:
     """Try to acquire a single-instance lock.  Runs *before* any heavy imports."""
     global _SINGLE_INSTANCE_LOCK_FD
-    lock_path = Path.home() / ".jiuwenswarm" / ".desktop.lock"
+    lock_path = workspace_path() / ".desktop.lock"
     try:
         lock_path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, mode=0o644)
@@ -440,8 +438,8 @@ def _release_single_instance_lock() -> None:
 
 
 def _show_already_running_message() -> None:
-    msg = f"{DISPLAY_NAME} is already running. Please use the existing window."
-    title = DISPLAY_NAME
+    msg = f"{DESKTOP_DISPLAY_NAME} is already running. Please use the existing window."
+    title = DESKTOP_DISPLAY_NAME
     try:
         if os.name == "nt":
             ctypes.windll.user32.MessageBoxW(0, msg, title, 0x30)
@@ -467,11 +465,7 @@ def _write_child_error(failure: BaseException | int) -> None:
         pass
 
     try:
-        log_dir = Path(
-            os.environ.get(
-                "JIUWENSWARM_DATA_DIR", Path.home() / ".jiuwenswarm"
-            )
-        ) / "logs"
+        log_dir = workspace_path() / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
         log_file = log_dir / ERROR_LOG_NAME
         with open(log_file, "a", encoding="utf-8", errors="replace") as f:

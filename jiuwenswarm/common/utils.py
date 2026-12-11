@@ -57,6 +57,7 @@ from e2a.logging_config import (
     LOG_CONFIG_OP_DELETE,
     LOG_CONFIG_OP_FIELD,
 )
+from jiuwenswarm.common.workspace_paths import default_workspace
 from jiuwenswarm.common.agentos_runtime import is_agentos_runtime
 from jiuwenswarm.common.log_exception import format_log_exception
 from jiuwenswarm.common.runtime_log_filter import install_runtime_log_filter
@@ -455,13 +456,18 @@ def set_user_home(path: Path, initialized: bool = False) -> None:
     _workspace_base_dir = None
 
 
+def get_default_workspace_dir() -> Path:
+    """Return the product default independent of any named instance override."""
+    return default_workspace(get_user_home())
+
+
 def get_user_workspace_dir() -> Path:
     """Get the user workspace directory path (~/.jiuwenswarm or custom path).
 
     Priority:
     1. Cached value (if already set via set_user_workspace_dir or previous call)
     2. JIUWENSWARM_DATA_DIR environment variable (for multi-instance isolation)
-    3. get_user_home() / ".jiuwenswarm" (default instance)
+    3. The edition-specific default workspace under get_user_home().
     """
     global _workspace_base_dir
     if _workspace_base_dir is not None:
@@ -471,7 +477,7 @@ def get_user_workspace_dir() -> Path:
         _workspace_base_dir = Path(env_workspace)
         return _workspace_base_dir
 
-    _workspace_base_dir = get_user_home() / ".jiuwenswarm"
+    _workspace_base_dir = get_default_workspace_dir()
     return _workspace_base_dir
 
 

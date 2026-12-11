@@ -42,13 +42,8 @@ DIST_DIR="$PROJECT_ROOT/dist"
 # synchronization or npm/Bun installation, matching scripts/build-macos.sh.
 # FrontendOnly also needs these values for package.json and DMG names.
 BUILD_VALUES="$(uv run --no-project --python 3.11 python "$PROJECT_ROOT/scripts/build_config.py" --sync --emit-shell)"
-BUILD_DIST_DIR_NAME="$(printf '%s\n' "$BUILD_VALUES" | sed -n 's/^BUILD_DIST_DIR_NAME=//p')"
-BUILD_EXECUTABLE_NAME="$(printf '%s\n' "$BUILD_VALUES" | sed -n 's/^BUILD_EXECUTABLE_NAME=//p')"
-BUILD_VERSION="$(printf '%s\n' "$BUILD_VALUES" | sed -n 's/^BUILD_VERSION=//p')"
-BUILD_BUNDLE_IDENTIFIER="$(printf '%s\n' "$BUILD_VALUES" | sed -n 's/^BUILD_BUNDLE_IDENTIFIER=//p')"
-BUILD_DISPLAY_NAME="$(printf '%s\n' "$BUILD_VALUES" | sed -n 's/^BUILD_DISPLAY_NAME=//p')"
-BUILD_APP_BUNDLE_NAME="$(printf '%s\n' "$BUILD_VALUES" | sed -n 's/^BUILD_APP_BUNDLE_NAME=//p')"
-BUILD_DMG_FILENAME="$(printf '%s\n' "$BUILD_VALUES" | sed -n 's/^BUILD_DMG_FILENAME=//p')"
+# build_config emits shell-quoted assignments, including localized names with spaces.
+eval "$BUILD_VALUES"
 if [ -z "$BUILD_VERSION" ] || [ -z "$BUILD_BUNDLE_IDENTIFIER" ] \
     || [ -z "$BUILD_DISPLAY_NAME" ] || [ -z "$BUILD_APP_BUNDLE_NAME" ] \
     || [ -z "$BUILD_DMG_FILENAME" ]; then
@@ -373,9 +368,15 @@ if [ -z "$MCP_PACKAGE_SPEC" ] \
     exit 1
 fi
 
+PRODUCT_NAME_LINE=""
+if [ "$BUILD_EDITION" = "linggan" ]; then
+    PRODUCT_NAME_LINE="\"productName\": \"$BUILD_DESKTOP_DISPLAY_NAME\","
+fi
 cat > "$APP_DIR/package.json" << PKGJSON
 {
     "name": "jiuwenswarm-electron",
+    $PRODUCT_NAME_LINE
+    "workspaceDirName": "$BUILD_WORKSPACE_DIR_NAME",
     "version": "$BUILD_VERSION",
     "main": "main.cjs",
     "dependencies": {
@@ -439,8 +440,8 @@ mv "$APP_BUNDLE/Contents/MacOS/Electron" "$APP_BUNDLE/Contents/MacOS/$BUILD_EXEC
 PLIST="$APP_BUNDLE/Contents/Info.plist"
 if [ -f "$PLIST" ]; then
     /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable $BUILD_EXECUTABLE_NAME" "$PLIST"
-    /usr/libexec/PlistBuddy -c "Set :CFBundleName $BUILD_DISPLAY_NAME" "$PLIST" 2>/dev/null || true
-    /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $BUILD_DISPLAY_NAME" "$PLIST" 2>/dev/null || true
+    /usr/libexec/PlistBuddy -c "Set :CFBundleName $BUILD_DESKTOP_DISPLAY_NAME" "$PLIST" 2>/dev/null || true
+    /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $BUILD_DESKTOP_DISPLAY_NAME" "$PLIST" 2>/dev/null || true
     # 捆绑标识与版本号来自 build_config：默认的 Electron 标识会与其他
     # 未改名 Electron 应用冲突（同标识无法共存于 /Applications）。
     /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BUILD_BUNDLE_IDENTIFIER" "$PLIST" 2>/dev/null || true
@@ -525,7 +526,7 @@ ln -s /Applications "$DMG_STAGING/Applications"
 
 # Create DMG
 rm -f "$DMG_PATH"
-hdiutil create -volname "$BUILD_DISPLAY_NAME" -srcfolder "$DMG_STAGING" -ov -format UDZO "$DMG_PATH"
+hdiutil create -volname "$BUILD_DESKTOP_DISPLAY_NAME" -srcfolder "$DMG_STAGING" -ov -format UDZO "$DMG_PATH"
 rm -rf "$DMG_STAGING"
 
 if [ "$DO_SIGN" = "1" ]; then

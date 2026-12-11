@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from jiuwenswarm.common.workspace_paths import workspace_path
 from jiuwenswarm.server.jiuwenmate.feishu_group_fanout import InboundDisposition, _present, _valid_received_at
 
 if TYPE_CHECKING:
@@ -215,7 +216,7 @@ def credential_dir_for(agent_id: str, configured: str = "") -> Path:
     if isinstance(configured, str) and configured.strip():
         return Path(configured).expanduser()
     safe = re.sub(r"[^A-Za-z0-9._-]", "_", agent_id)[:80] or "account"
-    return Path.home() / ".jiuwenswarm" / "welink" / safe
+    return workspace_path() / "welink" / safe
 
 
 def configured_welink_agent_ids(config: Mapping[str, Any] | None = None) -> list[str]:
@@ -485,7 +486,7 @@ def place_welink_media(
     media_root: Path | None = None,
 ) -> str:
     """Copy WeLink incoming files into ``office/incoming`` and rewrite their paths in ``text``."""
-    root = (media_root or (Path.home() / ".jiuwenswarm" / "welink")).resolve()
+    root = (media_root or (workspace_path() / "welink")).resolve()
     office_root = office.resolve()
     safe = re.sub(r"[^A-Za-z0-9._-]", "_", message_id)[:80] or "message"
     dest_dir = (office_root / "incoming" / safe).resolve()

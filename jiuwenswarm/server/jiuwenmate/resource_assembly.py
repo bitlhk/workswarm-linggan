@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from jiuwenswarm.common.workspace_paths import workspace_path
 from jiuwenswarm.server.jiuwenmate.models import CapabilitySelection, PersistentAgentError
 from jiuwenswarm.server.jiuwenmate.sqlite_store import private_dir
 
@@ -531,7 +532,7 @@ class InstalledResourceCatalog:
     def _context_root(self) -> Path:
         if self._knowledge_root is not None:
             return self._knowledge_root
-        return Path.home() / ".jiuwenswarm" / ".personal_context" / "workspace" / "context"
+        return workspace_path() / ".personal_context" / "workspace" / "context"
 
     def skill(self, name: str) -> SkillSource | None:
         if _NAME.fullmatch(name) is None:

@@ -107,12 +107,20 @@ class BuildConfig:
         return f"{self.display_name}-{self.release_version}-windows{suffix}-portable"
 
     @property
+    def desktop_display_name(self) -> str:
+        return f"{self.display_name} 灵感版" if self.edition == "linggan" else self.display_name
+
+    @property
+    def workspace_dir_name(self) -> str:
+        return ".jiuwenswarm-linggan" if self.edition == "linggan" else ".jiuwenswarm"
+
+    @property
     def app_full_name(self) -> str:
         return f"{self.display_name} {self.release_version}"
 
     @property
     def app_bundle_name(self) -> str:
-        return f"{self.display_name}.app"
+        return f"{self.desktop_display_name}.app"
 
     @property
     def executable_name_windows(self) -> str:
@@ -140,6 +148,8 @@ class BuildConfig:
     def values(self) -> dict[str, str]:
         values = asdict(self)
         values.update(
+            desktop_display_name=self.desktop_display_name,
+            workspace_dir_name=self.workspace_dir_name,
             app_full_name=self.app_full_name,
             app_bundle_name=self.app_bundle_name,
             executable_name_windows=self.executable_name_windows,
@@ -196,7 +206,7 @@ def load_build_config(project_root: Path = PROJECT_ROOT) -> BuildConfig:
         version=version,
         display_name=product.display_name,
         executable_name=product.executable_name,
-        bundle_identifier=product.bundle_identifier,
+        bundle_identifier=f"{product.bundle_identifier}.linggan" if edition == "linggan" else product.bundle_identifier,
         error_log_name=product.error_log_name,
         tui_package_name=product.tui_package_name,
         edition=edition,

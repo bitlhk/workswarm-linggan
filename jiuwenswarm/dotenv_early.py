@@ -246,11 +246,13 @@ def _load_bootstrap_by_name_early(name: str, component_name: str) -> Path | None
         return None
 
     # Find instances.yaml path (same logic as instance_manager but without imports)
-    user_home = os.environ.get("JIUWENSWARM_HOME") or Path.home()
+    from jiuwenswarm.common.workspace_paths import default_workspace
+
+    root = default_workspace()
     # 分区布局：注册表在 infra/；旧位置兜底读取
-    yaml_path = Path(user_home) / ".jiuwenswarm" / "infra" / "instances.yaml"
+    yaml_path = root / "infra" / "instances.yaml"
     if not yaml_path.exists():
-        yaml_path = Path(user_home) / ".jiuwenswarm" / "instances.yaml"
+        yaml_path = root / "instances.yaml"
 
     if not yaml_path.exists():
         _early_error(component_name, f"instances.yaml not found: {yaml_path}")
@@ -274,7 +276,7 @@ def _load_bootstrap_by_name_early(name: str, component_name: str) -> Path | None
         if workspace_str:
             workspace = Path(workspace_str).expanduser().resolve()
         else:
-            instances_dir = Path(user_home) / ".jiuwenswarm-instances"
+            instances_dir = root.with_name(f"{root.name}-instances")
             workspace = instances_dir / name
 
     except Exception as exc:

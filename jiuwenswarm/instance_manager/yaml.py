@@ -22,7 +22,7 @@ from jiuwenswarm.instance_manager.config import (
     PORT_TYPES,
     validate_instance_name,
 )
-from jiuwenswarm.common.utils import get_user_home
+from jiuwenswarm.common.utils import get_default_workspace_dir
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,7 @@ def get_instances_yaml_path() -> Path:
     ``JIUWENSWARM_DATA_DIR`` 漂移——因此不走 ``get_infra_data_dir()``
     （那会落到当前实例数据根下，破坏注册表的全机唯一性）。
     """
-    return get_user_home() / ".jiuwenswarm" / "infra" / "instances.yaml"
+    return get_default_workspace_dir() / "infra" / "instances.yaml"
 
 
 def _legacy_instances_yaml_path(path: Path) -> Path | None:
@@ -52,7 +52,8 @@ def _legacy_instances_yaml_path(path: Path) -> Path | None:
 
 def get_instances_dir() -> Path:
     """Return base directory for named instance workspaces: ~/.jiuwenswarm-instances/"""
-    return get_user_home() / ".jiuwenswarm-instances"
+    root = get_default_workspace_dir()
+    return root.with_name(f"{root.name}-instances")
 
 
 def get_instance_workspace_path(name: str) -> Path:

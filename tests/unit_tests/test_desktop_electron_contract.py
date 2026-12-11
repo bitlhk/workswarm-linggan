@@ -694,8 +694,8 @@ def test_windows_electron_signs_payload_installer_and_uninstaller() -> None:
     rcedit_command = source[icon_index:rcedit_end_index]
     for argument in (
         "--set-icon $LogoIco",
-        "--set-version-string FileDescription $BuildDisplayName",
-        "--set-version-string ProductName $BuildDisplayName",
+        "--set-version-string FileDescription $BuildConfig.desktop_display_name",
+        "--set-version-string ProductName $BuildConfig.desktop_display_name",
         "--set-version-string InternalName $ShellExeName",
         "--set-version-string OriginalFilename $ShellExeName",
         "--set-file-version $BuildVersion",

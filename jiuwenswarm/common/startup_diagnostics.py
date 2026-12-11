@@ -75,10 +75,9 @@ def _utc_now() -> str:
 
 
 def _data_dir() -> Path:
-    configured = os.environ.get("JIUWENSWARM_DATA_DIR")
-    if configured:
-        return Path(configured).expanduser()
-    return Path.home() / ".jiuwenswarm"
+    from jiuwenswarm.common.workspace_paths import workspace_path
+
+    return workspace_path()
 
 
 def default_doctor_output_path() -> Path:

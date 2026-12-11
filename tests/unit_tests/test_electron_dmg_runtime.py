@@ -126,7 +126,7 @@ def test_bundle_renames_electron_executable_and_updates_plist(tmp_path):
     result = subprocess.run(
         ["/bin/bash", "-euc", "# Electron uses the executable name" + block],
         env={**os.environ, "APP_BUNDLE": str(bundle), "BUILD_EXECUTABLE_NAME": "workswarm",
-             "BUILD_DISPLAY_NAME": "WorkSwarm", "BUILD_BUNDLE_IDENTIFIER": "com.workswarm.desktop",
+             "BUILD_DISPLAY_NAME": "WorkSwarm", "BUILD_DESKTOP_DISPLAY_NAME": "WorkSwarm 灵感版", "BUILD_BUNDLE_IDENTIFIER": "com.workswarm.desktop",
              "BUILD_VERSION": "0.2.5.beta1"},
         capture_output=True, text=True, check=False,
     )

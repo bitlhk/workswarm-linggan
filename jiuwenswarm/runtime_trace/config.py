@@ -58,12 +58,9 @@ class RuntimeTraceSettings:
 
 
 def _default_workspace() -> Path:
-    data_dir = os.environ.get("JIUWENSWARM_DATA_DIR")
-    if data_dir:
-        return Path(data_dir)
-    home = os.environ.get("JIUWENSWARM_HOME")
-    base = Path(home) if home else Path.home()
-    return base / ".jiuwenswarm"
+    from jiuwenswarm.common.workspace_paths import workspace_path
+
+    return workspace_path()
 
 
 def _config_candidates(workspace: Path) -> tuple[Path, ...]:

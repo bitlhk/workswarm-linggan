@@ -27,6 +27,9 @@ let desktopAuditEnvironment = {};
 let macUpdateInProgress = false;
 let updateShutdownReceipt = null;
 
+const desktopManifest = require('./package.json');
+const desktopName = desktopManifest.productName || 'WorkSwarm';
+
 const BACKEND_HOST = '127.0.0.1';
 const FRONTEND_HOST = '127.0.0.1';
 // Port-group layout mirrors jiuwenswarm.instance_manager.config.BASE_PORTS:
@@ -277,6 +280,7 @@ function spawnService(name, ports, extraArgs = []) {
   const { command, args } = serviceCommand(name, extraArgs);
   const env = {
     ...process.env,
+    JIUWENSWARM_DATA_DIR: userWorkspaceDir(),
     JIUWENSWARM_DESKTOP: '1',
     JIUWENSWARM_ELECTRON: '1',
     ...desktopAuditEnvironment,
@@ -285,8 +289,7 @@ function spawnService(name, ports, extraArgs = []) {
   };
   if (hasCdp && browserTargetResolver && !forceManagedBrowser) {
     const targetMcpDiagnosticLog = path.join(
-      app.getPath('home'),
-      '.jiuwenswarm',
+      userWorkspaceDir(),
       'agent',
       '.logs',
       'target_mcp_wrapper.log',
@@ -456,6 +459,7 @@ function runToExit(command, args, { cwd } = {}) {
     assertServiceStartAllowed();
     const env = {
       ...process.env,
+      JIUWENSWARM_DATA_DIR: userWorkspaceDir(),
       JIUWENSWARM_DESKTOP: '1',
       JIUWENSWARM_ELECTRON: '1',
     };
@@ -644,7 +648,7 @@ const GATEWAY_PREFLIGHT_WAIT_MS = 15_000;
 
 function userWorkspaceDir() {
   const home = process.env.JIUWENSWARM_HOME || app.getPath('home');
-  return process.env.JIUWENSWARM_DATA_DIR || path.join(home, '.jiuwenswarm');
+  return process.env.JIUWENSWARM_DATA_DIR || path.join(home, desktopManifest.workspaceDirName || '.jiuwenswarm');
 }
 
 function desktopWindowPreferencesPath() {
@@ -1132,7 +1136,7 @@ function ensureTray() {
   if (!iconPath) return false;
   try {
     tray = new Tray(iconPath);
-    tray.setToolTip('WorkSwarm');
+    tray.setToolTip(desktopName);
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: '显示并最大化', click: showAndMaximizeMainWindow },
       { type: 'separator' },
@@ -1169,7 +1173,7 @@ async function promptCloseAction() {
     minimizable: false,
     maximizable: false,
     autoHideMenuBar: true,
-    title: '关闭 WorkSwarm',
+    title: `关闭 ${desktopName}`,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><style>
@@ -1266,7 +1270,7 @@ transition:opacity .4s ease,transform .4s ease}
 <body>
 <div class="root">
 <div class="logo">${logoSvg}</div>
-<div class="app-name">WorkSwarm</div>
+<div class="app-name">${desktopName}</div>
 <div class="spinner"></div>
 <div class="tip-area">
     <div class="tip-label">专业智能AI Agent助理</div>
@@ -1785,7 +1789,7 @@ const BROWSER_ENDPOINTS_HEARTBEAT_MS = 10_000;
 let browserEndpointsTimer = null;
 
 function browserEndpointsFilePath() {
-  const dataDir = process.env.JIUWENSWARM_DATA_DIR || path.join(app.getPath('home'), '.jiuwenswarm');
+  const dataDir = userWorkspaceDir();
   return path.join(dataDir, 'runtime_state', BROWSER_ENDPOINTS_FILE_NAME);
 }
 
@@ -1923,7 +1927,7 @@ font-size:14px;cursor:pointer;margin-top:4px}
 
 排查时可将上述文件提供给支持人员。</div>
 <div class="hint">若为安装后的首次启动，常见原因是安全软件扫描新文件导致的瞬时故障，重新启动应用通常可恢复。</div>
-<button class="close-button" id="close-button" type="button">退出 WorkSwarm</button>
+<button class="close-button" id="close-button" type="button">退出 ${desktopName}</button>
 </div>
 </div>
 <script>
@@ -1986,7 +1990,7 @@ async function showStartupFailure(error) {
   console.error('[electron] startup failed', error);
   if (!mainWindow || mainWindow.isDestroyed()) {
     const detail = error instanceof Error ? `${error.message}\n${error.stack || ''}` : String(error);
-    dialog.showErrorBox('WorkSwarm failed to start', detail);
+    dialog.showErrorBox(`${desktopName} failed to start`, detail);
     requestShutdown(1);
     return;
   }
@@ -2013,7 +2017,7 @@ async function showStartupFailure(error) {
   } catch (diagnosticError) {
     console.error('[electron] failed to build startup diagnostics', diagnosticError);
     status = {
-      title: 'WorkSwarm 服务启动失败',
+      title: `${desktopName} 服务启动失败`,
       message: shortStartupError(error?.message) || '未知启动错误',
       component: 'desktop-startup',
       diagnosticPath: startupDiagnosticsDir,
@@ -2026,7 +2030,7 @@ async function showStartupFailure(error) {
     mainWindow.focus();
   } catch (loadError) {
     console.error('[electron] failed to render startup failure page', loadError);
-    dialog.showErrorBox('WorkSwarm failed to start', status.message);
+    dialog.showErrorBox(`${desktopName} failed to start`, status.message);
     requestShutdown(1);
   }
 }
@@ -2137,7 +2141,7 @@ async function saveDownloadedFile(url, filename) {
 }
 
 async function cleanupStaleUpdateDownloads() {
-  const dataRoot = process.env.JIUWENSWARM_DATA_DIR || path.join(app.getPath('home'), '.jiuwenswarm');
+  const dataRoot = userWorkspaceDir();
   const updatesDir = path.join(dataRoot, '.updates');
   // A different instance may still be downloading. Retain recently written files.
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
@@ -2278,7 +2282,7 @@ const MIME_BY_EXTENSION = new Map(Object.entries({
 const LAST_FILE_PICKER_DIR_FILENAME = 'last_file_picker_dir.txt';
 
 function lastFilePickerDirPath() {
-  return path.join(app.getPath('home'), '.jiuwenswarm', LAST_FILE_PICKER_DIR_FILENAME);
+  return path.join(userWorkspaceDir(), LAST_FILE_PICKER_DIR_FILENAME);
 }
 
 function expandHomePath(input) {
@@ -2475,7 +2479,7 @@ function createStartupDiagnosticsSession() {
   // 创建失败时回退到系统临时目录。
   const startupId = randomUUID().replaceAll('-', '');
   const preferred = path.join(
-    app.getPath('home'), '.jiuwenswarm', 'agent', '.logs', 'startup', startupId,
+    userWorkspaceDir(), 'agent', '.logs', 'startup', startupId,
   );
   try {
     fsSync.mkdirSync(preferred, { recursive: true });
@@ -2558,6 +2562,7 @@ function runStartupDoctor() {
     try {
       const env = {
         ...process.env,
+        JIUWENSWARM_DATA_DIR: userWorkspaceDir(),
         JIUWENSWARM_DESKTOP: '1',
         JIUWENSWARM_ELECTRON: '1',
       };
@@ -2661,14 +2666,14 @@ function buildStartupFailureStatus(error, doctorResult, childFailure) {
     const role = String(childFailure.process_role || 'service');
     const errorType = String(childFailure.error_type || 'Error');
     return {
-      title: 'WorkSwarm 服务启动失败',
+      title: `${desktopName} 服务启动失败`,
       message: `${role}: ${errorType}: ${shortStartupError(childFailure.message || error?.message)}`,
       component: role,
       diagnosticPath: childFailure.diagnostic_path || startupDiagnosticsDir,
     };
   }
   return {
-    title: 'WorkSwarm 服务启动失败',
+    title: `${desktopName} 服务启动失败`,
     message: shortStartupError(error?.message) || '未知启动错误',
     component: 'desktop-startup',
     diagnosticPath: startupDiagnosticsDir,
@@ -3095,7 +3100,7 @@ function registerIpcHandlers() {
       macUpdateInProgress = true;
       try {
         const { launchMacUpdate } = require('./macos_update.cjs');
-        const dataRoot = process.env.JIUWENSWARM_DATA_DIR || path.join(app.getPath('home'), '.jiuwenswarm');
+        const dataRoot = userWorkspaceDir();
         const update = await launchMacUpdate({
           installerPath: target, executable: process.execPath, parentPid: process.pid,
           backendExecutable: serviceCommand('lifecycle').command,
@@ -3113,7 +3118,7 @@ function registerIpcHandlers() {
       }
     }
     if (canUseBackendUpdateHelper()) {
-      const dataRoot = process.env.JIUWENSWARM_DATA_DIR || path.join(app.getPath('home'), '.jiuwenswarm');
+      const dataRoot = userWorkspaceDir();
       const receipt = await createShutdownReceipt(path.join(dataRoot, '.updates'));
       updateShutdownReceipt = receipt;
       // Windows packaged builds delegate to the bundled backend's update
@@ -3273,7 +3278,7 @@ function registerIpcHandlers() {
 async function createMainWindow() {
   const initialArea = process.platform === 'darwin' ? screen.getPrimaryDisplay().workAreaSize : { width: 1600, height: 1000 };
   mainWindow = new BrowserWindow({
-    title: 'WorkSwarm',
+    title: desktopName,
     width: Math.min(1600, initialArea.width),
     height: Math.min(1000, initialArea.height),
     enableLargerThanScreen: true,
@@ -3291,6 +3296,11 @@ async function createMainWindow() {
       backgroundThrottling: false,
     },
   });
+  if (desktopManifest.productName) {
+    mainWindow.on('page-title-updated', (event, title) => {
+      if (title === 'WorkSwarm' || title === 'JiuwenSwarm') event.preventDefault();
+    });
+  }
   const completeDesktop = !isFrontendOnly && !VITE_DEV_MODE;
   desktopAuditEnvironment = completeDesktop ? auditEnvironment(process.env) : {};
   const ssoConfig = readSsoConfig(process.env, { defaultEnabled: completeDesktop });
@@ -3466,6 +3476,9 @@ async function createMainWindow() {
   }
 }
 
+if (process.platform === 'win32' && desktopManifest.appId) {
+  app.setAppUserModelId(desktopManifest.appId);
+}
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {

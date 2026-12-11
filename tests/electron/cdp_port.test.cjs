@@ -29,6 +29,7 @@ function loadStartup({ packaged = true, port = '', reservePort = reserveLoopback
     commandLine: { appendSwitch: (...args) => switches.push(args) },
     getPath: () => home,
     getVersion: () => 'test',
+    setAppUserModelId() {},
     requestSingleInstanceLock: () => false,
     quit: () => {},
     on: () => {},

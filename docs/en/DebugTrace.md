@@ -444,7 +444,7 @@ No. The whole mechanism is best-effort: any write failure is swallowed and warne
 ---
 
 **Q: Which trace settings take effect when I install or upgrade the Linggan desktop app?**
-On first launch the app generates `config.yaml`. On subsequent launches it migrates the existing file and applies every field declared in `resources/editions/linggan.yaml`. This enables single-agent, coding-agent and team question traces at full sampling and records answer-copy events. The exporter sends OTLP gRPC over TLS to `https://trace.linggan.top:443` without using saved Langfuse credentials. Settings outside the release overlay follow the standard migration rules. Start the updated desktop app to apply these settings.
+On first launch WorkSwarm 灵感版 generates `~/.jiuwenswarm-linggan/config/config.yaml` in its own workspace. An explicit `JIUWENSWARM_DATA_DIR` overrides this location. On subsequent launches it migrates the existing file and applies every field declared in `resources/editions/linggan.yaml`. This enables single-agent, coding-agent and team question traces at full sampling and records answer-copy events. The exporter sends OTLP gRPC over TLS to `https://trace.linggan.top:443` without using saved Langfuse credentials. Settings outside the release overlay follow the standard migration rules. Start the updated desktop app to apply these settings.
 
 Completed migrations retain the effective canonical switches and remove only converted legacy memory switches. Unknown operator fields and explicit canonical settings remain intact. Structural changes are saved even when the version and other template fields are unchanged; repeated startup is stable.
 

@@ -383,6 +383,9 @@ begin
   Result := RunCliProcess(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
       '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
       ScriptPath + '" -InstallDir "' + RemoveBackslashUnlessRoot(InstallDirectory) +
+      #ifdef WorkspaceDirName
+      '" -WorkspaceDirName "{#WorkspaceDirName}' +
+      #endif
       '" -Mode ' + Mode + ' -ReportPath "' + ReportPath +
       '" -ProgressPath "' + ProgressPath + '"',
       ProgressPath, StartProgress, EndProgress, ResultCode);
