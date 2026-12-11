@@ -757,18 +757,18 @@ def ensure_default_builtin_skills() -> None:
 def ensure_config_migrated_from_template(
     workspace_dir: Optional[Path] = None,
 ) -> bool:
-    """将模板新增的配置项合并进用户 config.yaml（保留用户已有值）。
+    """将模板新增项合并进用户 config.yaml，并应用当前发行版声明的字段。
 
     AgentOS 配置由部署模板管理，跳过包内默认模板的结构同步。
     每次启动检查模板新增项；迁移成功后由 migrate_config_from_template
     把 config_version 写回应用版本与打包日期。版本号相同也不能证明模板内容未变化。
 
-    合并只补齐模板新增项，不会删除用户 config.yaml 中
+    常规字段只补齐模板新增项，不会删除用户 config.yaml 中
     模板里没有的配置项（模板是示例文档而非 schema，其中本就包含留给
     用户填写的开放式配置节）。因此本函数可以每次启动安全调用。
 
-    Merges newly added template keys. Existing values and operator-added keys
-    are preserved.
+    Merges new template keys and applies edition-managed settings. Other existing
+    values and operator-added keys are preserved.
     """
     if is_agentos_runtime():
         return False

@@ -39,6 +39,7 @@ def build_observability_config(
             "select the transport with 'exporter' (e.g. exporter: langfuse)"
         )
 
+    send_auth = config.get("send_auth_headers") is not False
     return ObservabilityConfig(
         enabled=True,
         service_name=config.get("service_name", service_name),
@@ -49,8 +50,8 @@ def build_observability_config(
         attribute_value_max_length=config.get("attribute_value_max_length", 10240),
         redact_prompts=config.get("redact_prompts", False),
         redact_completions=config.get("redact_completions", False),
-        langfuse_public_key=config.get("langfuse_public_key", ""),
-        langfuse_secret_key=config.get("langfuse_secret_key", ""),
+        langfuse_public_key=config.get("langfuse_public_key", "") if send_auth else "",
+        langfuse_secret_key=config.get("langfuse_secret_key", "") if send_auth else "",
         traces_dir=config.get("traces_dir") or traces_dir,
         file_retention_days=config.get("file_retention_days", 7),
     )

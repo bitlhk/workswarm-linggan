@@ -4249,7 +4249,8 @@ def migrate_config_from_template(
 
     Merge:
     - Add: new fields from template (new config options)
-    - Keep: user values for fields that exist in template
+    - Apply: fields managed by the native edition take precedence
+    - Keep: user values for other fields that exist in the template
     - Keep: fields present only in the user config, unless ``prune=True``
 
     Keys the operator added are preserved by default. The template is a sample
@@ -4285,12 +4286,10 @@ def migrate_config_from_template(
     template_data = load_yaml_round_trip(template_path)
     if not isinstance(template_data, dict):
         return False
-    from jiuwenswarm.common.linggan_config import (
-        edition_template_defaults,
-        migrate_edition_observability_defaults,
-    )
+    from jiuwenswarm.common.linggan_config import apply_edition_settings, load_edition_settings
 
-    template_data = edition_template_defaults(template_path, template_data)
+    edition_settings = load_edition_settings(template_path)
+    apply_edition_settings(template_data, edition_settings)
 
     with config_write_lock(config_path=user_config_path):
         if not user_config_path.exists():
@@ -4309,9 +4308,6 @@ def migrate_config_from_template(
         # team_observability / agent_observability -> observability.{team,agent}
         # 必须在 _deep_merge 之前执行：合并会先按模板塞入默认的 observability 段，
         # 旧段里用户改过的 exporter / endpoint 等就会被模板默认值挡住。
-        edition_observability_migrated = migrate_edition_observability_defaults(
-            template_path, user_data, template_data,
-        )
         legacy_observability_migrated = migrate_legacy_observability_config(user_data)
 
         # Deep merge: template provides defaults, user values preserved.
@@ -4334,8 +4330,9 @@ def migrate_config_from_template(
             ):
                 extensions["extension_dirs"] = local_extension_dirs
                 changes += 1
+        changes += int(apply_edition_settings(user_data, edition_settings))
         changes += _deep_merge(template_data, user_data, prune=prune)
-        if legacy_observability_migrated or edition_observability_migrated:
+        if legacy_observability_migrated:
             changes += 1
         if legacy_symphony_migrated:
             changes += 1

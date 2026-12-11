@@ -45,3 +45,5 @@ python -m pytest tests/unit_tests/common/test_observability_config.py tests/unit
 # 后续复查
 
 本记录的初始修复后来发现产品边界遗漏；通用观测规则已恢复上游，灵感识别与恢复收回独立适配。旧字段持久化、宿主边界及真实桌面/AgentOps 复测见 [B_20261211_2307_linggan-migration-host-boundaries](B_20261211_2307_linggan-migration-host-boundaries.md)。首次混合写入的操作者与具体步骤尚不能从现有证据确定。
+
+PR #18 后续决定：开发工作区的历史模板组合没有随安装包发布。本文记录的专项恢复与相应用例已删除；现行行为见观测规约 S_01_trace-source-identity。
