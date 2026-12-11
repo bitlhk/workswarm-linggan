@@ -263,15 +263,15 @@ export function UploadFileCreateModal({ error, mode = 'local', onCancel, onConfi
           <Input
             type="text"
             value={npmSpec}
-            onChange={(event) => {
-              setNpmSpec(event.target.value);
+            onChange={(value) => {
+              setNpmSpec(value);
               setInvalidNpmSpec(false);
               handleRemove();
             }}
             autoComplete="off"
             spellCheck={false}
             maxLength={320}
-            disabled={submitting}
+            disabled={locked}
             placeholder={fromLinggan ? '@scope/workswarm-xxx@1.0.0' : '@scope/package@1.0.0'}
             className="mt-1.5 block w-full rounded-lg border border-border bg-bg px-3 py-2 text-text"
             data-testid="connector-market-upload-npm-package"

@@ -155,13 +155,10 @@ class Layer:
 
 
 def get_agent_workspace_dir() -> Path:
-    """agent 工作区（domain 区）：JIUWENSWARM_DATA_DIR env > ~/.jiuwenswarm。
+    """Use the same workspace as the host plugin registry."""
+    from jiuwenswarm.common.utils import get_agent_workspace_dir as host_workspace
 
-    分区契约：业务数据落 domain/，运行时产物落 infra/（数据根不直接暴露）。
-    """
-    raw = os.environ.get("JIUWENSWARM_DATA_DIR", "").strip()
-    base = Path(raw).expanduser() if raw else Path.home() / ".jiuwenswarm"
-    return base / "domain" / "agent" / "workspace"
+    return host_workspace()
 
 
 def get_plugin_packages_local_dir() -> Path:

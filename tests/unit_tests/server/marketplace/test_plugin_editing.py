@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 from unittest.mock import AsyncMock
@@ -11,6 +12,38 @@ from unittest.mock import AsyncMock
 import pytest
 
 from jiuwenswarm.server.runtime.marketplace import plugin_editing as editing
+
+
+def test_creator_scripts_register_in_the_host_workspace(tmp_path, monkeypatch):
+    from jiuwenswarm.enterprise.tenant.tenant_context import TenantContext
+
+    monkeypatch.setattr(TenantContext, "current_agent_workspace_root", lambda: tmp_path)
+    scripts = Path(__file__).resolve().parents[4] / (
+        "jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/"
+        "references/capabilities/plugin-creator/scripts"
+    )
+    init = runpy.run_path(str(scripts / "init_plugin.py"))
+    validate = runpy.run_path(str(scripts / "validate_plugin.py"))
+    register = runpy.run_path(str(scripts / "register_plugin.py"))
+
+    package_id = "workspace-probe"
+    target = init["resolve_init_target"](package_id)
+    expected = editing.packages.get_local_root("plugin_packages") / package_id
+    assert expected.is_relative_to(tmp_path)
+    assert target == expected
+    init["init_package"](target)
+    assert validate["resolve_pkg"](package_id).samefile(expected)
+    manifest = {
+        "id": package_id,
+        "name": "Workspace probe",
+        "package_type": "plugin",
+        "source": "local",
+        "version": "1.0.0",
+    }
+    (target / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    register["register_package"](register["resolve_pkg"](package_id))
+    assert editing.packages.resolve_plugin_dir(package_id).samefile(expected)
+    assert package_id in {entry["id"] for entry in editing.packages.read_plugin_marketplace_entries()}
 
 
 @pytest.fixture
