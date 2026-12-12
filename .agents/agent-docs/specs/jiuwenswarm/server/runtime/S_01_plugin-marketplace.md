@@ -86,9 +86,9 @@ files:
 - 复用安全归档，产物为 npm tgz 内的 `package/workswarm.zip`，ZIP 内仅一个插件根目录；npm 生命周期关闭，凭据及 npm 原始输出不回传。
 - 远端准确版本的 sha512 integrity 匹配才为 published；失联或摘要不匹配为 unknown，不自动重试发布。成功后回写 manifest 发布身份及 marketplace origin，保留安装状态；并发修改不覆盖。
 - 并发保护比较未改作者名的上传快照和当前可发布文件集合、内容摘要，复用安全归档的排除规则；发送前变化则停止发送，已发送并确认成功后变化则保留远端 published 事实并返回 localMetadataUpdated=false，不把未上传的能力文件修改标记为发布基线。此检查不替代外部编辑器的跨进程文件锁。
-- 新建/更新确认 published 后，由 `linggan_catalog_labels.py` 给目标包确保 `course-development` 标签，保留已有分类。预览仅返回 requestedCatalogLabels，不读写分类接口；没有确认发布的 unknown/error 不分配标签。
-- 分类 GET/POST 仅访问固定 `/platform-catalog/api/manage`，逐次读取桌面原始凭据，禁止重定向；核对 subject、标签存在性与 assignableLabels/canManageLabels，不以管理员权限创建标签。POST 只提交 action=assign、目标 package、合并 labels 和 GET 得到的 revision，不覆盖全局配置。
-- 一个确定的 409 冲突允许复读合并后重试一次；响应不明只复读确认，不盲目重发。确认所有拟保留标签后才返回 catalogLabelsApplied=true/实际 catalogLabels。分类失败不改写 published 事实，返回 catalogLabelsApplied=false/catalogLabelError；只重试 `apply_default_labels.py`，不重新上传包。
+- 新建和更新以 npm package.json 的 `catalogLabels` 数组随包发送 `course-development`，预览返回相同的 requestedCatalogLabels。更新时读取目录已有分类并合并，发送前复核作者与分类。确认 published 后只读广场目录，同名同版本包含全部请求标签时返回 catalogLabelsApplied=true，否则保持 published 并返回 catalogLabelsApplied=false。
+- 独立补标签命令的分类 GET/POST 仅访问固定 `/platform-catalog/api/manage`，逐次读取桌面原始凭据，禁止重定向；核对 subject、标签存在性与 assignableLabels/canManageLabels，不以管理员权限创建标签。POST 只提交 action=assign、目标 package、合并 labels 和 GET 得到的 revision，不覆盖全局配置。
+- 一个确定的 409 冲突允许复读合并后重试一次；响应不明只复读确认，不盲目重发。补设后复读确认实际标签。目录收录后仍缺少默认标签可运行 `apply_default_labels.py`，不重新上传包。
 - 验证入口：`tests/unit_tests/server/marketplace/test_linggan_plugin_publish.py`。真实平台发布与授权仍需单独联调，单元测试不代表真实包已上架。
 
 

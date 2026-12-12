@@ -27,7 +27,7 @@ from jiuwenswarm.common.safe_archive import (
 from jiuwenswarm.common.uag_identity import get_linggan_account_profile
 from jiuwenswarm.server.runtime import extension_package_manager as packages
 from .linggan_publish_auth import publishing_credentials
-from .linggan_catalog_labels import DEFAULT_CATALOG_LABEL, ensure_development_label
+from .linggan_catalog_labels import DEFAULT_CATALOG_LABEL
 from .npm_plugin_source import _LINGGAN_REGISTRY, list_linggan_plugins, parse_npm_reference, _read_response
 
 
@@ -98,6 +98,12 @@ def _source_digest(source: Path) -> str:
     return copy_files_digest(source, files, limits)
 
 
+def _update_catalog_labels(record: dict | None, account_id: str) -> list[str]:
+    if not record or record.get("authorAccountId") != account_id:
+        raise ValueError("Could not verify ownership of the target package")
+    return list(dict.fromkeys([*record.get("catalogLabels", []), DEFAULT_CATALOG_LABEL]))
+
+
 async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
     """Preview or publish a prepared local plugin without bumping its version.
 
@@ -129,6 +135,11 @@ async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
         raise ValueError("Missing platform package name")
     version = manifest.get("version")
     name, version = parse_npm_reference(f"{name}@{version}")
+    requested_labels = [DEFAULT_CATALOG_LABEL]
+    if mode == "update":
+        catalog = await list_linggan_plugins()
+        record = next((item for item in catalog if item["name"] == name), None)
+        requested_labels = _update_catalog_labels(record, profile["id"])
     with tempfile.TemporaryDirectory(prefix="linggan-publish-") as temp:
         stage = Path(temp)
         packed = pack_directory_single_root(source, stage / "workswarm.zip", root_name=package_id)
@@ -151,7 +162,7 @@ async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
             "description": _text(manifest.get("display_description")),
             "displayName": _text(manifest.get("display_name")),
             "author": profile["name"], "authorName": profile["name"], "authorAccountId": profile["id"],
-            "keywords": ["workswarm"],
+            "keywords": ["workswarm"], "catalogLabels": requested_labels,
         }
         blob = _tarball(metadata, (stage / "workswarm.zip").read_bytes(), (snapshot_root / "README.md").read_bytes())
         if len(blob) > 32 * 1024 * 1024:
@@ -162,7 +173,7 @@ async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
             "authorAccountId": profile["id"], "authorName": profile["name"],
             "sha256": hashlib.sha256(blob).hexdigest(), "sizeBytes": len(blob),
             "files": list(packed.files), "excluded": list(packed.excluded),
-            "requestedCatalogLabels": [DEFAULT_CATALOG_LABEL],
+            "requestedCatalogLabels": requested_labels,
         }
         if not publish:
             return result
@@ -172,8 +183,8 @@ async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
                 raise ValueError("Publishing account differs from the current Linggan desktop account")
             catalog = await list_linggan_plugins()
             record = next((item for item in catalog if item.get("name") == name), None)
-            if mode == "update" and (not record or record.get("authorAccountId") != profile["id"]):
-                raise ValueError("Could not verify ownership of the target package")
+            if mode == "update" and set(_update_catalog_labels(record, profile["id"])) != set(requested_labels):
+                raise ValueError("Catalog labels changed before upload; preview again")
             if mode == "create" and record:
                 raise ValueError("Target package already exists; do not silently change create to update")
             # The full npm document also detects package names outside the WorkSwarm catalog.
@@ -213,11 +224,18 @@ async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
                 # A local write failure cannot undo an independently verified publish.
                 linked = False
             try:
-                labels = await ensure_development_label(profile["id"], name)
+                catalog = await list_linggan_plugins()
+                labels = next(
+                    (item["catalogLabels"] for item in catalog if item["name"] == name and item["version"] == version),
+                    [],
+                )
+            except (ValueError, RuntimeError, httpx.HTTPError, TimeoutError):
+                labels = []
+            if all(label in labels for label in requested_labels):
                 result.update({"catalogLabelsApplied": True, "catalogLabels": labels})
-            except (ValueError, RuntimeError):
+            else:
                 result.update({"catalogLabelsApplied": False,
-                               "catalogLabelError": "Package published, but catalog labels were not verified; retry labeling without republishing"})
+                               "catalogLabelError": "Package published with catalogLabels; refresh the catalog to verify"})
             return {**result, "localMetadataUpdated": linked}
 
 

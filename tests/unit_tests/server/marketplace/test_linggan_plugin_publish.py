@@ -41,14 +41,13 @@ def setup(tmp_path, monkeypatch):
     monkeypatch.setattr(publishing.packages, "get_local_root", lambda kind: root)
     profile = AsyncMock(return_value={"id": "724", "name": "Current Name"})
     monkeypatch.setattr(publishing, "get_linggan_account_profile", profile)
-    monkeypatch.setattr(publishing, "list_linggan_plugins", AsyncMock(return_value=[]))
     entries = [{"id": "wealth-test", "installed": True, "source": "local"}]
     monkeypatch.setattr(publishing.packages, "read_plugin_marketplace_entries", lambda: entries)
     saved = []
     monkeypatch.setattr(publishing.packages, "upsert_plugin_marketplace_entry", lambda *args, **kwargs: saved.append((args, kwargs)))
     state = {"remote": None, "package_exists": False, "calls": [], "blob": None, "configs": [], "authorizations": 0}
-    state["labeler"] = AsyncMock(return_value=["course-development"])
-    monkeypatch.setattr(publishing, "ensure_development_label", state["labeler"])
+    state["catalog"] = AsyncMock(side_effect=lambda: [state["remote"]] if state["remote"] else [])
+    monkeypatch.setattr(publishing, "list_linggan_plugins", state["catalog"])
 
     def registry(request):
         assert request.url.host == "registry.linggan.top"
@@ -68,8 +67,10 @@ def setup(tmp_path, monkeypatch):
             return "studio_724"
         blob = Path(arguments[1]).read_bytes()
         state["blob"] = blob
+        with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as archive:
+            metadata = json.load(archive.extractfile("package/package.json"))
         state["remote"] = {
-            "name": "@lg-724/wealth-test", "version": "1.0.0",
+            **metadata,
             "dist": {"integrity": "sha512-" + b64encode(hashlib.sha512(blob).digest()).decode()},
         }
         return "{}"
@@ -103,7 +104,7 @@ async def test_preview_is_deterministic_and_never_uploads_or_mutates(setup):
     assert ".env" in first["excluded"]
     assert state["calls"] == [] and saved == []
     assert state["authorizations"] == 0
-    state["labeler"].assert_not_awaited()
+    state["catalog"].assert_not_awaited()
     assert first["requestedCatalogLabels"] == ["course-development"]
     assert (source / "manifest.json").read_bytes() == before
 
@@ -121,6 +122,7 @@ async def test_publish_roundtrips_through_existing_downloader_and_preserves_loca
         assert packed_manifest["authorName"] == "Current Name"
     with tarfile.open(fileobj=io.BytesIO(state["blob"]), mode="r:gz") as archive:
         package = json.load(archive.extractfile("package/package.json"))
+        assert package["catalogLabels"] == ["course-development"]
         assert package["name"] == "@lg-724/wealth-test" and package["authorAccountId"] == "724"
     updated = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
     assert updated["version"] == "1.0.0"
@@ -132,7 +134,6 @@ async def test_publish_roundtrips_through_existing_downloader_and_preserves_loca
     assert state["configs"][0] == state["configs"][1]
     assert not state["configs"][0].exists()
     assert result["catalogLabelsApplied"] is True and result["catalogLabels"] == ["course-development"]
-    state["labeler"].assert_awaited_once_with("724", "@lg-724/wealth-test")
 
 
 @pytest.mark.asyncio
@@ -174,7 +175,22 @@ async def test_update_checks_live_owner_and_keeps_target_name(setup, monkeypatch
     ]))
     with pytest.raises(ValueError, match="ownership"):
         await publishing.upload_plugin("wealth-test", publish=True)
-    assert state["calls"] == [["whoami"]]
+    assert not state["calls"]
+
+
+@pytest.mark.asyncio
+async def test_update_sends_existing_labels_and_course_development(setup):
+    source, manifest, state, saved, profile = setup
+    name = "@lg-724/wealth-test"
+    manifest["linggan"] = {"publishMode": "update", "packageName": name}
+    (source / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    existing = {"name": name, "authorAccountId": "724", "version": "0.9.0", "catalogLabels": ["course-baseline"]}
+    state["catalog"].side_effect = lambda: [state["remote"] or existing]
+    result = await publishing.upload_plugin("wealth-test", publish=True)
+    with tarfile.open(fileobj=io.BytesIO(state["blob"]), mode="r:gz") as archive:
+        metadata = json.load(archive.extractfile("package/package.json"))
+    assert metadata["catalogLabels"] == ["course-baseline", "course-development"]
+    assert result["catalogLabelsApplied"] and result["catalogLabels"] == metadata["catalogLabels"]
 
 
 @pytest.mark.asyncio
@@ -200,19 +216,28 @@ async def test_ambiguous_publish_never_retries_or_links_local_package(setup, mon
     result = await publishing.upload_plugin("wealth-test", publish=True)
     assert result["status"] == "unknown"
     assert len(state["calls"]) == 2 and not saved
-    state["labeler"].assert_not_awaited()
+    state["catalog"].assert_awaited_once()
     assert json.loads((source / "manifest.json").read_text())["linggan"]["publishMode"] == "create"
 
 
 @pytest.mark.asyncio
 async def test_label_failure_preserves_published_result_without_reupload(setup):
     source, manifest, state, saved, profile = setup
-    state["labeler"].side_effect = ValueError("sensitive-server-body")
+    state["catalog"].side_effect = [[], ValueError("sensitive-server-body")]
     result = await publishing.upload_plugin("wealth-test", publish=True)
     assert result["status"] == "published" and result["localMetadataUpdated"] is True
     assert result["catalogLabelsApplied"] is False and "catalogLabels" not in result
     assert "sensitive-server-body" not in result["catalogLabelError"]
     assert len([call for call in state["calls"] if call[0] == "publish"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_old_catalog_version_cannot_confirm_labels_for_new_publication(setup):
+    _, _, state, _, _ = setup
+    old = {"name": "@lg-724/wealth-test", "version": "0.9.0", "catalogLabels": ["course-development"]}
+    state["catalog"].side_effect = [[], [old]]
+    result = await publishing.upload_plugin("wealth-test", publish=True)
+    assert result["status"] == "published" and result["catalogLabelsApplied"] is False
 
 
 @pytest.mark.asyncio
