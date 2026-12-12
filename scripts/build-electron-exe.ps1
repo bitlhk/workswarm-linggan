@@ -532,7 +532,7 @@ $BuildSetupFilename = [string]$BuildConfig.setup_filename
 # The shell exe uses the canonical display name (WorkSwarm.exe), while the
 # backend executable keeps its configured name (workswarm.exe).
 $BuildDisplayName = [string]$BuildConfig.display_name
-$ShellExeName = "$BuildDisplayName.exe"
+$ShellExeName = "$($BuildConfig.desktop_display_name).exe"
 
 # ── Resolve Electron runtime ─────────────────────────────────────────────────
 # The Electron runtime is shipped inside channels/desktop/electron/node_modules
@@ -767,8 +767,8 @@ try {
         throw "rcedit failed to set the application icon (exit code $LASTEXITCODE)."
     }
     & $Rcedit $RceditTemp `
-        --set-version-string FileDescription $BuildDisplayName `
-        --set-version-string ProductName $BuildDisplayName `
+        --set-version-string FileDescription $BuildConfig.desktop_display_name `
+        --set-version-string ProductName $BuildConfig.desktop_display_name `
         --set-version-string InternalName $ShellExeName `
         --set-version-string OriginalFilename $ShellExeName `
         --set-file-version $BuildVersion `
@@ -870,8 +870,13 @@ $AppPackageJsonObject = @{
     name = "jiuwenswarm-electron"
     version = $BuildVersion
     releaseVersion = [string]$BuildConfig.release_version
+    workspaceDirName = [string]$BuildConfig.workspace_dir_name
     portableBaseName = [string]$BuildConfig.portable_base_name
     main = "main.cjs"
+}
+if ($BuildConfig.edition) {
+    $AppPackageJsonObject.productName = $BuildConfig.desktop_display_name
+    $AppPackageJsonObject.appId = $BuildConfig.bundle_identifier
 }
 # 内置 MCP 运行时：@playwright/mcp 及其依赖装进 resources/app/node_modules，
 # wrapper 与其同级（require.resolve 命中），打包版浏览器 Agent 不依赖用户
@@ -1052,6 +1057,12 @@ $IsccArguments = @(
     "/DBackendExecutableName=$BuildExecutableNameWindows",
     "/DBuildSetupBaseName=$BuildSetupBaseName"
 )
+if ($BuildConfig.edition -eq 'linggan') {
+    $IsccArguments += "/DLINGGAN_DESKTOP"
+    $IsccArguments += "/DDesktopDisplayName=$($BuildConfig.desktop_display_name)"
+    $IsccArguments += "/DWorkspaceDirName=$($BuildConfig.workspace_dir_name)"
+    $IsccArguments += "/DDesktopAppId=$($BuildConfig.bundle_identifier)"
+}
 if ($FrontendOnly) { $IsccArguments += "/DELECTRON_FRONTEND_ONLY" }
 elseif ($Test) { $IsccArguments += "/DELECTRON_TEST_BUILD" }
 if ($DoSign) {

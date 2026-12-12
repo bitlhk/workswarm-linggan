@@ -107,10 +107,12 @@ def _create_basic_bootstrap_env(
         _early_logger.setLevel(logging.WARNING)
 
     # Get instance index from instances.yaml order
-    user_home = os.environ.get("JIUWENSWARM_HOME") or Path.home()
-    yaml_path = Path(user_home) / ".jiuwenswarm" / "infra" / "instances.yaml"
+    from jiuwenswarm.common.workspace_paths import default_workspace
+
+    root = default_workspace()
+    yaml_path = root / "infra" / "instances.yaml"
     if not yaml_path.exists():
-        yaml_path = Path(user_home) / ".jiuwenswarm" / "instances.yaml"
+        yaml_path = root / "instances.yaml"
 
     try:
         data = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))

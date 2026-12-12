@@ -42,8 +42,14 @@ if ($PSCmdlet.ParameterSetName -eq 'Build') {
 }
 
 $AppDirectory = (Resolve-Path -LiteralPath $AppDirectory).ProviderPath
+$ManifestPath = Join-Path $AppDirectory 'resources\app\package.json'
+$AppManifest = Get-Content -LiteralPath $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$ShellName = if ($AppManifest.productName) { [string]$AppManifest.productName } else { 'WorkSwarm' }
+if ($ShellName.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) {
+    throw 'Invalid desktop shell name in the app manifest.'
+}
 $RequiredEntries = @(
-    'WorkSwarm.exe',
+    "$ShellName.exe",
     'resources/app/main.cjs',
     'resources/app/package.json',
     'resources/backend/workswarm.exe',
@@ -55,8 +61,6 @@ foreach ($Entry in $RequiredEntries) {
     }
 }
 
-$ManifestPath = Join-Path $AppDirectory 'resources\app\package.json'
-$AppManifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
 $Version = $AppManifest.version
 if ($Version -isnot [string] -or $Version -notmatch '^[0-9][A-Za-z0-9.+-]*$') {
     throw "Invalid version in '$ManifestPath'."
@@ -88,7 +92,7 @@ if ($Format -eq '7z') {
     $CompressionOptions = '7zip:compression=lzma2,7zip:compression-level=3'
 } else {
     $ArchiveFormat = 'zip'
-    $CompressionOptions = 'zip:compression=deflate,zip:compression-level=6'
+    $CompressionOptions = 'zip:compression=deflate,zip:compression-level=6,zip:hdrcharset=UTF-8'
 }
 
 $TemporaryPath = Join-Path $OutputDirectory ('.workswarm-portable-' + [guid]::NewGuid().ToString('N') + '.tmp')
@@ -117,15 +121,16 @@ try {
         } finally {
             $Archive.Dispose()
         }
-    } else {
-        $Entries = & $Tar -tf $TemporaryPath
-        if ($LastExitCode -ne 0) {
-            throw "Windows tar could not read the generated archive (exit code $LastExitCode)."
+        foreach ($Entry in $RequiredEntries) {
+            if ("./$Entry" -notin $Entries -and $Entry -notin $Entries) {
+                throw "The generated archive is missing $Entry."
+            }
         }
-    }
-    foreach ($Entry in $RequiredEntries) {
-        if ("./$Entry" -notin $Entries -and $Entry -notin $Entries) {
-            throw "The generated archive is missing $Entry."
+    } else {
+        # bsdtar reports unmatched members via its exit status, independently of console encoding.
+        & $Tar -tf $TemporaryPath @RequiredEntries | Out-Null
+        if ($LastExitCode -ne 0) {
+            throw 'Windows tar could not verify all required files in the generated archive.'
         }
     }
     Move-Item -LiteralPath $TemporaryPath -Destination $ArchivePath -Force:$Force

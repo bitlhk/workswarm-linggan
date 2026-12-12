@@ -4656,8 +4656,8 @@ def _validate_imported_package(
     return manifest, package_id
 
 
-def validate_linggan_plugin(pkg_root: Path) -> tuple[dict, str]:
-    """Apply the native plugin import checks to a staged Linggan update."""
+def validate_staged_plugin(pkg_root: Path) -> tuple[dict, str]:
+    """Validate a staged plugin using the native package import checks."""
     return _validate_imported_package(
         pkg_root, kind=_PLUGIN_PACKAGE_KIND, kind_label="plugin", package_type="plugin",
     )
@@ -4805,18 +4805,6 @@ def import_plugin_package(params: dict) -> dict:
         kind_label="plugin",
         package_type="plugin",
     )
-
-
-async def import_plugin_package_from_source(params: dict) -> dict:
-    from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import import_plugin_package_from_source as acquire
-
-    return await acquire(params)
-
-
-async def list_linggan_plugin_cards() -> list[dict]:
-    from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import list_linggan_plugin_cards as discover
-
-    return await discover()
 
 
 # Leave headroom inside the web client's 15s RPC timeout for copy + round trip.
@@ -5141,25 +5129,6 @@ def install_plugin_package(params: dict) -> None:
         package_type="plugin",
         is_plugin=True,
     )
-
-
-def retire_desktop_audit_viewer() -> None:
-    """Move the previous bundled viewer out of the active plugin catalog."""
-    package_id = "uag-audit-viewer"
-    legacy = Path(extended_path(_built_in_root(_PLUGIN_PACKAGE_KIND) / package_id))
-    if not legacy.is_dir():
-        return
-    backup = Path(tempfile.mkdtemp(prefix=f".{package_id}-retired-", dir=legacy.parent)) / package_id
-    legacy.rename(backup)
-    try:
-        if _package_dir_if_present(get_local_root(_PLUGIN_PACKAGE_KIND), package_id):
-            upsert_plugin_marketplace_entry(package_id, installed=is_plugin_allowed(package_id), source="local")
-        else:
-            remove_plugin_marketplace_entry(package_id)
-    except Exception:
-        backup.rename(legacy)
-        backup.parent.rmdir()
-        raise
 
 
 def _locate_user_package_dir(

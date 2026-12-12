@@ -20,6 +20,7 @@ from zipfile import ZipFile
 import tomllib
 
 import pytest
+from packaging.markers import Marker
 from packaging.requirements import Requirement
 
 
@@ -659,7 +660,17 @@ def test_repository_editable_metadata_uses_actual_configuration(tmp_path):
     direct = {item for item in requirements if item.name in protected and item.marker is None}
     assert direct == expected
     optional = [item for item in requirements if item.name == "openjiuwen" and item.marker is not None]
-    assert optional and all(item.url is None for item in optional)
+    expected_optional = set()
+    for extra, entries in config["project"]["optional-dependencies"].items():
+        for raw in entries:
+            item = Requirement(raw)
+            if item.name == "openjiuwen":
+                marker = f'extra == "{extra}"'
+                if item.marker is not None:
+                    marker = f"({item.marker}) and {marker}"
+                item.marker = Marker(marker)
+                expected_optional.add(item)
+    assert set(optional) == expected_optional
 
 
 @pytest.mark.parametrize("hook", ["build_wheel", "build_sdist", "build_editable"])
@@ -707,24 +718,27 @@ def test_official_sdk_pin_preserves_opt_in_extras():
     overrides = [Requirement(raw) for raw in uv.get("override-dependencies", [])]
     sdk_overrides = [item for item in overrides if item.name == "openjiuwen"]
     lock_overrides = [item for item in lock["manifest"]["overrides"] if item["name"] == "openjiuwen"]
-    if sdk_requirement.url:
-        for package in (sdk, gateway):
-            name = package["name"]
-            source = uv["sources"][name]
-            assert requirements[name].url == f"git+{source['git']}@{source['rev']}"
-            assert package["source"]["git"] == f"{source['git']}?rev={source['rev']}#{source['rev']}"
-        source = uv["sources"]["openjiuwen"]
-        assert {item.url for item in sdk_overrides} == {sdk_requirement.url}
-        assert {item["git"] for item in lock_overrides} == {f"{source['git']}?rev={source['rev']}"}
-    else:
-        assert not sdk_overrides and not lock_overrides
-        e2a = next(package for package in lock["package"] if package["name"] == "openjiuwen-e2a")
-        for package in (sdk, gateway, e2a):
-            name = package["name"]
-            assert name not in uv["sources"]
-            assert requirements[name].url is None
-            assert str(requirements[name].specifier) == f"=={package['version']}"
+    e2a = next(package for package in lock["package"] if package["name"] == "openjiuwen-e2a")
+    for package in (sdk, gateway, e2a):
+        name = package["name"]
+        requirement = requirements[name]
+        source = uv["sources"].get(name)
+        if requirement.url:
+            repository, revision = requirement.url.removeprefix("git+").rsplit("@", 1)
+            assert len(revision) == 40 and all(char in "0123456789abcdef" for char in revision)
+            if source is not None:
+                assert source == {"git": repository, "rev": revision}
+            assert package["source"]["git"] == f"{repository}?rev={revision}#{revision}"
+        else:
+            assert source is None
+            assert str(requirement.specifier) == f"=={package['version']}"
             assert package["source"] == {"registry": "https://pypi.org/simple"}
+    if sdk_overrides:
+        assert {item.url for item in sdk_overrides} == {sdk_requirement.url}
+        repository, revision = sdk_requirement.url.removeprefix("git+").rsplit("@", 1)
+        assert {item["git"] for item in lock_overrides} == {f"{repository}?rev={revision}"}
+    else:
+        assert not lock_overrides
     assert any(item["name"] == "openjiuwen" for item in swarm["dependencies"])
     assert any(item["name"] == "openjiuwen" for item in gateway["dependencies"])
     for extra, expected in {
@@ -733,10 +747,11 @@ def test_official_sdk_pin_preserves_opt_in_extras():
         requirement = Requirement(config["project"]["optional-dependencies"][extra][0])
         assert requirement.name == "openjiuwen" and requirement.url is None
         assert requirement.extras == expected
-        if sdk_requirement.url:
+        assert requirement.specifier.contains(sdk["version"])
+        if sdk_overrides:
             active = [item for item in sdk_overrides if item.marker is None or item.marker.evaluate({"extra": extra})]
             assert set().union(*(item.extras for item in active)) == expected
-        else:
+        elif not sdk_requirement.url:
             assert requirement.specifier == sdk_requirement.specifier
         dependency = next(item for item in swarm["optional-dependencies"][extra] if item["name"] == "openjiuwen")
         assert set(dependency["extra"]) == expected

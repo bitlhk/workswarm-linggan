@@ -60,7 +60,9 @@ def _get_secret_file_path() -> Path:
     workspace = os.getenv("JIUWENSWARM_WORKSPACE")
     if workspace:
         return Path(workspace) / "infra" / "config" / _SECRET_FILE_NAME
-    return Path.home() / ".jiuwenswarm" / "infra" / "config" / _SECRET_FILE_NAME
+    from jiuwenswarm.common.workspace_paths import workspace_path
+
+    return workspace_path() / "infra" / "config" / _SECRET_FILE_NAME
 
 
 def _load_or_create_secret() -> str:

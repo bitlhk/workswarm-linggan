@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from jiuwenswarm.common.workspace_paths import workspace_path
 from jiuwenswarm.server.jiuwenmate.feishu_group_fanout import InboundDisposition, _present, _valid_received_at
 
 if TYPE_CHECKING:
@@ -53,7 +54,7 @@ class WelinkInboundEvent:
     visible_from: datetime | None = None
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "account": self.account,
             "assistant_credential_id": self.assistant_credential_id,
             "mentioned": self.mentioned,
@@ -69,6 +70,9 @@ class WelinkInboundEvent:
             "text": self.text,
             "received_at": self.received_at.isoformat(),
         }
+        if self.local_files:
+            payload["local_files"] = list(self.local_files)
+        return payload
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> WelinkInboundEvent:
@@ -215,7 +219,7 @@ def credential_dir_for(agent_id: str, configured: str = "") -> Path:
     if isinstance(configured, str) and configured.strip():
         return Path(configured).expanduser()
     safe = re.sub(r"[^A-Za-z0-9._-]", "_", agent_id)[:80] or "account"
-    return Path.home() / ".jiuwenswarm" / "welink" / safe
+    return workspace_path() / "welink" / safe
 
 
 def configured_welink_agent_ids(config: Mapping[str, Any] | None = None) -> list[str]:
@@ -463,11 +467,14 @@ async def accept_welink_message(context: WelinkInboundContext, event: WelinkInbo
 
 def _text_with_workspace_media(context: WelinkInboundContext, binding: WelinkBinding, event: WelinkInboundEvent) -> str:
     """Copy downloaded media into the office and hand the colleague a relative path."""
-    if not event.local_files:
+    if not event.local_files or not binding.reader_credential_dir:
         return event.text
     try:
+        incoming = Path(binding.reader_credential_dir).resolve() / "incoming"
+        if incoming.resolve() != incoming:
+            return event.text
         office = context.service.workspaces.ensure(binding.namespace_id, binding.agent_id)
-        placed = place_welink_media(office, event.message_id, event.local_files, event.text)
+        placed = place_welink_media(office, event.message_id, event.local_files, event.text, media_root=incoming)
     except Exception:
         logger.info("[Welink] media was not placed in the workspace")
         return event.text
@@ -485,7 +492,7 @@ def place_welink_media(
     media_root: Path | None = None,
 ) -> str:
     """Copy WeLink incoming files into ``office/incoming`` and rewrite their paths in ``text``."""
-    root = (media_root or (Path.home() / ".jiuwenswarm" / "welink")).resolve()
+    root = (media_root or (workspace_path() / "welink")).resolve()
     office_root = office.resolve()
     safe = re.sub(r"[^A-Za-z0-9._-]", "_", message_id)[:80] or "message"
     dest_dir = (office_root / "incoming" / safe).resolve()

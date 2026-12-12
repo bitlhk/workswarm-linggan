@@ -81,7 +81,7 @@ ALLOWED_ENV_TEMPLATES = {".env.example", ".env.template"}
 
 # app 载荷（app_payload=True）场景：私有根目录与生成的启动脚本一律剔除，
 # 大小写折叠比较（app 包发布到大小写不敏感的目标环境）。
-_APP_PRIVATE_ROOTS = {"data", ".git", ".jiuwenswarm", ".ssh", ".workswarm-app-release"}
+_APP_PRIVATE_ROOTS = {"data", ".git", ".jiuwenswarm", ".jiuwenswarm-linggan", ".ssh", ".workswarm-app-release"}
 _APP_GENERATED_SCRIPTS = {
     "scripts/start.ps1",
     "scripts/start.sh",

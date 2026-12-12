@@ -189,7 +189,8 @@ def _cleanup_browser_singleton_files(user_data_dir: str) -> None:
 
 def _dedicated_user_data_dir() -> str:
     """返回 jiuwenswarm 专用浏览器 user-data-dir（与用户日常浏览器隔离）。"""
-    return str(Path.home() / ".jiuwenswarm" / ".browser" / "user-data")
+    root = Path(os.getenv("JIUWENSWARM_DATA_DIR") or Path.home() / ".jiuwenswarm")
+    return str(root / ".browser" / "user-data")
 
 
 def _resolve_start_args(

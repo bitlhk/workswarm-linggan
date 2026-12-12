@@ -96,12 +96,9 @@ def _get_share_image_export_manager() -> ShareImageExportManager:
 
 
 def _get_user_workspace_dir() -> Path:
-    """Resolve the Web process workspace without importing the agent runtime."""
-    configured = os.getenv("JIUWENSWARM_DATA_DIR", "").strip()
-    if configured:
-        return Path(configured)
-    user_home = os.getenv("JIUWENSWARM_HOME", "").strip()
-    return (Path(user_home) if user_home else Path.home()) / ".jiuwenswarm"
+    from jiuwenswarm.common.workspace_paths import workspace_path
+
+    return workspace_path()
 
 
 #: Startup gate hint: splash candidates and appearance providers (Gateway S_09 section 4);
@@ -3937,13 +3934,6 @@ def main() -> None:
         if args.desktop_token is not None
         else os.getenv("JIUWENSWARM_DESKTOP_TOKEN", "")
     ).strip()
-    if desktop_token:
-        try:
-            from jiuwenswarm.server.runtime.extension_package_manager import retire_desktop_audit_viewer
-
-            retire_desktop_audit_viewer()
-        except Exception:
-            logger.warning("Could not retire the legacy UAG audit viewer package")
     _ConfiguredHandler.desktop_token = desktop_token
     _ConfiguredHandler.desktop_cookie_name = f"__wsdt{args.port}"
     _ConfiguredHandler.project_root = project_root

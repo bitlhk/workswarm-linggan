@@ -17,6 +17,7 @@ test('complete production entry loads and registers application shutdown', async
   Object.assign(host, {
     isPackaged: false,
     commandLine: { appendSwitch: (key, value) => switches.set(key, value) },
+    setAppUserModelId() {},
     requestSingleInstanceLock: () => true,
     whenReady: () => ({ then: callback => { readyCallback = callback; } }),
   });
@@ -163,7 +164,7 @@ test('failed installer spawn does not poison a later normal quit', async t => {
   let prompts = 0;
   const context = vm.createContext({
     target: 'new-installer.exe', updateShutdownReceipt: null, process: { env: {}, execPath: 'desktop', pid: 1 },
-    app: { getPath: () => root }, path, sessionPorts: {}, createShutdownReceipt,
+    userWorkspaceDir: () => root, path, sessionPorts: {}, createShutdownReceipt,
     completeShutdownReceipt,
     canUseBackendUpdateHelper: () => true, backendExecutable: () => 'backend', serviceWorkingDirectory: () => root,
     spawn: () => helper, console: { error() {} },

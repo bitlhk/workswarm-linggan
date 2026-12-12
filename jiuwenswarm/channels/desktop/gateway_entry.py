@@ -17,7 +17,7 @@ def main() -> None:
     prepare_local_gateway_config(env)
     os.environ.update(env)
 
-    from jiuwenswarm.server.gateway_entry import configure_release_updater
+    from jiuwenswarm.server.gateway_entry import configure_release_updater, configure_welink_workspace
     from jiuwenswarm.common.linggan_model_vendor import configure_model_vendor
 
     configure_model_vendor()
@@ -29,6 +29,7 @@ def main() -> None:
 
     from agent_gateway.app_gateway import main as gateway_main
 
+    configure_welink_workspace()
     gateway_main()
 
 

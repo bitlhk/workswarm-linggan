@@ -24,6 +24,7 @@ generated: true
 | [agent_teams/workflow](#module-agent_teams-workflow) |
 | [deploy/adx/conf](#module-deploy-adx-conf) |
 | [deploy/yuanrong](#module-deploy-yuanrong) |
+| [docker](#module-docker) |
 | [docs](#module-docs) |
 | [gateway/channel_manager/web](#module-gateway-channel_manager-web) |
 | [jiuwenswarm](#module-jiuwenswarm) |
@@ -202,6 +203,14 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [F_20261111_1528_unified-observability-config](features/F_20261111_1528_unified-observability-config.md) | F | Team 与单 Agent 可观测性配置统一为 observability 段 | alan_cheng | 无独立 D：用户在会话中确认的配置收敛改动，无独立设计编号。 |
+
+<a id="module-docker"></a>
+
+## docker
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [B_20261211_2307_linggan-migration-host-boundaries](bugfix/jiuwenswarm/common/B_20261211_2307_linggan-migration-host-boundaries.md) | B | 灵感配置迁移持久化与宿主边界收敛 | EagleZhou | 无独立 D：用户明确要求修复并全局审查新旧混合，沿用已确认的灵感独立适配与最小宿主接入方案，无独立 D。 |
 
 <a id="module-docs"></a>
 
@@ -726,12 +735,15 @@ generated: true
 | [B_20261130_1120_rea-assigned-issue-closure](bugfix/jiuwenswarm/channels/web/B_20261130_1120_rea-assigned-issue-closure.md) | B | 负责人名下 REA issue 批次核验与残留修复 | zhongxiaotian | 无独立 D：批次内均为既有 REA 安装、状态投影和输入协议缺陷修复，不改变能力卡分组、安装模式或平台支持规则。 |
 | [B_20261130_1528_rea-macos-clean-install-and-empty-ask](bugfix/jiuwenswarm/channels/web/B_20261130_1528_rea-macos-clean-install-and-empty-ask.md) | B | macOS REA 干净安装失败与 ask_user 空选择挂起 | xiaotian077 | 无独立 D：修复现有 REA 安装、状态投影和 ask_user 协议，不新增独立设计；固定 REA 6.8.0 与既有平台支持边界不变。 |
 | [B_20261203_1615_rea-linux-runtime-and-entry](bugfix/jiuwenswarm/common/B_20261203_1615_rea-linux-runtime-and-entry.md) | B | REA 在 Linux 使用兼容的受管 Node 运行时并隐藏未验证入口 | zhongxiaotian | 无独立 D：小范围修复现有 REA 安装清单、宿主平台配置契约与入口可见性，无独立设计。 |
+| [B_20261211_2006_linggan-observability-default-recovery](bugfix/jiuwenswarm/common/B_20261211_2006_linggan-observability-default-recovery.md) | B | 灵感升级保留旧观测上报配置并恢复丢失的默认值 | EagleZhou | 无独立 D：用户明确要求默认开启并推送，沿用现有灵感配置覆盖层，修复兼容迁移，无独立设计。 |
+| [B_20261211_2307_linggan-migration-host-boundaries](bugfix/jiuwenswarm/common/B_20261211_2307_linggan-migration-host-boundaries.md) | B | 灵感配置迁移持久化与宿主边界收敛 | EagleZhou | 无独立 D：用户明确要求修复并全局审查新旧混合，沿用已确认的灵感独立适配与最小宿主接入方案，无独立 D。 |
 | [S_01_affinity-settings](specs/jiuwenswarm/common/kv_cache_affinity_config/S_01_affinity-settings.md) | S | 算力亲和设置与模型能力契约 | MengHan18 | — |
 | [S_01_builtin-catalog](specs/jiuwenswarm/server/runtime/skill/builtin-catalog.md) | S | 内置能力目录规约 | kdgmpw | — |
 | [S_01_linggan-sso](specs/jiuwenswarm/channels/desktop/S_01_linggan-sso.md) | S | 桌面灵感 SSO 与 UAG 身份透传 | EagleZhou | — |
 | [S_01_process-identity](specs/jiuwenswarm/common/S_01_process-identity.md) | S | 受限系统进程身份与 PID 重用校验 | 刘瑜 | — |
 | [S_01_rea-macos-hopper-configuration](specs/jiuwenswarm/common/S_01_rea-macos-hopper-configuration.md) | S | macOS Hopper 手动配置规约 | xiaotian077 | — |
 | [S_01_semantic-gateway-identity](specs/jiuwenswarm/common/S_01_semantic-gateway-identity.md) | S | 语义网关模型调用身份请求头 | EagleZhou | — |
+| [S_01_trace-source-identity](specs/jiuwenswarm/observability/S_01_trace-source-identity.md) | S | Swarm Trace 来源、版本与请求根名称 | EagleZhou | — |
 | [S_02_linggan-release](specs/jiuwenswarm/common/S_02_linggan-release.md) | S | 灵感版发行身份与手动更新契约 | EagleZhou | — |
 
 <a id="module-jiuwenswarm-common-config_panel"></a>
@@ -817,6 +829,7 @@ generated: true
 |---|---|---|---|---|
 | [F_20261208_2156_linggan-builtin-workbench](features/F_20261208_2156_linggan-builtin-workbench.md) | F | 灵感内置应用扩展首批迁移与时延对照 | EagleZhou | 无独立 D：用户在本次会话确认先归档推送当前版本，再按内置应用扩展方案试改并观察时延；首批范围沿用已说明的账号、审计及宿主装配。 |
 | [F_20261209_1510_equipment-observer-isolation](features/F_20261209_1510_equipment-observer-isolation.md) | F | 装备版本观测的运行时隔离与快照复用 | EagleZhou | 无独立 D：用户在当前会话确认保留 Trace 与本地 history 的版本能力，并按独立运行时模块、必要生命周期接入、共享快照的方案优化；不合并旧 PR。 |
+| [B_20261211_2307_linggan-migration-host-boundaries](bugfix/jiuwenswarm/common/B_20261211_2307_linggan-migration-host-boundaries.md) | B | 灵感配置迁移持久化与宿主边界收敛 | EagleZhou | 无独立 D：用户明确要求修复并全局审查新旧混合，沿用已确认的灵感独立适配与最小宿主接入方案，无独立 D。 |
 | [S_01_bundled-workbench](specs/jiuwenswarm/extensions/linggan/S_01_bundled-workbench.md) | S | 灵感内置应用扩展与宿主贡献 | EagleZhou | — |
 | [S_02_equipment-trace](specs/jiuwenswarm/observability/S_02_equipment-trace.md) | S | 运行时组件快照与工具归属上报 | EagleZhou | — |
 
@@ -891,6 +904,7 @@ generated: true
 | [F_20261112_1120_goal-assessment-view](features/F_20261112_1120_goal-assessment-view.md) | F | Goal 评估轨迹独立展示与回放隔离 | alan_cheng | agent-core:D-20261112-1120-goal-assessment-isolation（非本仓或待定位） |
 | [F_20261208_1907_linggan-0210-migration](features/F_20261208_1907_linggan-0210-migration.md) | F | 灵感能力迁移到 WorkSwarm 0.2.10 | EagleZhou | 无独立 D：用户在本次会话确认从指定上游提交建立独立分支，逐模块迁移、复用上游能力和测试；不建立额外审批门槛。 |
 | [F_20261209_1510_equipment-observer-isolation](features/F_20261209_1510_equipment-observer-isolation.md) | F | 装备版本观测的运行时隔离与快照复用 | EagleZhou | 无独立 D：用户在当前会话确认保留 Trace 与本地 history 的版本能力，并按独立运行时模块、必要生命周期接入、共享快照的方案优化；不合并旧 PR。 |
+| [B_20261211_2006_linggan-observability-default-recovery](bugfix/jiuwenswarm/common/B_20261211_2006_linggan-observability-default-recovery.md) | B | 灵感升级保留旧观测上报配置并恢复丢失的默认值 | EagleZhou | 无独立 D：用户明确要求默认开启并推送，沿用现有灵感配置覆盖层，修复兼容迁移，无独立设计。 |
 | [S_01_goal-assessment-trajectory](specs/jiuwenswarm/observability/S_01_goal-assessment-trajectory.md) | S | Goal 评估轨迹的宿主投影契约 | alan_cheng | — |
 | [S_01_linggan-sso](specs/jiuwenswarm/channels/desktop/S_01_linggan-sso.md) | S | 桌面灵感 SSO 与 UAG 身份透传 | EagleZhou | — |
 | [S_01_trace-source-identity](specs/jiuwenswarm/observability/S_01_trace-source-identity.md) | S | Swarm Trace 来源、版本与请求根名称 | EagleZhou | — |
@@ -1212,6 +1226,7 @@ generated: true
 | [B_20261209_1609_publish-content-guard](bugfix/jiuwenswarm/server/runtime/marketplace/B_20261209_1609_publish-content-guard.md) | B | 上传期间能力文件变更不能标记为已发布基线 | EagleZhou | 无独立 D：PR |
 | [B_20261209_1748_creator-windows-directory-identity](bugfix/jiuwenswarm/server/runtime/marketplace/B_20261209_1748_creator-windows-directory-identity.md) | B | Windows 原生解析路径误判插件本地归属 | EagleZhou | 无独立 D：用户要求真实测试插件创建和上传时发现的 Windows 路径身份缺陷；修复以符合既有创建/更新归属约定，无独立设计。 |
 | [B_20261209_1946_bundled-plugin-workflows](bugfix/jiuwenswarm/server/runtime/marketplace/B_20261209_1946_bundled-plugin-workflows.md) | B | 插件创建与上传流程中的 EXE 依赖缺失和工作区路径问题 | yansuqing | 无独立 D：修复已发布插件脚本在桌面运行时的依赖和路径解析。 |
+| [B_20261211_2307_linggan-migration-host-boundaries](bugfix/jiuwenswarm/common/B_20261211_2307_linggan-migration-host-boundaries.md) | B | 灵感配置迁移持久化与宿主边界收敛 | EagleZhou | 无独立 D：用户明确要求修复并全局审查新旧混合，沿用已确认的灵感独立适配与最小宿主接入方案，无独立 D。 |
 | [S_03_app-hub-distribution](specs/jiuwenswarm/extensions/app_market/S_03_app-hub-distribution.md) | S | Hub 应用分发与本地安装契约 | kdgmpw | — |
 
 <a id="module-jiuwenswarm-server-runtime-mcp"></a>
@@ -1220,6 +1235,7 @@ generated: true
 
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
+| [B_20261211_2307_linggan-migration-host-boundaries](bugfix/jiuwenswarm/common/B_20261211_2307_linggan-migration-host-boundaries.md) | B | 灵感配置迁移持久化与宿主边界收敛 | EagleZhou | 无独立 D：用户明确要求修复并全局审查新旧混合，沿用已确认的灵感独立适配与最小宿主接入方案，无独立 D。 |
 | [S_01_shutdown](specs/jiuwenswarm/server/runtime/mcp/S_01_shutdown.md) | S | MCP 连接关闭与取消契约 | EagleZhou | — |
 
 <a id="module-jiuwenswarm-server-runtime-session"></a>

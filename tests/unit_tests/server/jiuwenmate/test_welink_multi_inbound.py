@@ -53,7 +53,8 @@ def event(agent="a", **changes):
 
 
 def test_payload_round_trip_keeps_verified_mention_and_catchup_boundary():
-    original = event(mentioned=True, first_observation=True, visible_from=NOW-timedelta(minutes=2))
+    original = event(mentioned=True, first_observation=True, visible_from=NOW-timedelta(minutes=2),
+                     local_files=("first.jpg", "second.jpg"))
     assert inbound.WelinkInboundEvent.from_payload(original.to_payload()) == original
     assert not inbound.WelinkInboundEvent.from_payload(event().to_payload()).mentioned
 
@@ -89,6 +90,99 @@ async def test_private_chat_opens_a_direct_request_for_that_colleague(fanout):
     echo = event(chat_type="p2p", chat_id="p2p:person", message_id="dm2", sender_kind="agent")
     assert (await inbound.accept_welink_message(fanout, echo)).value == "handled"
     assert fanout.agent_manager.scheduler.accept.call_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("chat_type", ["p2p", "group"])
+async def test_reused_reader_only_copies_its_incoming_files(fanout, tmp_path, monkeypatch, chat_type):
+    workspace = tmp_path / "custom-instance"
+    monkeypatch.setenv("JIUWENSWARM_DATA_DIR", str(workspace))
+    reader = tmp_path / ".jiuwenswarm" / "welink" / "shared-reader"
+    settings = config()
+    settings["channels"]["welink"]["reader_credential_dir"] = str(reader)
+    binding = next(item for item in inbound.configured_welink_bindings(settings) if item.agent_id == "a")
+    monkeypatch.setattr(inbound, "welink_binding_for_agent", lambda agent: binding if agent == "a" else None)
+    office = workspace / "office"
+    office.mkdir(parents=True)
+    fanout.service.workspaces = SimpleNamespace(ensure=lambda namespace, agent: office)
+
+    image = reader / "incoming" / "m1" / "image.jpg"
+    other = workspace / "welink" / "other-reader" / "incoming" / "m1" / "other.jpg"
+    credentials = reader / "credentials.json"
+    for source in (image, other, credentials):
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(source.name.encode())
+    files = tuple(str(source) for source in (image, other, credentials))
+    message = event(chat_type=chat_type, local_files=files, text="\n".join(files))
+
+    assert (await inbound.accept_welink_message(fanout, message)).value == "handled"
+    request = fanout.agent_manager.scheduler.accept.call_args.kwargs["request_input"]
+    assert request.text == message.text.replace(str(image), "incoming/m1/image.jpg")
+    received = office / "incoming" / "m1"
+    assert [item.name for item in received.iterdir()] == ["image.jpg"]
+    assert (received / "image.jpg").read_bytes() == image.read_bytes()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("chat_type", ["p2p", "group"])
+async def test_gateway_forwards_downloaded_file_to_agentserver(fanout, tmp_path, monkeypatch, chat_type):
+    import asyncio
+    import json
+    from functools import partial
+
+    from agent_gateway.channel_manager.im_platforms.welink import facts, welink_connect
+    from agent_gateway.message_handler.message_handler import MessageHandler
+    from jiuwenswarm.server import agent_ws_server, gateway_entry
+
+    reader = tmp_path / "saved-reader"
+    settings = config()
+    settings["channels"]["welink"]["reader_credential_dir"] = str(reader)
+    binding = inbound.configured_welink_bindings(settings)[0]
+    monkeypatch.setattr(inbound, "welink_binding_for_agent", lambda agent: binding if agent == binding.agent_id else None)
+    office = tmp_path / "office"
+    office.mkdir()
+    fanout.service.workspaces = SimpleNamespace(ensure=lambda namespace, agent: office)
+    monkeypatch.setattr(facts, "credential_dir_for", facts.credential_dir_for)
+    monkeypatch.setattr(facts.WelinkInboundEvent, "to_payload", facts.WelinkInboundEvent.to_payload)
+    gateway_entry.configure_welink_workspace()
+
+    channel = welink_connect.WelinkChannel(welink_connect.WelinkConfig(
+        account=binding.account, agent_id=binding.agent_id, assistant_credential_id=binding.assistant_credential_id,
+        reader_credential_dir=str(reader),
+    ), router=None)
+
+    def download(link, output_dir, access_code):
+        output_dir.mkdir(parents=True)
+        (output_dir / "image.jpg").write_bytes(b"test image")
+        return SimpleNamespace(ok=True)
+
+    monkeypatch.setattr(channel._cli, "download_share_link", download)
+    ack = SimpleNamespace(ok=True, payload={"disposition": "handled"})
+    client = SimpleNamespace(send_request=AsyncMock(return_value=ack))
+    handler = partial(MessageHandler.handle_persistent_welink_event, SimpleNamespace(agent_client=client))
+    channel.set_inbound_handler(handler)
+    message = welink_connect.WelinkHistoryMessage(
+        message_id="m1", group_id="p2p:person" if chat_type == "p2p" else "g", sender_id="person",
+        sender_name="Person", text="Inspect the image", received_at=NOW.isoformat(),
+        media=(welink_connect.WelinkMedia(kind="image", name="image.jpg", url="https://clouddrive.huawei.com/f/test"),),
+    )
+    assert await channel._deliver(message, direct=chat_type == "p2p")
+
+    envelope = client.send_request.await_args.args[0]
+    wire = json.loads(json.dumps(envelope.to_dict()))
+    request = agent_ws_server.e2a_to_agent_request(agent_ws_server.E2AEnvelope.from_dict(wire))
+    source = reader / "incoming" / "m1" / "image.jpg"
+    assert request.params["event"].get("local_files", []) == [str(source)]
+    assert request.params["event"]["chat_type"] == chat_type
+    assert request.req_method.value == "jiuwenmate.welink.inbound"
+    receiver = SimpleNamespace(accept_welink_message=partial(inbound.accept_welink_message, fanout))
+    server = SimpleNamespace(_ensure_persistent_group_fanout=AsyncMock(return_value=receiver))
+    await agent_ws_server.AgentWebSocketServer._handle_welink_inbound(server, AsyncMock(), request, asyncio.Lock())
+
+    received = fanout.agent_manager.scheduler.accept.await_args.kwargs["request_input"]
+    assert received.text == request.params["event"]["text"].replace(str(source), "incoming/m1/image.jpg")
+    assert "incoming/m1/image.jpg" in received.text
+    assert (office / "incoming" / "m1" / "image.jpg").read_bytes() == b"test image"
 
 
 @pytest.mark.asyncio

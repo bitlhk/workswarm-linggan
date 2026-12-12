@@ -2,6 +2,9 @@
   "name": "jiuwenswarm-electron",
   "version": "0.2.5.beta1",
   "private": true,
+  "productName": "WorkSwarm 灵感版",
+  "workspaceDirName": ".jiuwenswarm-linggan",
+  "appId": "com.workswarm.desktop.linggan",
   "description": "Electron desktop shell for JiuwenSwarm",
   "main": "main.cjs",
   "scripts": {

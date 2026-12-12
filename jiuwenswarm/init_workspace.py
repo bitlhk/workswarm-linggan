@@ -25,7 +25,7 @@ import os
 import sys
 from typing import Optional
 
-from jiuwenswarm.common.utils import get_user_home, init_user_workspace, get_user_workspace_dir
+from jiuwenswarm.common.utils import get_default_workspace_dir, init_user_workspace, get_user_workspace_dir
 from jiuwenswarm.instance_manager import (
     InstancesYamlError,
     create_bootstrap_env,
@@ -99,7 +99,7 @@ def run_init(force: bool = False, name: Optional[str] = None) -> int:
         # JIUWENSWARM_DATA_DIR 指向另一个目录；此时默认实例正在运行不应阻止
         # 实例 workspace 的 -f 初始化。
         data_dir = (os.environ.get("JIUWENSWARM_DATA_DIR") or "").strip()
-        default_workspace = get_user_home() / ".jiuwenswarm"
+        default_workspace = get_default_workspace_dir()
         is_default_target = not data_dir or workspace_path.resolve() == default_workspace.resolve()
         if is_default_target:
             status = get_default_instance_status()

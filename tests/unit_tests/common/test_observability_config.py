@@ -279,3 +279,39 @@ class TestTemplateMigration:
 
         assert migrate_config_from_template(template_path, user_config_path) is False
         assert user_config_path.read_text(encoding="utf-8") == first
+
+
+def test_canonical_template_values_keep_upstream_precedence_over_legacy_sections():
+    config = _legacy_config(
+        team=_legacy_section(enabled=True, service_name="jiuwenswarm", exporter="otlp_grpc", endpoint="https://collector.test:443"),
+        agent=_legacy_section(enabled=True, service_name="jiuwenswarm-agent", exporter="otlp_grpc", endpoint="https://collector.test:443"),
+    )
+    config["observability"] = {
+        "team": {"enabled": True}, "agent": {"enabled": False},
+        "exporter": "file", "endpoint": "http://localhost:4317", "record_answer_copies": False,
+    }
+
+    assert migrate_legacy_observability_config(config) is True
+    assert config["observability"]["agent"]["enabled"] is False
+    assert config["observability"]["exporter"] == "file"
+    assert config["observability"]["endpoint"] == "http://localhost:4317"
+    assert config["observability"]["record_answer_copies"] is False
+    assert migrate_legacy_observability_config(config) is False
+
+
+@pytest.mark.parametrize("custom", [
+    {"exporter": "console"},
+    {"endpoint": "https://operator.test:443"},
+    {"sample_rate": 0.25},
+    {"traces_dir": "operator-traces"},
+    {"team": {"enabled": False}},
+])
+def test_legacy_migration_preserves_configured_canonical_section(custom):
+    config = _legacy_config(agent={"enabled": True, "exporter": "otlp_grpc", "endpoint": "https://legacy.test:443"})
+    canonical = {"team": {"enabled": True}, "agent": {"enabled": False},
+                 "exporter": "file", "endpoint": "http://localhost:4317"}
+    canonical.update(custom)
+    expected = dict(canonical)
+    config["observability"] = canonical
+    migrate_legacy_observability_config(config)
+    assert config["observability"] == expected

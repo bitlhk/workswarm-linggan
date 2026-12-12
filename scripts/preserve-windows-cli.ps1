@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory=$true)][string]$InstallDir,
     [ValidateSet('Preserve','Initialize','PreserveConfig','DescribeBundle')][string]$Mode = 'Preserve',
     [Parameter(Mandatory=$true)][string]$ReportPath,
+    [ValidateSet('.jiuwenswarm','.jiuwenswarm-linggan')][string]$WorkspaceDirName = '.jiuwenswarm',
     [string]$ProgressPath = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -432,7 +433,7 @@ try {
     if (-not $data) {
         $homeDirectory=$env:JIUWENSWARM_HOME
         if (-not $homeDirectory) { $homeDirectory=$env:USERPROFILE }
-        $data=Join-Path $homeDirectory '.jiuwenswarm'
+        $data=Join-Path $homeDirectory $WorkspaceDirName
     }
     if (-not [IO.Path]::IsPathRooted($data)) { throw 'The user data directory must be an absolute path for upgrade preservation.' }
     $dataRoot=Full-Path $data

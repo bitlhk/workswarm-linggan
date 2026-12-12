@@ -23,7 +23,14 @@ def test_mainline_merge_keeps_independent_edition_version(tmp_path, monkeypatch)
     assert config.dmg_filename == "WorkSwarm-0.3.0-linggan-0.0.2-macos-arm64.dmg"
     monkeypatch.setattr(build_config.platform, "machine", lambda: "x86_64")
     assert config.dmg_filename.endswith("-macos-x64.dmg")
-    assert config.app_bundle_name == "WorkSwarm.app"
+    assert config.app_bundle_name == "WorkSwarm 灵感版.app"
+    assert config.bundle_identifier == "com.workswarm.desktop.linggan"
+    dev_manifest = json.loads(
+        (build_config.PROJECT_ROOT / "jiuwenswarm/channels/desktop/electron/package.json").read_text(encoding="utf-8")
+    )
+    assert dev_manifest["appId"] == config.bundle_identifier
+    assert dev_manifest["productName"] == config.desktop_display_name
+    assert dev_manifest["workspaceDirName"] == config.workspace_dir_name == ".jiuwenswarm-linggan"
     assert config.executable_name_windows == "workswarm.exe"
 
 

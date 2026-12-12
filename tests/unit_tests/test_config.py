@@ -69,7 +69,7 @@ def test_fresh_workspace_init_does_not_create_logs_in_working_directory(tmp_path
             "JIUWENSWARM_RUNTIME_PROFILE": "",
             "PYTHONPATH": str(repo_root),
         },
-        stdin=subprocess.DEVNULL,
+        input=b"",
         capture_output=True,
         timeout=30,
     )
@@ -224,7 +224,7 @@ def test_current_symphony_configuration_is_not_rewritten_or_backed_up(tmp_path, 
 def test_config_refreshes_same_version_build_date_and_preserves_user_values(tmp_path, monkeypatch):
     from jiuwenswarm.common import version
 
-    monkeypatch.setattr(version, "get_runtime_version", lambda: "0.2.8.dev20261026")
+    monkeypatch.setattr(version, "get_runtime_release_version", lambda: "0.2.8.dev20261026")
     monkeypatch.setattr(version, "get_runtime_build_date", lambda: "2026-10-26")
     template = tmp_path / "template.yaml"
     config = tmp_path / "config.yaml"
@@ -325,7 +325,9 @@ def test_extension_migration_preserves_null_when_dotenv_changes_in_child(tmp_pat
 
     if launch != "instance-dotenv":
         if launch == "--name":
-            registry = tmp_path / ".jiuwenswarm" / "instances.yaml"
+            from jiuwenswarm.common.workspace_paths import default_workspace
+
+            registry = default_workspace(tmp_path) / "instances.yaml"
             registry.parent.mkdir()
             registry.write_text(yaml.safe_dump({"instances": {"duplex": {"workspace": str(workspace)}}}), encoding="utf-8")
         argument = "duplex" if launch == "--name" else str(dotenv_path)
@@ -1606,7 +1608,7 @@ class TestConfigFunctions:
     ):
         monkeypatch.delenv("EVOLUTION_AUTO_SCAN", raising=False)
         monkeypatch.delenv("EVOLUTION_AUTO_SAVE", raising=False)
-        monkeypatch.setattr("jiuwenswarm.common.version.get_runtime_version", lambda: "0.2.8b1")
+        monkeypatch.setattr("jiuwenswarm.common.version.get_runtime_release_version", lambda: "0.2.8b1")
         monkeypatch.setattr("jiuwenswarm.common.version.get_runtime_build_date", lambda: "2026-10-26")
         template_path = tmp_path / "template.yaml"
         user_config_path = tmp_path / "config.yaml"
@@ -1796,7 +1798,7 @@ react:
     ):
         from jiuwenswarm.common.utils import ensure_config_migrated_from_template
 
-        monkeypatch.setattr("jiuwenswarm.common.version.get_runtime_version", lambda: "0.2.8b1")
+        monkeypatch.setattr("jiuwenswarm.common.version.get_runtime_release_version", lambda: "0.2.8b1")
         monkeypatch.setattr("jiuwenswarm.common.version.get_runtime_build_date", lambda: "2026-10-26")
         template_path = tmp_path / "template.yaml"
         template_path.write_text(
@@ -2771,6 +2773,7 @@ channels:
         assert f'push_id: "{token}"' not in text
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX mode bits are not supported on Windows')
 @pytest.mark.parametrize('mode', [0o600, 0o640])
 def test_agentos_config_updates_keep_the_prepared_mode(tmp_path, monkeypatch, mode):
     from jiuwenswarm.common.config import dump_yaml_round_trip

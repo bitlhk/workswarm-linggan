@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from jiuwenswarm.common.workspace_paths import workspace_path
+
 logger = logging.getLogger(__name__)
 
 from openjiuwen.core.foundation.tool import Tool
@@ -78,7 +80,7 @@ def resolve_office_image(office: Path, raw: str, *, media_root: Path | None = No
         return value
 
     office_root = office.resolve()
-    cache = (media_root or (Path.home() / ".jiuwenswarm" / "welink")).resolve()
+    cache = (media_root or (workspace_path() / "welink")).resolve()
     candidate = Path(value)
     if not candidate.is_absolute():
         normalized = value.replace("\\", "/")

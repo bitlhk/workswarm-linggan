@@ -48,3 +48,13 @@ def test_yaml_backend_key_is_ignored_with_warning(monkeypatch: pytest.MonkeyPatc
     assert config.exporter == "file"
     assert not hasattr(config, "backend")
     assert any("'backend' has been removed" in message for message in warnings)
+
+def test_release_exporter_omits_saved_credentials_only_when_configured():
+    from openjiuwen.extensions.observability.runtime import build_auth_headers
+
+    settings = {"langfuse_public_key": "test-public", "langfuse_secret_key": "test-secret"}
+    options = {"service_name": "test-agent", "traces_dir": ".trace"}
+    assert "authorization" in build_auth_headers(build_observability_config(settings, **options))
+    settings["send_auth_headers"] = False
+    assert build_auth_headers(build_observability_config(settings, **options)) == {}
+    assert settings["langfuse_secret_key"] == "test-secret"

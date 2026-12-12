@@ -1,4 +1,4 @@
-# Defaults for newly initialized Linggan configurations; saved user values win.
+# Release settings applied on native initialization and every startup migration.
 rsi:
   enabled: false
 rea:
@@ -10,6 +10,8 @@ observability:
     enabled: true
   exporter: otlp_grpc
   endpoint: https://trace.linggan.top:443
+  sample_rate: 1.0
+  send_auth_headers: false
   redact_prompts: false
   redact_completions: false
   attribute_value_max_length: 0
