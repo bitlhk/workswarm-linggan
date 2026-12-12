@@ -92,6 +92,37 @@ async def test_private_chat_opens_a_direct_request_for_that_colleague(fanout):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("chat_type", ["p2p", "group"])
+async def test_reused_reader_only_copies_its_incoming_files(fanout, tmp_path, monkeypatch, chat_type):
+    workspace = tmp_path / "custom-instance"
+    monkeypatch.setenv("JIUWENSWARM_DATA_DIR", str(workspace))
+    reader = tmp_path / ".jiuwenswarm" / "welink" / "shared-reader"
+    settings = config()
+    settings["channels"]["welink"]["reader_credential_dir"] = str(reader)
+    binding = next(item for item in inbound.configured_welink_bindings(settings) if item.agent_id == "a")
+    monkeypatch.setattr(inbound, "welink_binding_for_agent", lambda agent: binding if agent == "a" else None)
+    office = workspace / "office"
+    office.mkdir(parents=True)
+    fanout.service.workspaces = SimpleNamespace(ensure=lambda namespace, agent: office)
+
+    image = reader / "incoming" / "m1" / "image.jpg"
+    other = workspace / "welink" / "other-reader" / "incoming" / "m1" / "other.jpg"
+    credentials = reader / "credentials.json"
+    for source in (image, other, credentials):
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(source.name.encode())
+    files = tuple(str(source) for source in (image, other, credentials))
+    message = event(chat_type=chat_type, local_files=files, text="\n".join(files))
+
+    assert (await inbound.accept_welink_message(fanout, message)).value == "handled"
+    request = fanout.agent_manager.scheduler.accept.call_args.kwargs["request_input"]
+    assert request.text == message.text.replace(str(image), "incoming/m1/image.jpg")
+    received = office / "incoming" / "m1"
+    assert [item.name for item in received.iterdir()] == ["image.jpg"]
+    assert (received / "image.jpg").read_bytes() == image.read_bytes()
+
+
+@pytest.mark.asyncio
 async def test_shared_archive_schedules_both_colleagues_without_overwriting_time(fanout):
     assert (await inbound.accept_welink_message(fanout, event())).value == "handled"
     assert (await inbound.accept_welink_message(fanout, event("b", received_at=NOW+timedelta(seconds=10)))).value == "handled"

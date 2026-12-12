@@ -464,11 +464,14 @@ async def accept_welink_message(context: WelinkInboundContext, event: WelinkInbo
 
 def _text_with_workspace_media(context: WelinkInboundContext, binding: WelinkBinding, event: WelinkInboundEvent) -> str:
     """Copy downloaded media into the office and hand the colleague a relative path."""
-    if not event.local_files:
+    if not event.local_files or not binding.reader_credential_dir:
         return event.text
     try:
+        incoming = Path(binding.reader_credential_dir).resolve() / "incoming"
+        if incoming.resolve() != incoming:
+            return event.text
         office = context.service.workspaces.ensure(binding.namespace_id, binding.agent_id)
-        placed = place_welink_media(office, event.message_id, event.local_files, event.text)
+        placed = place_welink_media(office, event.message_id, event.local_files, event.text, media_root=incoming)
     except Exception:
         logger.info("[Welink] media was not placed in the workspace")
         return event.text

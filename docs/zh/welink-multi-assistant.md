@@ -4,7 +4,7 @@
 
 ## 配置和使用
 
-灵感版首次扫码时，临时登录目录和共享阅读凭据都位于当前工作区的 `welink/` 下。默认工作区为 `~/.jiuwenswarm-linggan`，设置 `JIUWENSWARM_DATA_DIR` 后使用指定目录。
+灵感版首次扫码时，临时登录目录和共享阅读凭据都位于当前工作区的 `welink/` 下。默认工作区为 `~/.jiuwenswarm-linggan`，设置 `JIUWENSWARM_DATA_DIR` 后使用指定目录。复用已有登录时，私聊和群聊都从绑定配置中 `reader_credential_dir` 的 `incoming/` 子目录接收附件。
 
 1. 在第一位同事的渠道页登录阅读账号，创建助手或填写 AK/SK。
 2. 为第二位同事绑定另一套助手凭证，复用已有阅读登录。
