@@ -7,11 +7,42 @@ from pathlib import Path
 import runpy
 import subprocess
 import sys
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from jiuwenswarm.server.runtime.marketplace import plugin_editing as editing
+
+
+@pytest.mark.asyncio
+async def test_creator_runs_with_worker_python_outside_the_repo(tmp_path, monkeypatch):
+    from jiuwenswarm.server.supervisor import worker_process
+
+    data = tmp_path / "plugin workspace"
+    data.mkdir()
+    monkeypatch.setenv("JIUWENSWARM_DATA_DIR", str(data))
+    monkeypatch.setenv("JIUWENSWARM_EXECUTABLE", "stale-parent-path")
+    script = Path(__file__).resolve().parents[4] / (
+        "jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/"
+        "references/capabilities/plugin-creator/scripts/init_plugin.py"
+    )
+    probe = (
+        "import os, subprocess, sys\n"
+        "sys.stdin.buffer.read()\n"
+        "runtime = os.environ['JIUWENSWARM_EXECUTABLE']\n"
+        "assert runtime == sys.executable\n"
+        "subprocess.run([runtime, sys.argv[1], 'runtime-probe'], cwd=os.environ['JIUWENSWARM_DATA_DIR'], check=True)"
+    )
+    command = Mock(return_value=[sys.executable, "-c", probe, str(script)])
+    monkeypatch.setattr(worker_process, "build_worker_command", command)
+    worker = worker_process.WorkerProcess(str(tmp_path / "worker.pipe"), host="127.0.0.1", port=0)
+    try:
+        await worker.spawn()
+        assert await worker.wait(timeout=30) == 0, worker.stderr_path.read_text(encoding="utf-8", errors="replace")
+    finally:
+        await worker.stop()
+    assert (data / "agent/workspace/plugins/plugin_packages/local/runtime-probe/manifest.json").is_file()
+    assert os.environ["JIUWENSWARM_EXECUTABLE"] == "stale-parent-path"
 
 
 def test_creator_scripts_register_in_the_host_workspace(tmp_path, monkeypatch):

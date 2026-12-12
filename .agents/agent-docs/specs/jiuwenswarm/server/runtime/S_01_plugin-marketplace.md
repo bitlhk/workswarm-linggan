@@ -21,6 +21,7 @@ files:
   - jiuwenswarm/channels/web/frontend/src/features/agentManagement/upload.ts
   - jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/LingganSquare.tsx
   - jiuwenswarm/channels/web/frontend/src/services/pluginPackagesApi.ts
+  - jiuwenswarm/server/supervisor/worker_process.py
   - jiuwenswarm/server/runtime/marketplace/plugin_editing.py
   - jiuwenswarm/server/runtime/marketplace/linggan_plugin_publish.py
   - jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-uploader/SKILL.md
@@ -30,7 +31,7 @@ files:
 
 # 插件市场列表归属与操作契约
 
-最近修订日期：2026-12-12。
+最近修订日期：2026-12-13。
 
 ## 范围与事实源
 
@@ -78,6 +79,7 @@ files:
 
 ## 灵感版创建 Skill 的编辑目标
 
+- 本机工作进程通过 `JIUWENSWARM_EXECUTABLE` 为 `plugin-creator` 和 `plugin-uploader` 提供脚本入口。源码和 Wheel 使用启动服务的 `sys.executable`，保留虚拟环境路径。桌面版沿用内置后端。两项能力用绝对路径传递脚本，入口不可用时报告错误，不回退到系统 Python。
 - create/update 仍代表用户制作意图。create 在 init 后准备作者和发布元数据；update 在修改前调用 `prepare_plugin_edit`，返回最终可写目录、ID、`cloned` 和 `registrationMode`。
 - 作者 ID 与姓名从受保护的桌面身份桥接取得，使用当前登录用户 ID 和界面显示名，不要求用户填写。身份不可用不写文件。广场来源由市场 `origin.package/version` 定位，作者以在线目录为准；来源未知、作者缺失、查询失败或中途换号都不降级为原地更新。
 - 自己的 local 插件原地更新；其他作者的插件、只读内置插件或明确要求另存的目标复制至新 local 目录。没有平台来源但有本地作者 ID 的包也按账号比较；无作者标识的本地自定义包沿用本地更新。

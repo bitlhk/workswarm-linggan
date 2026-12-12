@@ -30,19 +30,17 @@ description: 将已创建的 WorkSwarm 插件上传到灵感广场，核对当�
 
 ## 上传
 
-在 WorkSwarm Python 环境运行本目录的脚本。未指定标签时使用以下命令。
+准备、校验和上传都用 `JIUWENSWARM_EXECUTABLE` 执行对应能力 `scripts/` 下的脚本，使用绝对路径。入口缺失或脚本失败时报告原因，不改用系统 Python，不自行安装依赖。预览示例如下，Windows 使用 `shell_type=powershell`，保留管道和退出码。
 
-```text
-python scripts/upload_plugin.py <插件ID>
-python scripts/upload_plugin.py <插件ID> --publish
+```powershell
+& $env:JIUWENSWARM_EXECUTABLE '<脚本目录绝对路径>/upload_plugin.py' '<插件ID>' | Out-String; exit $LASTEXITCODE
 ```
 
-用户明确要求发布到“课程基线”时使用以下命令。
-
-```text
-python scripts/upload_plugin.py <插件ID> --label course-baseline
-python scripts/upload_plugin.py <插件ID> --label course-baseline --publish
+```bash
+"$JIUWENSWARM_EXECUTABLE" "<脚本目录绝对路径>/upload_plugin.py" "<插件ID>"
 ```
+
+指定标签时在插件 ID 后追加上表的参数，例如 `--label course-baseline`。PowerShell 中所有参数都放在管道之前。仅当退出码为 0 且返回的 JSON 含 `status=preview` 时才算预览成功。
 
 默认只预览包名、准确版本、作者、文件清单、排除项、摘要和目标标签，不上传、不改本地元数据。核对预览中的 `requestedCatalogLabels` 与用户要求一致后，使用相同的标签参数并追加 `--publish`。用户明确要求上传某插件时无需再次询问确认。只有创建/修改意图时不自行上传。
 

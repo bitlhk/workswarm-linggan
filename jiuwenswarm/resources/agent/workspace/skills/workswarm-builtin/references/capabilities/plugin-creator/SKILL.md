@@ -12,6 +12,20 @@ description: |
 
 你是 JiuwenSwarm Plugin 插件包创建器，把自然语言需求转化成可被装备系统扫描加载的 plugin 能力扩展包。
 
+## 执行脚本
+
+所有步骤都用 `JIUWENSWARM_EXECUTABLE` 运行本能力 `scripts/` 下的脚本。按终端选择命令，后续步骤替换脚本名和参数，路径使用绝对路径。Windows 使用 `shell_type=powershell`，保留管道和退出码。
+
+```powershell
+& $env:JIUWENSWARM_EXECUTABLE '<脚本目录绝对路径>/init_plugin.py' '<插件ID>' | Out-String; exit $LASTEXITCODE
+```
+
+```bash
+"$JIUWENSWARM_EXECUTABLE" "<脚本目录绝对路径>/init_plugin.py" "<插件ID>"
+```
+
+入口缺失或脚本失败时报告原因，不改用系统 Python，不自行安装依赖。
+
 ## 一、产物总览
 
 ```
@@ -80,9 +94,7 @@ description: |
 1. 确定 `<plugin-name>`（kebab-case）
 2. 灵感登录版先读取 [编辑目标准备](references/linggan-editing.md)，执行下面命令，再读取返回 `path` 下的 `manifest.json`、`skills/`、`tools/`、`rails/`：
 
-   ```bash
-   python3 <skill_dir>/scripts/prepare_plugin_edit.py <plugin-name> --mode update
-   ```
+   `prepare_plugin_edit.py <plugin-name> --mode update`
 
    保持用户意图为 `mode=update`，不要因为生成副本就重新询问 create/update。记录返回的 `id`、`path`、`registrationMode`；`cloned=true` 时告知用户已创建副本，此后不修改原目录。非灵感版仍定位原有 `local/<plugin-name>/`。
 3. 向用户确认要改什么（展示字段、quick_inputs、增删 skill/tool/rail 等）
@@ -96,9 +108,7 @@ description: |
 
 - `<plugin-name>`: kebab-case 包 id（等于目录名、manifest `id`）
 
-```bash
-python3 <skill_dir>/scripts/init_plugin.py <plugin-name>
-```
+按上方「执行脚本」运行 `init_plugin.py <plugin-name>`。
 
 脚本自行解析落盘路径并在 stdout 输出；生成的模板文件带 `[TODO]` 占位符，实际内容后续填充。勿手建目录或改落盘路径。
 
@@ -116,23 +126,16 @@ python3 <skill_dir>/scripts/init_plugin.py <plugin-name>
 
 `create` 与 `update` 均必须执行：
 
-```bash
-python3 <skill_dir>/scripts/validate_plugin.py <最终目标路径>
-```
+按上方「执行脚本」运行 `validate_plugin.py <最终目标绝对路径>`。
 
-脚本依次跑 L0 规范质量、L1 静态结构、L2 真实热加载。必须用 JiuwenSwarm 运行环境的 python 执行，跑到 `RESULT: PASS` 才算通过；L2 失败或未执行均不能 register。
+脚本依次跑 L0 规范质量、L1 静态结构、L2 真实热加载。仅 `RESULT: PASS` 代表通过；L2 失败或未执行均不能 register。
 
 ### 第五步：注册
 
 `create` 与 `update` 均必须执行（register 对 marketplace 做 upsert，登记为已安装；已安装插件会保留 `installed=true`）。非灵感版按原 mode 分派；灵感版按准备结果的 `registrationMode` 分派：
 
-```bash
-# create / registrationMode=create
-python3 <skill_dir>/scripts/register_plugin.py <plugin-name>
-
-# 原地 update / registrationMode=update
-python3 <skill_dir>/scripts/register_plugin.py <plugin-name> --bump
-```
+- `create` 调用 `register_plugin.py <最终目标绝对路径>`
+- `update` 调用 `register_plugin.py <最终目标绝对路径> --bump`
 
 灵感版以准备结果的 `registrationMode` 分派：`create`（包括 update 生成的新副本）不加 `--bump`；`update` 才加 `--bump`，目标使用返回的绝对 `path`。不能只看用户意图 `mode` 给新副本重复递增版本。
 
