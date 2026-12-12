@@ -1003,7 +1003,14 @@ def _execution_process_environment() -> dict[str, str]:
         execution_environment_overlay,
     )
 
-    return apply_environment_overlay(os.environ, execution_environment_overlay())
+    env = apply_environment_overlay(os.environ, execution_environment_overlay())
+    # The session project root stays fixed when a command changes directories.
+    env.pop("JIUWENSWARM_SESSION_WORKSPACE", None)
+    if _context_workspace_root() is not None:
+        root = _context_project_root()
+        if root != get_agent_workspace_dir().resolve():
+            env["JIUWENSWARM_SESSION_WORKSPACE"] = str(root)
+    return env
 
 
 def _run_command_sync(

@@ -111,11 +111,7 @@
 
 ### 局部验证
 
-对每个新生成的 `.py` 做语法检查：
-
-```bash
-python -c "import ast; ast.parse(open(r'<file>', encoding='utf-8').read())"
-```
+对每个新生成的 `.py`，按[生成后自检](code-quality.md#生成后自检)使用 `JIUWENSWARM_EXECUTABLE` 检查语法。
 
 ---
 

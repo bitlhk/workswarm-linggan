@@ -255,6 +255,9 @@ class WorkerProcess:
             except OSError as exc:
                 logger.warning("[Supervisor] previous Worker diagnostic could not be cleared: %s", exc)
             worker_env = os.environ.copy()
+            # The desktop entry already supplies its bundled backend. Preserve the venv path in source runs.
+            if not getattr(sys, "frozen", False):
+                worker_env["JIUWENSWARM_EXECUTABLE"] = sys.executable
             worker_env["JIUWEN_WORKER_DIAGNOSTIC_PATH"] = str(self._diagnostic_path)
             worker_env[STDERR_LOG_ENV] = str(self._stderr_path.resolve())
             if self._recorder is not None:

@@ -25,10 +25,13 @@
 
 ## 生成后自检
 
-对每个新生成或修改的 `.py`：
+对每个新生成或修改的 `.py`，按主 Skill 的「执行脚本」给 `JIUWENSWARM_EXECUTABLE` 传入以下参数检查语法。
+
+```text
+-c "import ast, pathlib, sys; ast.parse(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))" "<文件绝对路径>"
+```
 
 ```bash
-python -c "import ast; ast.parse(open(r'<file>', encoding='utf-8').read())"
 ruff check <file>
 ruff format --check <file>
 ```

@@ -7,11 +7,42 @@ from pathlib import Path
 import runpy
 import subprocess
 import sys
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from jiuwenswarm.server.runtime.marketplace import plugin_editing as editing
+
+
+@pytest.mark.asyncio
+async def test_creator_runs_with_worker_python_outside_the_repo(tmp_path, monkeypatch):
+    from jiuwenswarm.server.supervisor import worker_process
+
+    data = tmp_path / "plugin workspace"
+    data.mkdir()
+    monkeypatch.setenv("JIUWENSWARM_DATA_DIR", str(data))
+    monkeypatch.setenv("JIUWENSWARM_EXECUTABLE", "stale-parent-path")
+    script = Path(__file__).resolve().parents[4] / (
+        "jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/"
+        "references/capabilities/plugin-creator/scripts/init_plugin.py"
+    )
+    probe = (
+        "import os, subprocess, sys\n"
+        "sys.stdin.buffer.read()\n"
+        "runtime = os.environ['JIUWENSWARM_EXECUTABLE']\n"
+        "assert runtime == sys.executable\n"
+        "subprocess.run([runtime, sys.argv[1], 'runtime-probe'], cwd=os.environ['JIUWENSWARM_DATA_DIR'], check=True)"
+    )
+    command = Mock(return_value=[sys.executable, "-c", probe, str(script)])
+    monkeypatch.setattr(worker_process, "build_worker_command", command)
+    worker = worker_process.WorkerProcess(str(tmp_path / "worker.pipe"), host="127.0.0.1", port=0)
+    try:
+        await worker.spawn()
+        assert await worker.wait(timeout=30) == 0, worker.stderr_path.read_text(encoding="utf-8", errors="replace")
+    finally:
+        await worker.stop()
+    assert (data / "agent/workspace/plugins/plugin_packages/local/runtime-probe/manifest.json").is_file()
+    assert os.environ["JIUWENSWARM_EXECUTABLE"] == "stale-parent-path"
 
 
 def test_creator_scripts_register_in_the_host_workspace(tmp_path, monkeypatch):
@@ -277,7 +308,10 @@ async def test_registration_preserves_source_origin_and_does_not_bump_a_copy(wor
 
 
 @pytest.mark.asyncio
-async def test_prepared_copy_loads_and_unloads_through_the_real_plugin_loader(workspace, tmp_path):
+@pytest.mark.parametrize("bound", [True, False])
+async def test_prepared_copy_loads_and_unloads_through_the_real_plugin_loader(workspace, tmp_path, monkeypatch, bound):
+    from jiuwenswarm.agents.harness.common.tools import command_tools
+
     root, entries, package = workspace
     package()
     result = await editing.prepare_plugin_edit("wealth", new_id="wealth-load-probe")
@@ -285,9 +319,21 @@ async def test_prepared_copy_loads_and_unloads_through_the_real_plugin_loader(wo
         "jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities"
         "/plugin-creator/scripts/validate_plugin_hot_load_worker.py"
     )
-    env = {key: value for key, value in os.environ.items() if not key.startswith("JIUWENSWARM_RECOVERY_")}
+    root = tmp_path / "session workspace"
+    root.mkdir()
+    scripts = tmp_path / "skill/scripts"
+    scripts.mkdir(parents=True)
+    monkeypatch.setenv("JIUWENSWARM_SESSION_WORKSPACE", str(tmp_path / "stale"))
+    monkeypatch.setattr(command_tools, "_context_workspace_root", lambda: root if bound else None)
+    monkeypatch.setattr(command_tools, "_context_project_root", lambda: root)
+    env = command_tools._execution_process_environment()
+    workspace_value = env.get("JIUWENSWARM_SESSION_WORKSPACE")
+    assert workspace_value == (str(root) if bound else None)
+    parent_value = os.environ["JIUWENSWARM_SESSION_WORKSPACE"]
+    assert parent_value == str(tmp_path / "stale")
+    env = {key: value for key, value in env.items() if not key.startswith("JIUWENSWARM_RECOVERY_")}
     env["JIUWENSWARM_DATA_DIR"] = str(tmp_path / "isolated-data")
-    completed = subprocess.run([sys.executable, str(worker), result["path"]], env=env,
+    completed = subprocess.run([sys.executable, str(worker), result["path"]], env=env, cwd=scripts,
                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     reports = []
     for line in completed.stdout.splitlines():
@@ -297,3 +343,5 @@ async def test_prepared_copy_loads_and_unloads_through_the_real_plugin_loader(wo
             continue
     assert completed.returncode == 0, completed.stderr[-1500:]
     assert reports and reports[-1]["status"] == "pass", reports
+    assert not list(scripts.iterdir())
+    assert bool(list((root / ".logs/plugin-creator").rglob("*.log"))) == bound

@@ -133,8 +133,31 @@ async def _smoke_rail_callbacks(
     return errors
 
 
+def _configure_validation_logs() -> None:
+    """Keep the loader's logs in the bound workspace, even when launched inside the Skill."""
+    from openjiuwen.core.common.logging.log_config import configure_log_config
+
+    workspace = Path(os.environ.get("JIUWENSWARM_SESSION_WORKSPACE", ""))
+    if workspace.is_absolute() and workspace.is_dir():
+        directory = workspace / ".logs" / "plugin-creator"
+        try:
+            if directory.resolve() == directory:
+                directory.mkdir(parents=True, exist_ok=True)
+                run_dir = tempfile.mkdtemp(prefix="validation-", dir=directory)
+                configure_log_config({"log_path": run_dir})
+                return
+        except (OSError, RuntimeError):
+            pass
+    configure_log_config({
+        "output": ["console"],
+        "interface_output": ["console"],
+        "performance_output": ["console"],
+    })
+
+
 async def _hot_load(pkg: Path) -> dict[str, Any]:
     try:
+        _configure_validation_logs()
         from openjiuwen.core.runner import Runner
         from openjiuwen.core.session.agent import create_agent_session
         from openjiuwen.core.single_agent.schema.agent_card import AgentCard
