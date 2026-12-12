@@ -1794,6 +1794,8 @@ def _migrate_local_gateway_extension_dirs(config_path: Path) -> None:
 
 def prepare_local_gateway_config(env: dict[str, str]) -> None:
     """Prepare the effective Gateway config for a local Swarm launcher."""
+    if not is_agentos_runtime() and not env.get("JIUWENSWARM_DATA_DIR"):
+        env["JIUWENSWARM_DATA_DIR"] = str(get_user_workspace_dir())
     key = _GATEWAY_CONFIG_DIR_ENV
     gateway_dir = get_gateway_config_dir(env=env)
     if env.get(key, "").strip():

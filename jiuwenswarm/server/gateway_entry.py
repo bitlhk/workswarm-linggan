@@ -18,6 +18,29 @@ def configure_release_updater() -> None:
     gateway_updater.UpdaterService = UpdaterService
 
 
+def configure_welink_workspace() -> None:
+    """Use Swarm's WeLink directory for local Linggan logins on Gateway 0.1.1."""
+    from importlib.metadata import PackageNotFoundError, version
+
+    from jiuwenswarm.common.agentos_runtime import is_agentos_runtime
+    from jiuwenswarm.common.linggan_release import release_identity
+
+    if is_agentos_runtime() or not release_identity():
+        return
+    try:
+        gateway_version = version("openjiuwen-agent-gateway")
+    except PackageNotFoundError:
+        return
+    if gateway_version != "0.1.1":
+        return
+
+    from agent_gateway.channel_manager.im_platforms.welink import facts
+    from jiuwenswarm.server.jiuwenmate.welink_inbound import credential_dir_for
+
+    # The login handlers look this up when staging and saving QR credentials.
+    facts.credential_dir_for = credential_dir_for
+
+
 def main() -> None:
     """Preserve gateway dotenv/bootstrap ordering before binding the updater."""
     from agent_gateway.app_gateway import main as gateway_main
@@ -25,6 +48,7 @@ def main() -> None:
 
     configure_model_vendor()
     configure_release_updater()
+    configure_welink_workspace()
     gateway_main()
 
 

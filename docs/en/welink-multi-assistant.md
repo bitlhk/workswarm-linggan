@@ -4,6 +4,8 @@ One employee reader login serves multiple colleague bindings. Each colleague own
 
 ## Setup
 
+On the first QR sign-in, the Linggan edition stores the pending login and shared reader credentials under `welink/` in the current workspace. The default workspace is `~/.jiuwenswarm-linggan`. Set `JIUWENSWARM_DATA_DIR` to choose a different directory.
+
 Sign in once on the first colleague's channel page, then create or enter distinct assistant credentials for each colleague. Reuse the reader login for subsequent colleagues. Set each assistant's full group member account in `assistant_account`, either during manual credential entry or after QR creation. Invite assistants to groups yourself. Platform mentions go to the corresponding socket; ordinary history follows each colleague's existing passive/adaptive setting shared with Feishu.
 
 No verified AK-to-member-account conversion is available. Routing matches explicit `assistant_account` (or a member account exactly equal to the AK), never a guessed name or suffix. Without a mapping, multi-assistant history routing, delivery confirmation and handoff may remain pending. Legacy single-slot behavior is retained only with one active binding and one owned assistant in the group; a second binding disables that fallback.

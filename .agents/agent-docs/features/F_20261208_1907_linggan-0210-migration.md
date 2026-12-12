@@ -195,3 +195,10 @@ Trace 来源/身份、复制反馈、实际启用组件版本、工具归属、�
 灵感包使用「WorkSwarm 灵感版」显示名及独立的 Windows AppId、macOS bundle identifier 和 Electron 用户资料。发行产物沿用既有版本命名以便更新器识别。新装或首次从旧包切换时，在 `~/.jiuwenswarm-linggan` 初始化配置和历史。按确认的交付口径保留原目录，启动时不自动导入。后续同版启动合并该工作区的配置，以发行文件中声明的字段为准。
 
 Windows 临时用户目录实测覆盖首次初始化、再次同步和旧目录内容校验。真实 Electron 进程为社区及灵感清单解析出不同的用户资料路径。两种发行身份均通过小载荷 Inno Setup 编译。macOS 安装验证需使用 Mac。
+
+
+### PR #18 本地 Gateway 与 WeLink 工作区
+
+本地启动器向 Gateway 子进程传入 Swarm 当前工作区，支持默认目录及显式设置的 `JIUWENSWARM_DATA_DIR`。AgentOS 继续使用原有部署环境。官方 Gateway 0.1.1 的 WeLink 扫码处理器在请求期间从 facts 模块取目录函数，其默认值绕过了工作区设置。灵感版在 Swarm 的源码和桌面 Gateway 启动入口连接已有的 Swarm 凭据目录函数，供临时扫码目录、共享阅读账号与同事绑定使用。该适配随 Swarm 分发，依赖锁仍使用官方包。升级 Gateway 时需复核此路径。
+
+Windows 上 93 项定向用例通过。使用官方 Gateway 的扫码 RPC 和模拟 CLI 验证源码、桌面两个入口与默认、自定义两种目录组合，检查临时目录、共享阅读目录和实际附件复制。覆盖现有越界附件拒绝与打包入口回归。本轮未使用真实 WeLink 账号或重建安装包。
