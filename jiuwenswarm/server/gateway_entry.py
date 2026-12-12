@@ -19,7 +19,7 @@ def configure_release_updater() -> None:
 
 
 def configure_welink_workspace() -> None:
-    """Use Swarm's WeLink directory for local Linggan logins on Gateway 0.1.1."""
+    """Align local Gateway 0.1.1 WeLink paths and inbound payloads with Swarm."""
     from importlib.metadata import PackageNotFoundError, version
 
     from jiuwenswarm.common.agentos_runtime import is_agentos_runtime
@@ -35,10 +35,13 @@ def configure_welink_workspace() -> None:
         return
 
     from agent_gateway.channel_manager.im_platforms.welink import facts
-    from jiuwenswarm.server.jiuwenmate.welink_inbound import credential_dir_for
+    from jiuwenswarm.server.jiuwenmate.welink_inbound import WelinkInboundEvent, credential_dir_for
 
     # The login handlers look this up when staging and saving QR credentials.
     facts.credential_dir_for = credential_dir_for
+    # Both event models have the same fields on this pin. Share the wire format
+    # so the native message handler forwards the paths downloaded by WeLink.
+    facts.WelinkInboundEvent.to_payload = WelinkInboundEvent.to_payload
 
 
 def main() -> None:

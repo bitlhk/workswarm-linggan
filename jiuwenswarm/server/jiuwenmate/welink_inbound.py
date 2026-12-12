@@ -54,7 +54,7 @@ class WelinkInboundEvent:
     visible_from: datetime | None = None
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "account": self.account,
             "assistant_credential_id": self.assistant_credential_id,
             "mentioned": self.mentioned,
@@ -70,6 +70,9 @@ class WelinkInboundEvent:
             "text": self.text,
             "received_at": self.received_at.isoformat(),
         }
+        if self.local_files:
+            payload["local_files"] = list(self.local_files)
+        return payload
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> WelinkInboundEvent:
