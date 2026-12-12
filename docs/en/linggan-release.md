@@ -40,7 +40,9 @@ When merging upstream, retain the downstream configuration and rerun build synch
 
 When metadata cannot be read, the latest version says “View on GitCode” and the panel provides neutral sign-in guidance. HTTP 429 means rate limiting, not missing user permissions. The only action is “Sign in to GitCode to view downloads”; the manual check button and countdown are omitted. Backend checks still honor Retry-After and backoff limits. Browser sign-in does not authorize Swarm: view and download the release on GitCode, then install manually.
 
-Windows CI uses the runner-provided 7-Zip for portable ZIP creation with UTF-8 names, avoiding native tar crashes on the complete dependency tree.
+The Windows release workflow requires Inno Setup 7 or later to support long build and installation paths. If the compiler is missing or too old, the workflow downloads the pinned version, verifies its SHA-256 digest, installs it and checks the version again. The runner's 7-Zip creates the portable archive with UTF-8 file names.
+
+The macOS build checks how the bundled Python runtime runs Skill commands, standard input, modules and scripts. It verifies the working directory, argument handling, sibling imports and access to the bundled standard library. A failed check stops the release.
 
 In the personal edition, open the update panel in the sidebar to check both versions. For example, upstream 0.2.10 and Linggan 0.0.2 correspond to the tag `0.2.10-linggan-0.0.2`. Source edits do not increment the release version. Restart the app after changing backend version code.
 

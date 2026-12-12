@@ -14,6 +14,7 @@ generated: true
 
 | 模块 |
 |---|
+| [.github/workflows](#module-github-workflows) |
 | [agent-core/openjiuwen/symphony](#module-agent-core-openjiuwen-symphony) |
 | [agent_gateway/channel_manager/im_platforms/xiaoyi](#module-agent_gateway-channel_manager-im_platforms-xiaoyi) |
 | [agent_gateway/message_handler](#module-agent_gateway-message_handler) |
@@ -90,6 +91,14 @@ generated: true
 | [tests/unit_tests/server](#module-tests-unit_tests-server) |
 | [tests/unit_tests/server/extensions](#module-tests-unit_tests-server-extensions) |
 | [未分类](#module-unclassified) |
+
+<a id="module-github-workflows"></a>
+
+## .github/workflows
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [B_20261213_0006_linggan-desktop-packaging](scripts/B_20261213_0006_linggan-desktop-packaging.md) | B | 灵感版 Windows 长路径与 macOS 内置 Python 打包失败 | EagleZhou | 无独立 D：恢复打包后已有的 Python 执行契约，并在 Windows 发布环境选择支持长路径的编译器。 |
 
 <a id="module-agent-core-openjiuwen-symphony"></a>
 
@@ -823,6 +832,7 @@ generated: true
 | [B_20261118_1150_memory-frozen-registration](scripts/B_20261118_1150_memory-frozen-registration.md) | B | 修复冻结后端中 JiuwenMemory 动态实现漏包 | ToNy_St4rk | 无独立 D：按已确认的发布包故障进行局部打包修复，不改变 Memory 的公共接口或运行时配置契约。 |
 | [B_20261130_2035_native-image-input-sdk-context](jiuwenswarm/server/runtime/agent_adapter/B_20261130_2035_native-image-input-sdk-context.md) | B | 原生图片输入在 SDK 常驻任务交接时丢失 | 刘瑜 | 无独立 D：恢复已有原生图片输入契约，使用当前 SDK 的公开 RunContext 传递本轮资源，不新增配置、协议或独立设计。 |
 | [B_20261203_1908_frozen-python-script-import](jiuwenswarm/channels/desktop/B_20261203_1908_frozen-python-script-import.md) | B | 桌面 EXE 启动 Python 脚本时恢复同目录导入 | kdgmpw | 无独立 D：局部修复使现有冻结脚本执行入口沿用 Python 的脚本目录搜索行为。 |
+| [B_20261213_0006_linggan-desktop-packaging](scripts/B_20261213_0006_linggan-desktop-packaging.md) | B | 灵感版 Windows 长路径与 macOS 内置 Python 打包失败 | EagleZhou | 无独立 D：恢复打包后已有的 Python 执行契约，并在 Windows 发布环境选择支持长路径的编译器。 |
 
 <a id="module-tests-fixtures-ttse_plugin"></a>
 

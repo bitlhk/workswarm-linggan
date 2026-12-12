@@ -17,10 +17,10 @@ def test_mainline_merge_keeps_independent_edition_version(tmp_path, monkeypatch)
     path.write_text(text.replace('version = "0.2.10"', 'version = "0.3.0"', 1), encoding="utf-8")
     config = build_config.load_build_config(tmp_path)
     assert config.version == "0.3.0"
-    assert config.release_version == "0.3.0-linggan-0.0.2"
-    assert config.setup_filename == "WorkSwarm-0.3.0-linggan-0.0.2-windows-x64.exe"
+    assert config.release_version == "0.3.0-linggan-0.0.3"
+    assert config.setup_filename == "WorkSwarm-0.3.0-linggan-0.0.3-windows-x64.exe"
     monkeypatch.setattr(build_config.platform, "machine", lambda: "arm64")
-    assert config.dmg_filename == "WorkSwarm-0.3.0-linggan-0.0.2-macos-arm64.dmg"
+    assert config.dmg_filename == "WorkSwarm-0.3.0-linggan-0.0.3-macos-arm64.dmg"
     monkeypatch.setattr(build_config.platform, "machine", lambda: "x86_64")
     assert config.dmg_filename.endswith("-macos-x64.dmg")
     assert config.app_bundle_name == "WorkSwarm 灵感版.app"
@@ -38,7 +38,7 @@ def test_release_identity_is_not_overridden_by_distribution_metadata(monkeypatch
     monkeypatch.setattr(version.metadata, "version", lambda _: "0.2.10")
     monkeypatch.setattr(version, "get_runtime_build_date", lambda: "")
     assert version.get_runtime_version() == "0.2.10"
-    assert version.get_runtime_version_label() == "0.2.10-linggan-0.0.2"
+    assert version.get_runtime_version_label() == "0.2.10-linggan-0.0.3"
 
 
 @pytest.mark.parametrize("newer,older", [
@@ -117,7 +117,7 @@ def test_collect_prepare_and_validate_real_files(tmp_path, monkeypatch):
     delivery.prepare(tmp_path / "input", tmp_path / "output")
     manifest = delivery.validate_delivery(tmp_path / "output")
     assert len(manifest["packages"]) == 3
-    assert manifest["release_id"] == "0.2.10-linggan-0.0.2"
+    assert manifest["release_id"] == "0.2.10-linggan-0.0.3"
     package = tmp_path / "output" / manifest["packages"][0]["name"]
     package.write_bytes(b"corrupted")
     with pytest.raises(ValueError, match="verification"):
@@ -227,7 +227,8 @@ def test_gitcode_no_latest_response_is_not_reported_as_up_to_date(monkeypatch):
     ("0.2.10-linggan-0.0.1", False),
     ("0.2.10-linggan-0.0.0", False),
     ("0.2.10-linggan-0.0.2", False),
-    ("0.2.10-linggan-0.0.3", True),
+    ("0.2.10-linggan-0.0.3", False),
+    ("0.2.10-linggan-0.0.4", True),
     ("0.2.11-linggan-0.0.1", True),
 ])
 def test_check_preserves_full_release_identity_without_automatic_download(monkeypatch, latest, has_update):
@@ -351,7 +352,7 @@ def test_release_backoff_blocks_manual_requests_and_resets_after_success(monkeyp
         assert service.check(manual=True) == result
         assert len(calls) == count
         now[0] += delay
-    monkeypatch.setattr(updater, "fetch_latest_release", lambda: {"latest_version": "0.2.10-linggan-0.0.3"})
+    monkeypatch.setattr(updater, "fetch_latest_release", lambda: {"latest_version": "0.2.10-linggan-0.0.4"})
     assert service.check()["state"] == "update_available"
     now[0] += 10
     monkeypatch.setattr(updater, "fetch_latest_release", limited)
@@ -405,7 +406,7 @@ def test_settings_version_uses_release_identity_with_stale_installed_metadata(mo
     monkeypatch.setattr(config_service, "get_config_file", lambda: config_path)
     monkeypatch.setattr(config_service, "get_env_file", lambda: tmp_path / ".env")
     assert version.get_runtime_version() == "0.2.8"
-    assert config_service.get_panel()["app_version"] == "0.2.10-linggan-0.0.2"
+    assert config_service.get_panel()["app_version"] == "0.2.10-linggan-0.0.3"
 
 
 @pytest.mark.asyncio
@@ -431,7 +432,7 @@ async def test_gateway_registered_updater_handlers_use_linggan_composition(monke
         payload = channel.send_response.call_args.kwargs["payload"]
         assert payload["edition"] == "linggan"
         assert payload["update_mode"] == "browser"
-        assert payload["release_version"] == "0.2.10-linggan-0.0.2"
+        assert payload["release_version"] == "0.2.10-linggan-0.0.3"
         assert payload["release_page_url"] == "https://gitcode.com/hw_finance_cicd/WorkSwarm-linggan/releases"
         assert not payload.get("download_url")
 

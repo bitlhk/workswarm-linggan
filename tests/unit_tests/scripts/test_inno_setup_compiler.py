@@ -8,12 +8,47 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[3]
 MODULE = ROOT / "scripts" / "build-inno-setup.psm1"
 BUILD_EXE = ROOT / "scripts" / "build-exe.ps1"
 BUILD_ELECTRON = ROOT / "scripts" / "build-electron-exe.ps1"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="executes PowerShell compiler selection")
+@pytest.mark.parametrize("initial, installed, expected_calls, success", [
+    ("7", "7", 0, True),
+    ("6", "7", 1, True),
+    ("", "7", 1, True),
+    ("6", "6", 1, False),
+])
+def test_linggan_ci_requires_long_path_support(tmp_path, initial, installed, expected_calls, success):
+    workflow = yaml.load((ROOT / ".github/workflows/windows-build.yml").read_text(encoding="utf-8"),
+                         Loader=yaml.BaseLoader)
+    steps = workflow["jobs"]["build"]["steps"]
+    build = next(i for i, step in enumerate(steps) if "build-electron-exe.ps1" in step.get("run", ""))
+    gate = steps[build - 1]["run"]
+    assert gate.startswith(r"Import-Module .\scripts\build-inno-setup.psm1 -Force")
+    script = tmp_path / "compiler.ps1"
+    script.write_text(
+        "$ErrorActionPreference = 'Stop'\n"
+        f"$script:version = '{initial}'\n"
+        "$script:installs = 0\n"
+        "function Resolve-InnoSetupCompiler { return $script:version }\n"
+        "function Test-InnoSetup7OrNewer { param($IsccPath) return [int]$IsccPath -ge 7 }\n"
+        "function Install-InnoSetup7 { $script:installs++; "
+        f"$script:version = '{installed}' }}\n"
+        "try {\n" + gate.partition("\n")[2] + "\n} finally { Write-Output $script:installs }\n",
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [shutil.which("pwsh") or "powershell", "-NoProfile", "-File", str(script)],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.stdout.strip() == str(expected_calls)
+    assert (result.returncode == 0) == success, result.stderr
 
 
 def test_shared_module_prefers_inno_setup_7_for_extended_length_paths() -> None:
@@ -199,7 +234,11 @@ def test_build_scripts_reject_inno_setup_6_when_payload_exceeds_max_path() -> No
         (BUILD_ELECTRON, '-SourceDir "$BuildDisplayName-Electron"'),
     ):
         text = script.read_text(encoding="utf-8")
-        iscc_6_branch = text.index("if (-not (Test-InnoSetup7OrNewer -IsccPath $Iscc))")
+        if script == BUILD_ELECTRON:
+            check = text.index("$InnoSupportsLongPaths = Test-InnoSetup7OrNewer -IsccPath $Iscc")
+            iscc_6_branch = text.index("if (-not $InnoSupportsLongPaths)", check)
+        else:
+            iscc_6_branch = text.index("if (-not (Test-InnoSetup7OrNewer -IsccPath $Iscc))")
         gate = text.index("$PayloadRoot = Get-InnoSetupSourceRoot -ProjectRoot $ProjectRoot", iscc_6_branch)
         violation = text.index("Find-MaxPathViolation -SourceRoot $PayloadRoot", gate)
         failure = text.index("Inno Setup 6 cannot build this payload", violation)

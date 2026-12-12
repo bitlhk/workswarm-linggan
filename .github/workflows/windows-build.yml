@@ -64,6 +64,19 @@ jobs:
       - name: Check dependency lock
         run: uv lock --check
 
+      - name: Ensure Inno Setup 7 for long build and installation paths
+        shell: pwsh
+        run: |
+          Import-Module .\scripts\build-inno-setup.psm1 -Force
+          $compiler = Resolve-InnoSetupCompiler
+          if (!$compiler -or !(Test-InnoSetup7OrNewer -IsccPath $compiler)) {
+            Install-InnoSetup7
+            $compiler = Resolve-InnoSetupCompiler
+          }
+          if (!$compiler -or !(Test-InnoSetup7OrNewer -IsccPath $compiler)) {
+            throw 'The Linggan desktop release requires Inno Setup 7 or newer.'
+          }
+
       - name: Build Windows installer
         run: |
           & .\scripts\build-electron-exe.ps1 -NoSign

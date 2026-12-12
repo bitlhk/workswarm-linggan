@@ -260,20 +260,26 @@ def test_installer_blocks_running_app_and_preserves_user_data(exe_entry):
         maxsplit=1,
     )[0]
 
-    assert exe_entry._WINDOWS_APP_MUTEX_NAMES == (
+    mainline = (
         "JiuwenSwarm.App",
         r"Global\JiuwenSwarm.App",
         "WorkSwarm.App",
         r"Global\WorkSwarm.App",
     )
-    app_mutex = next(
-        line.removeprefix("AppMutex=")
-        for line in script.splitlines()
+    legacy_line = next(line for line in script.splitlines() if line.startswith("AppMutex="))
+    assert tuple(legacy_line.removeprefix("AppMutex=").replace("{#MyAppName}", "WorkSwarm").split(",")) == mainline
+    electron = (ROOT / "scripts/installer-electron.iss").read_text(encoding="utf-8")
+    branded, standard = [
+        line.removeprefix("AppMutex=").split(",")
+        for line in electron.splitlines()
         if line.startswith("AppMutex=")
-    ).split(",")
-    assert set(exe_entry._LEGACY_WINDOWS_APP_MUTEX_NAMES) <= set(app_mutex)
-    assert "{#MyAppName}.App" in app_mutex
-    assert "Global\\{#MyAppName}.App" in app_mutex
+    ]
+    assert tuple(standard) == mainline
+    assert exe_entry._LEGACY_WINDOWS_APP_MUTEX_NAMES == mainline[:2]
+    assert "#ifdef LINGGAN_DESKTOP\nAppMutex={#DesktopDisplayName}.App" in electron
+    assert branded == ["{#DesktopDisplayName}.App", r"Global\{#DesktopDisplayName}.App"]
+    expected = tuple(name.replace("{#DesktopDisplayName}", "WorkSwarm 灵感版") for name in branded)
+    assert exe_entry._WINDOWS_APP_MUTEX_NAMES == (expected if exe_entry.EDITION == "linggan" else mainline)
     assert "CloseApplications=yes" in script
     assert "CloseApplications=force" not in script
     assert 'Name: "{app}\\_internal"' in uninstall_delete

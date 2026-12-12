@@ -8,10 +8,10 @@ import sys
 import ctypes
 import subprocess
 import traceback
+from contextlib import contextmanager
 from pathlib import Path
 
 from jiuwenswarm.common._build_config import DESKTOP_DISPLAY_NAME, EDITION, ERROR_LOG_NAME
-from jiuwenswarm.common.workspace_paths import workspace_path
 
 _DESKTOP_STOP_BUNDLED_EMAIL_MCP = "--desktop-stop-bundled-email-mcp"
 
@@ -71,6 +71,74 @@ def _email_mcp_cleanup_exit_code() -> int:
 _ENTRY_ARGV = tuple(sys.argv)
 if not _IS_EMAIL_MCP_CLEANUP:
     from jiuwenswarm.common.windows_upgrade_config import RESTORE_CONFIG_FLAG, is_windows_installer_restore
+    from jiuwenswarm.common.workspace_paths import workspace_path
+
+
+def _restore_frozen_child_cwd() -> None:
+    """Restore the cwd supplied by the parent before running Python children."""
+    original_cwd = globals().get("_ORIGINAL_CWD")
+    if original_cwd:
+        os.chdir(original_cwd)
+
+
+_PYTHON_FLAGS_WITHOUT_VALUE = frozenset({
+    "-b", "-B", "-d", "-E", "-i", "-I", "-O", "-OO", "-P", "-q",
+    "-s", "-S", "-u", "-v", "-V", "-x", "--help", "--version",
+})
+_PYTHON_FLAGS_WITH_VALUE = frozenset({"-W", "-X", "--check-hash-based-pycs"})
+
+
+def _parse_frozen_python_arguments(arguments: list[str]) -> tuple[str, str | None, list[str], bool]:
+    """Parse one Python entry point without inspecting its later arguments."""
+    isolated = False
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == "--":
+            index += 1
+            if index >= len(arguments):
+                break
+            return "script", arguments[index], arguments[index + 1 :], isolated
+        if argument == "-c":
+            if index + 1 >= len(arguments):
+                raise ValueError("frozen Python -c requires a command")
+            return "command", arguments[index + 1], arguments[index + 2 :], isolated
+        if argument == "-m":
+            if index + 1 >= len(arguments):
+                raise ValueError("frozen Python -m requires a module")
+            return "module", arguments[index + 1], arguments[index + 2 :], isolated
+        if argument == "-":
+            return "stdin", None, arguments[index + 1 :], isolated
+        if argument in _PYTHON_FLAGS_WITHOUT_VALUE:
+            isolated = isolated or argument in {"-I", "-P"}
+            index += 1
+            continue
+        if argument in _PYTHON_FLAGS_WITH_VALUE:
+            if index + 1 >= len(arguments):
+                raise ValueError(f"frozen Python {argument} requires a value")
+            index += 2
+            continue
+        if argument.startswith("-W") or argument.startswith("-X"):
+            index += 1
+            continue
+        if argument.startswith("-"):
+            raise ValueError(f"unsupported frozen child arguments: {arguments!r}")
+        return "script", argument, arguments[index + 1 :], isolated
+    raise ValueError(f"unsupported frozen child arguments: {arguments!r}")
+
+
+@contextmanager
+def _frozen_python_path(path: Path | None, *, isolated: bool):
+    """Prepend the entry's import path while retaining bundled runtime paths."""
+    original = list(sys.path)
+    try:
+        if not isolated:
+            path0 = str(path) if path is not None else ""
+            # Frozen sys.path starts with base_library.zip, not an entry directory.
+            sys.path.insert(0, path0)
+        yield
+    finally:
+        sys.path[:] = original
 
 
 def _dispatch_core_posix_command() -> str | None:
@@ -277,7 +345,8 @@ _CHILD_FLAGS = {
 # Inno Setup checks these named mutexes before install/uninstall. The legacy
 # names are a stable upgrade protocol: installers using the existing AppId must
 # still detect a running JiuwenSwarm process after the product rename. Every
-# new frozen process holds both legacy and current names for its entire lifetime.
+# mainline process holds both legacy and current names for its entire lifetime.
+# Branded editions only hold their own installer mutexes.
 # The detached update helper is intentionally exempt: after the desktop process
 # tree exits it must be able to launch the next installer.
 _LEGACY_WINDOWS_APP_MUTEX_NAMES = (
@@ -730,49 +799,59 @@ def _dispatch() -> int | None:
         return None
     # 子进程模式：argv 有任何参数（.py 脚本或 -m 等），不检查单实例锁
     if getattr(sys, "frozen", False) and len(sys.argv) >= 2:
-        script_path = next((arg for arg in sys.argv[1:] if arg.endswith(".py") or arg.endswith(".pyw")), None)
-        if script_path:
-            import runpy
-            script_abs = Path(script_path)
-            if not script_abs.is_absolute() and _ORIGINAL_CWD:
-                script_abs = (Path(_ORIGINAL_CWD) / script_path).resolve()
-            else:
-                script_abs = script_abs.resolve()
-            if script_abs.exists():
-                sys.argv.remove(script_path)
-                sys.argv[0] = str(script_abs)
-                # Match direct Python script execution for imports beside the script.
-                original_sys_path = sys.path
-                sys.path = [str(script_abs.parent), *original_sys_path]
-                try:
-                    runpy.run_path(str(script_abs), run_name="__main__")
-                finally:
-                    sys.path = original_sys_path
-                return 0
+        import runpy
 
-        if sys.argv[1] == "-m" and len(sys.argv) >= 3:
-            # ruff is a native binary; its Python wrapper module is not
-            # bundled in the frozen exe. Forward `-m ruff ...` to the
-            # bundled ruff binary, capturing its stdout/stderr and emitting
-            # via the rebound stdio so callers receive it.
-            if sys.argv[2] == "ruff":
-                return _forward_to_ruff_binary(sys.argv[3:])
-            import runpy
-            module_name = sys.argv[2]
-            original_argv = sys.argv
-            # Match ``python -m module args``: the module must receive only its
-            # own arguments. runpy temporarily replaces argv[0] with the module
-            # path, but it does not remove the -m/module tokens for us.
-            sys.argv = [module_name, *original_argv[3:]]
+        mode, target, child_arguments, isolated = _parse_frozen_python_arguments(sys.argv[1:])
+        _restore_frozen_child_cwd()
+        original_argv = sys.argv
+
+        if mode == "script":
+            assert target is not None
+            script_abs = Path(target).resolve()
+            if not script_abs.is_file():
+                raise FileNotFoundError(f"frozen Python script not found: {script_abs}")
+
+            # Interpreter flags belong to the runtime, not to the script.
+            sys.argv = [str(script_abs), *child_arguments]
             try:
-                runpy.run_module(module_name, run_name="__main__", alter_sys=True)
+                with _frozen_python_path(script_abs.parent, isolated=isolated):
+                    runpy.run_path(str(script_abs), run_name="__main__")
             finally:
                 sys.argv = original_argv
             return 0
 
-        # 其他有参数的情况：直接执行，不检查单实例锁
-        # 例如 code 工具、browser tools 等
-        # 让子进程自己处理参数或报错
+        if mode == "module":
+            assert target is not None
+            # ruff is a native binary; its Python wrapper module is not
+            # bundled in the frozen exe. Forward `-m ruff ...` to the
+            # bundled ruff binary, capturing its stdout/stderr and emitting
+            # via the rebound stdio so callers receive it.
+            if target == "ruff":
+                return _forward_to_ruff_binary(child_arguments)
+            # Match ``python -m module args``: the module must receive only its
+            # own arguments. runpy temporarily replaces argv[0] with the module
+            # path, but it does not remove the -m/module tokens for us.
+            sys.argv = [target, *child_arguments]
+            try:
+                with _frozen_python_path(Path.cwd(), isolated=isolated):
+                    runpy.run_module(target, run_name="__main__", alter_sys=True)
+            finally:
+                sys.argv = original_argv
+            return 0
+
+        # The app exposes the frozen backend as python and python3 to Skills.
+        if mode == "command":
+            assert target is not None
+            code, filename, argv0 = target, "<string>", "-c"
+        else:
+            code, filename, argv0 = sys.stdin.read(), "<stdin>", "-"
+        sys.argv = [argv0, *child_arguments]
+        namespace = {"__name__": "__main__", "__package__": None, "__builtins__": __builtins__}
+        try:
+            with _frozen_python_path(None, isolated=isolated):
+                exec(compile(code, filename, "exec"), namespace, namespace)
+        finally:
+            sys.argv = original_argv
         return 0
 
     # 只有无参数时才检查单实例锁（双击启动桌面应用）
