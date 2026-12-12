@@ -285,7 +285,7 @@ dev = [{ include-group = "test" }, { include-group = "lint" }]
 
 [tool.jiuwenswarm.release]
 edition = "linggan"
-version = "0.0.3"
+version = "0.0.4"
 provider = "gitcode"
 repo_owner = "hw_finance_cicd"
 repo_name = "WorkSwarm-linggan"
