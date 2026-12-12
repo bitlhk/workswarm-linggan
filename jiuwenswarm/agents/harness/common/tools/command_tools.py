@@ -20,6 +20,11 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from openjiuwen.core.foundation.tool import tool
+from openjiuwen.core.sys_operation.execution_environment import (
+    ExecutionEnvironment,
+    apply_environment_overlay,
+    current_execution_environment,
+)
 from openjiuwen.core.sys_operation.shell_process_registry import (
     consume_shell_session_cancelled,
     register_shell_process,
@@ -996,21 +1001,24 @@ def _kill_drain_writers(proc: subprocess.Popen[Any], pgid: int | None) -> None:
         os.killpg(pgid, signal.SIGKILL)
 
 
-def _execution_process_environment() -> dict[str, str]:
-    """Merge the current tool overlay without mutating process-global state."""
-    from openjiuwen.core.sys_operation.execution_environment import (
-        apply_environment_overlay,
-        execution_environment_overlay,
-    )
-
-    env = apply_environment_overlay(os.environ, execution_environment_overlay())
+def local_shell_environment() -> ExecutionEnvironment:
+    """Bind the workspace for this invocation, clearing stale inherited paths."""
+    env = current_execution_environment()
     # The session project root stays fixed when a command changes directories.
-    env.pop("JIUWENSWARM_SESSION_WORKSPACE", None)
+    workspace = None
     if _context_workspace_root() is not None:
         root = _context_project_root()
         if root != get_agent_workspace_dir().resolve():
-            env["JIUWENSWARM_SESSION_WORKSPACE"] = str(root)
-    return env
+            workspace = str(root)
+    return ExecutionEnvironment(
+        values=env.values,
+        overrides={**env.overrides, "JIUWENSWARM_SESSION_WORKSPACE": workspace},
+    )
+
+
+def _execution_process_environment() -> dict[str, str]:
+    """Merge the current tool overlay without mutating process-global state."""
+    return apply_environment_overlay(os.environ, local_shell_environment().merge())
 
 
 def _run_command_sync(

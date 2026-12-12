@@ -9,6 +9,8 @@ modules:
 files:
   - jiuwenswarm/server/supervisor/worker_process.py
   - jiuwenswarm/agents/harness/common/tools/command_tools.py
+  - jiuwenswarm/agents/harness/common/tools/bash_tool_safety.py
+  - tests/unit_tests/agents/test_bash_tool_safety.py
   - jiuwenswarm/common/builtin_skills.py
   - jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-creator/scripts/validate_plugin_hot_load_worker.py
   - tests/unit_tests/test_builtin_catalog.py
@@ -38,3 +40,11 @@ Windows 预发布版的创建和上传示例调用了 PATH 上的 `python3` 或 
 在 `plugin-creator/scripts` 下启动校验时，真实加载子进程继承了该目录。openJiuwen 默认配置把相对日志目录拼接了两次，产生 `scripts/logs/logs/` 下的七个日志文件。验收目录中创建和上传能力的 16 个原文件与 0.0.3 安装包逐字节相同，但创建能力的目录摘要已改变，升级因此跳过它。
 
 校验进程在加载 Runner 前按会话工作区的绝对路径配置日志。目录升级只对两个插件能力中七个已确认的相对路径作例外，替换前把历史日志复制进暂存目录。旧版默认目录和验收目录的副本各升级两次，两个能力都更新，七个旧日志内容不变。手改的 SKILL.md 和新增的其他日志仍能阻止覆盖。
+
+## 2026-12-13 普通对话终端的工作区传递
+
+在 Windows 0.2.10-linggan-0.0.4 上通过聊天创建、注册和两次上传预览均成功。真实加载校验没有改动旧日志，也没有在已绑定的会话工作区创建日志。工具轨迹显示创建使用 PowerShellTool，预览前的校验使用 BashTool。此前只在 mcp_exec_command 构造子进程环境时传递工作区，另两个工具由 openJiuwen 本机 ShellOperation 执行，校验进程取不到路径，回退到了控制台。
+
+本地修复复用终端调用已有的环境作用域。三个本机入口共享同一条工作区解析规则，未绑定时移除继承的旧值。流式调用在交出每一块输出前恢复调用者上下文。沙箱不注入本机路径。原有工具权限和团队环境策略保持不变。
+
+修改前 Windows 两个工具均复现继承旧值。修改后本机并发、未绑定、流式调用提前关闭及沙箱隔离用例通过。将命令目录切到 Skill 脚本目录，Windows 使用候选终端代码和 0.0.4 安装包的自带后端，WSL2 Ubuntu 使用源码版。两端各执行两次真实插件加载，每次均只在所绑定工作区的 `.logs/plugin-creator/` 创建一份校验日志目录。该证据不覆盖包含补修的新安装包。

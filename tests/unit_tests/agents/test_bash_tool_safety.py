@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import psutil
@@ -46,6 +50,91 @@ def test_pre_execute_blocks_killing_python_by_name() -> None:
     err = _pre_execute_shell_command("taskkill /F /IM python.exe /T")
     assert err is not None
     assert "rejected for safety" in err
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shell", ["bash", "powershell"])
+async def test_local_shell_uses_bound_session_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shell: str,
+) -> None:
+    from openjiuwen.core.sys_operation.config import LocalWorkConfig
+    from openjiuwen.core.sys_operation.cwd import init_cwd
+    from openjiuwen.core.sys_operation.execution_environment import (
+        ExecutionEnvironment, current_execution_environment, execution_environment_scope,
+    )
+    from openjiuwen.core.sys_operation.sys_operation import SysOperation, SysOperationCard
+    from openjiuwen.harness.tools.shell.bash._tool import BashTool
+    from openjiuwen.harness.tools.shell.powershell._tool import PowerShellTool
+
+    if shell == "powershell" and os.name != "nt":
+        pytest.skip("Windows PowerShell is only required on Windows")
+    install_shell_tool_safety_hooks()
+    name = "JIUWENSWARM_SESSION_WORKSPACE"
+    monkeypatch.setenv(name, "stale")
+    operation = SysOperation(SysOperationCard(
+        id="workspace-test", work_config=LocalWorkConfig(sandbox_root=[str(tmp_path)]),
+    ))
+    tool = (PowerShellTool if shell == "powershell" else BashTool)(operation=operation)
+    prefix = "$env:" if os.name == "nt" else "$"
+    inputs = {
+        "command": f'echo "root={prefix}{name}|{prefix}TEST_MEMBER"',
+        "shell_type": "powershell" if os.name == "nt" else "bash",
+        "timeout": 15,
+    }
+    policy = ExecutionEnvironment(values={name: "stale"}, overrides={"TEST_MEMBER": "member"})
+
+    async def run(label: str, stream: bool) -> tuple[str, str]:
+        root = tmp_path.resolve() / label
+        scripts = root / "scripts"
+        scripts.mkdir(parents=True)
+        init_cwd(str(scripts), project_root=str(root), workspace=str(root) if label else None)
+        with execution_environment_scope(policy):
+            if stream:
+                results = []
+                async for chunk in tool.stream(inputs):
+                    assert current_execution_environment() is policy
+                    results.append(chunk)
+                result = results[-1]
+            else:
+                result = await tool.invoke(inputs)
+            assert current_execution_environment() is policy
+        assert result.success, result.error
+        return f"root={root if label else ''}|member", result.data["content"]
+
+    outputs = await asyncio.gather(run("session one", False), run("session two", True), run("", False))
+    for expected, content in outputs:
+        assert expected in content
+    assert os.environ[name] == "stale"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("local", [True, False])
+async def test_shell_stream_restores_environment_on_early_close(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local: bool,
+) -> None:
+    from openjiuwen.core.sys_operation.base import OperationMode
+    from openjiuwen.core.sys_operation.execution_environment import (
+        current_execution_environment, execution_environment_overlay,
+    )
+
+    monkeypatch.setattr(command_tools, "_context_workspace_root", lambda: tmp_path)
+    monkeypatch.setattr(command_tools, "_context_project_root", lambda: tmp_path)
+    mode = OperationMode.LOCAL if local else OperationMode.SANDBOX
+    tool = SimpleNamespace(
+        _operation=SimpleNamespace(mode=mode),
+        _parse_inputs=lambda data: SimpleNamespace(command=data["command"]),
+    )
+    previous = current_execution_environment()
+
+    async def stream(_tool: object, _inputs: dict[str, str]):
+        yield execution_environment_overlay()
+
+    chunks = bash_tool_safety._wrap_stream(stream)(tool, {"command": "echo ok"})
+    async with contextlib.aclosing(chunks):
+        first = await anext(chunks)
+        assert first.get("JIUWENSWARM_SESSION_WORKSPACE") == (str(tmp_path) if local else None)
+        assert current_execution_environment() is previous
+    assert current_execution_environment() is previous
 
 
 # ── Windows: shell 超时/中断回收整棵进程树 ────────────────────────

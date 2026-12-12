@@ -13,7 +13,24 @@ import contextlib
 import os
 from typing import Any, Awaitable, Callable
 
+from openjiuwen.core.sys_operation.base import OperationMode
+from openjiuwen.core.sys_operation.execution_environment import (
+    ExecutionEnvironment,
+    current_execution_environment,
+    execution_environment_scope,
+)
+
 _installed = False
+
+
+def _shell_environment(tool: Any) -> ExecutionEnvironment:
+    """Keep local paths out of remote shell requests."""
+    from jiuwenswarm.agents.harness.common.tools.command_tools import local_shell_environment
+
+    operation = getattr(tool, "_operation", None)
+    if getattr(operation, "mode", None) == OperationMode.LOCAL:
+        return local_shell_environment()
+    return current_execution_environment()
 
 
 def _pre_execute_shell_command(command: str) -> str | None:
@@ -51,7 +68,8 @@ def _wrap_invoke(
             err = _pre_execute_shell_command(parsed.command)
             if err:
                 return ToolOutput(success=False, error=err)
-        return await original(self, inputs, **kwargs)
+        with execution_environment_scope(_shell_environment(self)):
+            return await original(self, inputs, **kwargs)
 
     invoke.jiuwenswarm_safety_wrapped = True
     return invoke
@@ -69,8 +87,15 @@ def _wrap_stream(
             if err:
                 yield ToolOutput(success=False, error=err)
                 return
-        async for item in original(self, inputs, **kwargs):
-            yield item
+        environment = _shell_environment(self)
+        async with contextlib.aclosing(original(self, inputs, **kwargs)) as chunks:
+            while True:
+                # Restore the caller's context before yielding, even on early close.
+                with execution_environment_scope(environment):
+                    item = await anext(chunks, None)
+                if item is None:
+                    return
+                yield item
 
     stream.jiuwenswarm_safety_wrapped = True
     return stream
