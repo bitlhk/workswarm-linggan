@@ -759,6 +759,7 @@ generated: true
 | [B_20261203_0854_team-reply-history](jiuwenswarm/server/B_20261203_0854_team-reply-history.md) | B | 修复集群模式历史恢复丢失轮内回复 | kdgmpw | 无独立 D：沿用既有模型调用和历史恢复协议，补齐团队回复的分段身份。 |
 | [B_20261207_0902_swarm-request-latency](jiuwenswarm/server/runtime/session/B_20261207_0902_swarm-request-latency.md) | B | 修复请求中的重复记忆读取、会话装配与 checkpoint 等待 | kdgmpw | 无独立 D：Issue 7860 沿用输入接纳和原生 checkpoint 恢复契约，收缩前台工作量。 |
 | [B_20261208_1431_session-list-prewarm](jiuwenswarm/server/runtime/session/B_20261208_1431_session-list-prewarm.md) | B | 预热标记目录进入会话列表 | kdgmpw | 无独立 D：恢复现有会话 ID 契约的小范围修复。 |
+| [B_20261212_2318_windows-session-metadata](jiuwenswarm/server/runtime/session/B_20261212_2318_windows-session-metadata.md) | B | Windows 并发读取会话时元数据原子替换失败 | EagleZhou | 无独立 D：沿用原有原子替换和会话隔离契约，修复发布验收中复现的 Windows 读写竞争。 |
 
 <a id="module-jiuwenswarm-server-runtime-skill"></a>
 

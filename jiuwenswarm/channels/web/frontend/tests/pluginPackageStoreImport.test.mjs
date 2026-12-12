@@ -212,6 +212,16 @@ test('discardImported rolls an aborted pending upload back once', async () => {
   assert.equal(usePluginPackageStore.getState().importedIds['uploaded-plugin'], undefined);
 });
 
+test('importLocal preserves the RPC code and does not install a missing version', async () => {
+  resetStore();
+  const calls = installApi({
+    importLocal: async () => { throw Object.assign(new Error('missing'), { code: 'PLUGIN_NPM_NOT_FOUND' }); },
+  });
+  const result = await usePluginPackageStore.getState().importLocal({ path: 'npm:linggan:@qa/demo@1.0.999' });
+  assert.deepEqual(result, { ok: false, code: 'PLUGIN_NPM_NOT_FOUND', error: 'missing' });
+  assert.deepEqual(calls, []);
+});
+
 test('discardImported leaves plugins that were not uploaded alone', async () => {
   resetStore();
   const calls = installApi();

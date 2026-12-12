@@ -79,7 +79,7 @@ def resource_path(kind: str, resource_id: str) -> Path:
 _SHARING_RETRY_ATTEMPTS = 100
 
 
-def _read_text_ride_out_sharing(path: Path) -> str:
+def read_text_ride_out_sharing(path: Path) -> str:
     """Read file content, retrying transient Windows sharing violations.
 
     Atomic writers publish via tmp+rename; an unlocked reader that lands in
@@ -100,7 +100,7 @@ def _read_text_ride_out_sharing(path: Path) -> str:
 def read_json(path: Path) -> dict:
     if not path.exists():
         return {}
-    value = json.loads(_read_text_ride_out_sharing(path))
+    value = json.loads(read_text_ride_out_sharing(path))
     if not isinstance(value, dict):
         raise LifecycleError("CONFLICT", f"invalid lifecycle data: {path.name}")
     return value

@@ -14,19 +14,23 @@ files:
   - jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MarketCard.tsx
   - jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/PluginDetailPage.tsx
   - jiuwenswarm/server/runtime/marketplace/npm_plugin_source.py
+  - jiuwenswarm/server/runtime/marketplace/plugin_import_error.py
+  - jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/UploadFileCreateModal.tsx
+  - jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/index.tsx
+  - jiuwenswarm/channels/web/frontend/src/stores/pluginPackageStore.ts
+  - jiuwenswarm/channels/web/frontend/src/features/agentManagement/upload.ts
   - jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/LingganSquare.tsx
   - jiuwenswarm/channels/web/frontend/src/services/pluginPackagesApi.ts
   - jiuwenswarm/server/runtime/marketplace/plugin_editing.py
   - jiuwenswarm/server/runtime/marketplace/linggan_plugin_publish.py
-  - jiuwenswarm/server/runtime/marketplace/linggan_catalog_labels.py
   - jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-uploader/SKILL.md
-  - jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-uploader/scripts/apply_default_labels.py
+  - jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-uploader/scripts/upload_plugin.py
   - jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-creator/SKILL.md
 ---
 
 # 插件市场列表归属与操作契约
 
-最近修订日期：2026-12-09。
+最近修订日期：2026-12-12。
 
 ## 范围与事实源
 
@@ -67,6 +71,11 @@ files:
 - 课程筛选复用插件广场的分类切换组件，依次为“全部 / 课程基线 / 课程开发 / 其他”，默认课程基线。前两类课程分别匹配 `course-baseline` 与 `course-development`；两者都有时可在两个课程页出现，两者都没有时归入其他，包括空标签和未知标签。课程筛选与搜索、安装状态筛选取交集，不增加目录请求。
 - 新会话复用 0.2.10 原生 `default_enabled` 与会话禁用列表；仅开启包声明默认启用的插件，用户可手动切换。不迁入旧版安装即默认全开逻辑。
 
+## 插件导入错误
+
+- `plugin_packages.import_local` 保留 `payload.error` 原文。npm 返回 404 时提供 `payload.code=PLUGIN_NPM_NOT_FOUND`，请求异常或超时时提供 `PLUGIN_NPM_DOWNLOAD_FAILED`。本地目录 ID 冲突为 `PLUGIN_LOCAL_ID_CONFLICT`，内置或资源目录 ID 冲突为 `PLUGIN_BUILTIN_ID_CONFLICT`。ID 冲突不代表版本相同，安装校验和回滚规则保持不变。
+- 导入弹窗优先按错误码展示当前语言的提示，兼容旧服务端错误文本。移除或更换文件、修改包引用和切换来源时清除旧提示，过期请求的结果不得覆盖新输入的状态。
+
 ## 灵感版创建 Skill 的编辑目标
 
 - create/update 仍代表用户制作意图。create 在 init 后准备作者和发布元数据；update 在修改前调用 `prepare_plugin_edit`，返回最终可写目录、ID、`cloned` 和 `registrationMode`。
@@ -86,9 +95,10 @@ files:
 - 复用安全归档，产物为 npm tgz 内的 `package/workswarm.zip`，ZIP 内仅一个插件根目录；npm 生命周期关闭，凭据及 npm 原始输出不回传。
 - 远端准确版本的 sha512 integrity 匹配才为 published；失联或摘要不匹配为 unknown，不自动重试发布。成功后回写 manifest 发布身份及 marketplace origin，保留安装状态；并发修改不覆盖。
 - 并发保护比较未改作者名的上传快照和当前可发布文件集合、内容摘要，复用安全归档的排除规则；发送前变化则停止发送，已发送并确认成功后变化则保留远端 published 事实并返回 localMetadataUpdated=false，不把未上传的能力文件修改标记为发布基线。此检查不替代外部编辑器的跨进程文件锁。
-- 新建和更新以 npm package.json 的 `catalogLabels` 数组随包发送 `course-development`，预览返回相同的 requestedCatalogLabels。更新时读取目录已有分类并合并，发送前复核作者与分类。确认 published 后只读广场目录，同名同版本包含全部请求标签时返回 catalogLabelsApplied=true，否则保持 published 并返回 catalogLabelsApplied=false。
-- 独立补标签命令的分类 GET/POST 仅访问固定 `/platform-catalog/api/manage`，逐次读取桌面原始凭据，禁止重定向；核对 subject、标签存在性与 assignableLabels/canManageLabels，不以管理员权限创建标签。POST 只提交 action=assign、目标 package、合并 labels 和 GET 得到的 revision，不覆盖全局配置。
-- 一个确定的 409 冲突允许复读合并后重试一次；响应不明只复读确认，不盲目重发。补设后复读确认实际标签。目录收录后仍缺少默认标签可运行 `apply_default_labels.py`，不重新上传包。
+- 上传 Skill 将用户指定的“课程基线”和“课程开发”分别映射到 `course-baseline` 和 `course-development`。其他明确的标签 ID 按原值传递。每个 ID 对应一个 `--label`，预览与发布使用相同参数。省略参数延续默认行为，新包使用 `course-development`，更新保留已有标签并加入该标签。
+- `upload_plugin(..., catalog_labels=[...])` 接受本次发布的完整标签集合。显式传入时仅提交指定 ID，去除首尾空白并按输入顺序去重。拒绝空列表或空白 ID，不校验标签是否存在或账号能否分配该标签。由广场决定是否接受，不自动改用默认分类重试。
+- 预览的 `requestedCatalogLabels` 与 npm package.json 的 `catalogLabels` 一致。更新时始终复核作者与原目录标签，发送前原标签集合发生变化则停止。同名同版本目录记录包含全部目标标签时返回 catalogLabelsApplied=true，否则保持 published 并返回 catalogLabelsApplied=false。
+- 标签只随 npm 发布提交。目录未收录、仍显示旧版、该版本缺少目标标签或回读失败时，上传 Skill 只说明包已发布、广场标签尚未确认，可稍后刷新。不访问标签管理接口，不单独写入标签，也不因标签未确认而重新发布或升版。
 - 验证入口：`tests/unit_tests/server/marketplace/test_linggan_plugin_publish.py`。真实平台发布与授权仍需单独联调，单元测试不代表真实包已上架。
 
 

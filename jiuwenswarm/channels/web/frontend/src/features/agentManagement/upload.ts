@@ -22,6 +22,19 @@ export function extractRpcErrorMessage(error: unknown, fallback: string): string
   return fallback;
 }
 
+// Match the old server's exact messages only when no stable RPC code is available.
+const pluginImportFailures = [
+  ['PLUGIN_NPM_NOT_FOUND', /^The npm package or version was not found\.?$/i, 'npmNotFound'],
+  ['PLUGIN_NPM_DOWNLOAD_FAILED', /^Could not download the npm plugin from the registry\.?$/i, 'npmDownloadFailed'],
+  ['PLUGIN_LOCAL_ID_CONFLICT', /^plugin package already exists in local:/i, 'localIdConflict'],
+  ['PLUGIN_BUILTIN_ID_CONFLICT', /^plugin package already exists in (?:built_in|resources):/i, 'builtinIdConflict'],
+] as const;
+
+export function pluginImportErrorKey(code: string | undefined, message: string): string | undefined {
+  const failure = pluginImportFailures.find(([id, legacy]) => code ? id === code : legacy.test(message.trim()));
+  return failure ? 'connectorMarket.upload.' + failure[2] : undefined;
+}
+
 export function mapLocalPackageImportError(
   message: string,
   translate: (key: string) => string,

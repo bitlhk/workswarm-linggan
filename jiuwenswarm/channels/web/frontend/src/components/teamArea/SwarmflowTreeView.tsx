@@ -62,6 +62,7 @@ import {
   workflowAgentFullName,
   workflowAgentProgressPercent,
   workflowAgentProgressLabel,
+  workflowBudgetExhaustedScope,
   workflowPhaseDisplayStatus,
 } from './workflowTypes';
 import { useChatStore } from '../../stores/chatStore';
@@ -1563,13 +1564,7 @@ function RunNode({
   // settled after the limit was crossed — so the pill must not be gated on
   // status === 'failed'. Session exhaustion is surfaced only when a team
   // ceiling is configured (run.budget.total != null).
-  const budgetExhaustedScope =
-    run.budget_exhausted_scope ??
-    (run.workflow_budget?.exhausted
-      ? 'workflow'
-      : run.budget?.total != null && run.budget?.exhausted
-        ? 'session'
-        : null);
+  const budgetExhaustedScope = workflowBudgetExhaustedScope(run);
   // 机械按钮只在整队被暂停（输入框暂停按钮 → chat.interrupt intent=pause，
   // 前端唯一置 isPaused=true 的路径）或冷启动恢复（recovered = controller
   // 无票据）时不可用。不能用 !isProcessing 判：看板暂停单个 run 后后端会

@@ -17,6 +17,7 @@ type ActivityStatus = TeamTask['status'] | TodoItem['status'];
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 interface AgentTeamActivityCardProps {
+  stopNotice: string | null;
   messages: Message[];
   isProcessing: boolean;
   tasks: TeamTask[];
@@ -63,6 +64,7 @@ interface MemberCounts {
 type TeamEventItem = { event: ParsedTeamEvent; message: Message };
 
 interface AgentTeamHeaderProps {
+  stopNotice?: string | null;
   memberCount: number;
   expanded: boolean;
   isProcessing: boolean;
@@ -450,6 +452,7 @@ function openMemberDetail(memberId: string): void {
 }
 
 function AgentTeamHeader({
+  stopNotice,
   memberCount,
   expanded,
   isProcessing,
@@ -476,7 +479,7 @@ function AgentTeamHeader({
           <TeamProcessIcon aria-hidden />
         </span>
         <span className="team-event-group-summary__title" data-testid="chat-panel-team-event-group-summary-title">
-          {buildProgressLabel(memberCount, isProcessing, t)}
+          {stopNotice ? t('swarmflow.controlAlreadyStopped') : buildProgressLabel(memberCount, isProcessing, t)}
         </span>
       </span>
       {isProcessing && (
@@ -501,6 +504,7 @@ function AgentTeamHeader({
 }
 
 export function AgentTeamActivityCard({
+  stopNotice,
   messages,
   isProcessing,
   tasks,
@@ -592,6 +596,7 @@ export function AgentTeamActivityCard({
     <div className="chat-active-team-group animate-rise" data-testid="chat-panel-team-activity-card">
       <div className="team-event-group team-event-group--activity" data-testid="chat-panel-team-event-group">
         <AgentTeamHeader
+          stopNotice={stopNotice}
           memberCount={activeCount}
           expanded={expanded}
           isProcessing={isProcessing}

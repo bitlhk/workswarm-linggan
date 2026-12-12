@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from importlib import import_module
 import threading
 import time
@@ -54,6 +55,77 @@ def test_session_lists_skip_prewarm_marker_directory(sessions_dir: Path) -> None
 
 def _read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_explicit_and_default_session_reads_retry_sharing_violations(sessions_dir, tmp_path, monkeypatch):
+    from jiuwenswarm.server.runtime.session import session_metadata as sm
+
+    default = TestIdentityPreservation._seed(sessions_dir)
+    alternate = TestIdentityPreservation._seed(tmp_path / "other")
+    alternate.write_text('{"session_id": "sess_identity", "title": "other user"}', encoding="utf-8")
+    read = Path.read_text
+    interrupted = set()
+
+    def read_after_conflict(path: Path, encoding: str | None = None) -> str:
+        if path in (default, alternate) and path not in interrupted:
+            interrupted.add(path)
+            raise PermissionError("transient sharing violation")
+        return read(path, encoding=encoding)
+
+    monkeypatch.setattr(Path, "read_text", read_after_conflict)
+    assert sm._read_metadata_file_in(alternate.parent)["title"] == "other user"
+    assert sm._read_metadata("sess_identity", cache_bust=True)["title"] == "title must be preserved"
+    assert interrupted == {default, alternate}
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows file sharing")
+def test_windows_metadata_replace_keeps_old_snapshot_on_permanent_denial(tmp_path, monkeypatch):
+    from jiuwenswarm.server.runtime.session import _windows_replace, session_metadata as sm
+
+    staged = tmp_path / "metadata.tmp"
+    current = tmp_path / "metadata.json"
+    staged.write_text("new", encoding="utf-8")
+    current.write_text("old", encoding="utf-8")
+    attempts = []
+
+    def denied(src: Path, dst: Path) -> None:
+        attempts.append((src, dst))
+        raise PermissionError(13, "access denied", str(dst), 5)
+
+    monkeypatch.setattr(sm.os, "replace", denied)
+    monkeypatch.setattr(_windows_replace, "try_replace_open_file", lambda src, dst: False)
+    with pytest.raises(PermissionError):
+        sm._atomic_replace(staged, current, max_attempts=2)
+    assert attempts == [(staged, current)] * 2
+    assert current.read_text(encoding="utf-8") == "old"
+    assert staged.read_text(encoding="utf-8") == "new"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows file sharing")
+def test_windows_metadata_replace_non_ascii_path(tmp_path, monkeypatch):
+    from jiuwenswarm.server.runtime.session import session_metadata as sm
+
+    folder = tmp_path / "工作会话-📎"
+    folder.mkdir()
+    current = folder / "metadata.json"
+    staged = folder / "metadata.tmp"
+    current.write_text("old", encoding="utf-8")
+    staged.write_text("new", encoding="utf-8")
+    replace = os.replace
+    calls = 0
+
+    def initial_sharing_conflict(src: Path, dst: Path) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise PermissionError(13, "sharing violation", str(dst), 32)
+        assert dst.read_text(encoding="utf-8") == "old"
+        replace(src, dst)
+
+    monkeypatch.setattr(sm.os, "replace", initial_sharing_conflict)
+    sm._atomic_replace(staged, current, max_attempts=2)
+    assert current.read_text(encoding="utf-8") == "new"
+    assert not staged.exists()
 
 
 def test_equipment_components_round_trip_and_selection_invalidates_versions(sessions_dir):
@@ -2855,13 +2927,16 @@ class TestIdentityPreservation:
 
         t = threading.Thread(target=reader, daemon=True)
         t.start()
-        for i in range(60):
-            big["message_count"] = i
-            sm._write_metadata_sync("sess_identity", big)
-        stop.set()
-        t.join(timeout=3)
+        try:
+            for i in range(60):
+                big["message_count"] = i
+                sm._write_metadata_sync("sess_identity", big)
+        finally:
+            stop.set()
+            t.join(timeout=3)
 
         assert empties == [], f"observed {len(empties)} empty/missing reads: write is not atomic"
+        assert _read_json(fpath)["message_count"] == 59
 
     @staticmethod
     def test_concurrent_persist_keeps_identity(sessions_dir):

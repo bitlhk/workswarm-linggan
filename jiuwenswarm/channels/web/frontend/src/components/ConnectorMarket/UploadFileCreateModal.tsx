@@ -10,7 +10,7 @@ import {
   type LocalFilePick,
 } from '../../features/workspace/localFilePicker';
 import { useDesktopLocalFilePickerReady } from '../../hooks';
-import { mapLocalPackageImportError } from '../../features/agentManagement/upload';
+import { mapLocalPackageImportError, pluginImportErrorKey } from '../../features/agentManagement/upload';
 import { systemPluginApi } from '../../services/extensionsV2Api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { hasOtherEnabledSystemPlugin } from './systemPluginConflict';
@@ -18,6 +18,8 @@ import { hasOtherEnabledSystemPlugin } from './systemPluginConflict';
 interface UploadFileCreateModalProps {
   mode?: 'local' | 'linggan';
   error?: string | null;
+  errorCode?: string;
+  onSourceChange: () => void;
   onCancel: () => void;
   onConfirm: (filePath: string) => void | Promise<void>;
 }
@@ -53,7 +55,9 @@ function formatFileSize(bytes: number): string {
 //   OS 文件拖拽天然拿不到路径，这里跟 ChatPanel/InputArea.tsx 的 handleFileDragOver 同一个限制
 //   ——非桌面壳直接拒绝（dropEffect='none'），不做"能拖但拖了没用"的假交互。
 // 上一版（同日更早）用浏览器 File 对象 + 假路径糊弄 UI，这版整个换成上面这套真实基础设施。
-export function UploadFileCreateModal({ error, mode = 'local', onCancel, onConfirm }: UploadFileCreateModalProps) {
+export function UploadFileCreateModal({
+  error, errorCode, mode = 'local', onSourceChange, onCancel, onConfirm,
+}: UploadFileCreateModalProps) {
   const { t } = useTranslation();
   const fromLinggan = mode === 'linggan';
   const [npmSpec, setNpmSpec] = useState('');
@@ -71,6 +75,8 @@ export function UploadFileCreateModal({ error, mode = 'local', onCancel, onConfi
 
   const acceptPick = useCallback((pick: LocalFilePick | undefined) => {
     if (!pick || locked) return;
+    onSourceChange();
+    setInvalidNpmSpec(false);
     setNpmSpec('');
     if (!isAcceptedFilename(pick.filename)) {
       setInvalid(true);
@@ -79,7 +85,7 @@ export function UploadFileCreateModal({ error, mode = 'local', onCancel, onConfi
     }
     setInvalid(false);
     setFilePick(pick);
-  }, [locked]);
+  }, [locked, onSourceChange]);
 
   async function handleBrowse() {
     if (browsing || filePick) return;
@@ -93,6 +99,7 @@ export function UploadFileCreateModal({ error, mode = 'local', onCancel, onConfi
   }
 
   function handleRemove() {
+    onSourceChange();
     setFilePick(null);
     setInvalid(false);
   }
@@ -165,7 +172,8 @@ export function UploadFileCreateModal({ error, mode = 'local', onCancel, onConfi
     await submit(importSource, !npmReference);
   }
 
-  const serverError = error
+  const importErrorKey = pluginImportErrorKey(errorCode, error ?? '');
+  const serverError = importErrorKey ? t(importErrorKey) : error
     ? mapLocalPackageImportError(error, t, {
         readme: 'connectorMarket.upload.missingReadme',
         manifest: 'connectorMarket.upload.missingManifest',

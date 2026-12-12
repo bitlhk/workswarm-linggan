@@ -26,8 +26,13 @@ def test_frozen_entry_uses_bundled_node_for_both_layouts(tmp_path, monkeypatch, 
     executable = contents / layout
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
     tree = ast.parse((ROOT / "scripts/jiuwenswarm_exe_entry.py").read_text(encoding="utf-8"))
-    block = next(node for node in ast.walk(tree) if isinstance(node, ast.If)
-                 and ast.unparse(node.test) == "sys.platform == 'darwin'")
+    # TLS setup also has a darwin branch. Select the block that resolves Node.
+    block, = (
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.If) and ast.unparse(node.test) == "sys.platform == 'darwin'"
+        and any(isinstance(child, ast.Name) and child.id == "_node_bin" and isinstance(child.ctx, ast.Store)
+                for statement in node.body for child in ast.walk(statement))
+    )
     module = ast.Module(body=[block], type_ignores=[])
     exec(compile(module, "<frozen-bootstrap>", "exec"), {  # noqa: S102 - execute the real bootstrap with isolated state
         "Path": Path, "os": os,

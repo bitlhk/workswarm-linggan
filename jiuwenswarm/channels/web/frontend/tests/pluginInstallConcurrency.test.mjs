@@ -8,7 +8,9 @@ await build({
     builder.onResolve({ filter: /services\/pluginPackagesApi$/ }, () => ({ path: 'api', namespace: 'mock' }));
     builder.onResolve({ filter: /features\/catalogCache$/ }, () => ({ path: 'cache', namespace: 'mock' }));
     builder.onLoad({ filter: /.*/, namespace: 'mock' }, ({ path }) => ({ contents: path === 'api'
-      ? `export class PluginInstallPendingError extends Error {}; export const pluginPackagesApi = { install: id => globalThis.installRequests(id) };`
+      ? `export class PluginInstallPendingError extends Error {}
+         export class PluginReplacementError extends Error {}
+         export const pluginPackagesApi = { install: id => globalThis.installRequests(id) };`
       : `export const scheduleCatalogRefresh = () => {}; export const catalogScope = () => '';`, loader: 'js' }));
   }}],
 });

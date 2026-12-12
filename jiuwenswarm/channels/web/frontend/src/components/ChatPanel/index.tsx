@@ -73,6 +73,7 @@ import { InteractionSlot } from '../InteractionSlot';
 import { GoalBar } from '../GoalBar';
 import { HarnessProgressBar } from './HarnessProgressBar';
 import { AgentTeamActivityCard } from './TeamEventGroupDisplay';
+import { workflowStopNotice } from '../teamArea/workflowTypes';
 import { isTeamActivityMessage, parseTeamEventMessage } from './teamEventUtils';
 import { isTeamLeaderMember, type TeamMemberIdentity } from '../../utils/teamMemberAvatar';
 import { writeClipboard } from '../../utils/writeClipboard';
@@ -390,9 +391,11 @@ function InterruptResultBubble() {
 
 function ActiveTeamGroupEntry({
   isProcessing,
+  stopNotice,
   teamAreaExpanded,
 }: {
   isProcessing: boolean;
+  stopNotice: string | null;
   teamAreaExpanded?: boolean | null;
 }) {
   const activeSessionId = useChatStore((s) => s.activeSessionId);
@@ -420,6 +423,7 @@ function ActiveTeamGroupEntry({
 
   return (
     <AgentTeamActivityCard
+      stopNotice={stopNotice}
       messages={activeTeamMessages}
       isProcessing={isProcessing}
       tasks={teamTasks}
@@ -1231,6 +1235,11 @@ export const ChatPanel = React.memo(function ChatPanel({
   const contextCompressionSummary = useChatStore((s) => s.runtimes[activeSessionId ?? '']?.contextCompressionSummary);
   const moaPhase = useChatStore((s) => activeMoaPhase(s.runtimes[activeSessionId ?? '']?.moaOperations));
   const mode = useSessionStore((s) => s.runtimes[activeSessionId ?? '']?.mode ?? 'agent');
+  const stopNotice = useSessionStore((s) =>
+    mode === 'team' && conversationId === activeSessionId && !isProcessing
+      ? workflowStopNotice(s.runtimes[conversationId]?.workflowRuns, messages)
+      : null,
+  );
   const storedTeamGroupIdentity = useSessionStore(
     (s) => s.runtimes[conversationId]?.teamGroupIdentity ?? null,
   );
@@ -2513,6 +2522,11 @@ export const ChatPanel = React.memo(function ChatPanel({
                     teamGroupIdentityOverride={teamGroupIdentity}
                     onForkFromMessage={handleForkFromMessage}
                   />
+                  {stopNotice && (
+                    <div role="status" className="py-2 text-sm text-text-muted" data-testid="chat-panel-workflow-stop">
+                      {t(stopNotice)}
+                    </div>
+                  )}
                   {shouldShowHumanShare && (
                     <HumanShareCard commands={teamHumanShareCommands} onShare={() => setHumanShareOpen(true)} />
                   )}
@@ -2614,7 +2628,11 @@ export const ChatPanel = React.memo(function ChatPanel({
                   </>
                 )}
                 <WebUIHost slotId="conversation.input.above" className="chat-input-webui-above" />
-                <ActiveTeamGroupEntry isProcessing={isProcessing} teamAreaExpanded={teamAreaExpanded} />
+                <ActiveTeamGroupEntry
+                  isProcessing={isProcessing}
+                  stopNotice={stopNotice}
+                  teamAreaExpanded={teamAreaExpanded}
+                />
                 <AgentActivityCard isProcessing={isProcessing} onSendTask={handleSendMessage} onContinueQueuedSessionMessages={onContinueQueuedSessionMessages} />
                 <InterruptResultBubble />
                 <InteractionSlot onSubmit={onUserAnswer} />
@@ -2727,7 +2745,11 @@ export const ChatPanel = React.memo(function ChatPanel({
       {hasConversation && !npcSession && (
         <div ref={composeRef} className="chat-compose" data-testid="chat-panel-compose">
           <WebUIHost slotId="conversation.input.above" className="chat-input-webui-above" />
-          <ActiveTeamGroupEntry isProcessing={isProcessing} teamAreaExpanded={teamAreaExpanded} />
+          <ActiveTeamGroupEntry
+            isProcessing={isProcessing}
+            stopNotice={stopNotice}
+            teamAreaExpanded={teamAreaExpanded}
+          />
           <AgentActivityCard isProcessing={isProcessing} onSendTask={handleSendMessage} onContinueQueuedSessionMessages={onContinueQueuedSessionMessages} />
           <InterruptResultBubble />
           <InteractionSlot onSubmit={onUserAnswer} />

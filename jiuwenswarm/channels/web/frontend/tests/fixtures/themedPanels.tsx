@@ -23,7 +23,7 @@ const panels = {
   cli: <CliAuthModal name="demo" initial={{ type: 'auth_required' }} onCancel={noop} onConnected={noop} />,
   token: <ConnectTokenModal name="demo" displayName="Demo" response={{ type: 'credentials_required' }}
     onCancel={noop} onConnected={noop} />,
-  upload: <UploadFileCreateModal onConfirm={noop} onCancel={noop} />,
+  upload: <UploadFileCreateModal onConfirm={noop} onCancel={noop} onSourceChange={noop} />,
   drawer: <CronTaskDrawer mode="create" projects={[]} targetOptions={[]} onClose={noop} onSubmit={noop} />,
 };
 

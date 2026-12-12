@@ -71,8 +71,8 @@ def test_inno_setup_bootstrap_reuses_shared_installer(tmp_path, scenario, expect
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="executes a PowerShell build gate")
-@pytest.mark.parametrize("exit_code", [0, 7])
-def test_gateway_build_gate_runs_frozen_exe_and_stops_on_failure(tmp_path, exit_code):
+@pytest.mark.parametrize("failed_step", [0, 1, 2])
+def test_backend_build_gates_run_frozen_exe_and_stop_on_failure(tmp_path, failed_step):
     source = (ROOT / "scripts/build-electron-exe.ps1").read_text(encoding="utf-8")
     start = source.index("    $GatewayVerifier =")
     end = source.index("    $A2UIVerifier =", start)
@@ -85,12 +85,16 @@ def test_gateway_build_gate_runs_frozen_exe_and_stops_on_failure(tmp_path, exit_
         "$ProjectRoot = 'C:\\build with spaces'\n"
         "$FrozenExe = 'C:\\frozen backend\\workswarm.exe'\n"
         "$BuildErrorLogName = 'error.log'\n"
+        "$global:step = 0\n"
+        "$verifiers = @('verify_gateway_adapter_bundle.py', 'verify_swarm_resources_bundle.py')\n"
         "function uv {\n"
         "if ($args.Count -ne 6) { throw 'bad argument count' }\n"
         "if (($args[0..2] -join ' ') -cne 'run --no-sync python') { throw 'bad launcher' }\n"
-        "if ($args[3] -cne 'C:\\build with spaces\\scripts\\verify_gateway_adapter_bundle.py') { throw 'split verifier path' }\n"
+        "if ($args[3] -cne (Join-Path $ProjectRoot ('scripts\\' + $verifiers[$global:step]))) { throw 'wrong verifier path or order' }\n"
         "if ($args[4] -cne '--executable' -or $args[5] -cne $FrozenExe) { throw 'split executable path' }\n"
-        f"$global:LASTEXITCODE = {exit_code}\n"
+        "$global:step++\n"
+        "Write-Output \"verified step $global:step\"\n"
+        f"$global:LASTEXITCODE = if ($global:step -eq {failed_step}) {{ 7 }} else {{ 0 }}\n"
         "}\ntry {\n" + source[start:end] +
         "\nWrite-Output 'gate passed'\n} catch { Write-Output $_; exit 1 }\n",
         encoding="utf-8",
@@ -99,8 +103,11 @@ def test_gateway_build_gate_runs_frozen_exe_and_stops_on_failure(tmp_path, exit_
         [shutil.which("pwsh") or "powershell", "-NoProfile", "-File", str(script)],
         capture_output=True, text=True, encoding="utf-8", check=False,
     )
-    assert result.returncode == (1 if exit_code else 0), result.stdout + result.stderr
-    assert ("Frozen Gateway adapter bundle verification failed" if exit_code else "gate passed") in result.stdout
+    assert result.returncode == (1 if failed_step else 0), result.stdout + result.stderr
+    assert result.stdout.count("verified step") == (failed_step or 2)
+    expected = ["gate passed", "Frozen Gateway adapter bundle verification failed",
+                "Frozen Swarm resources bundle verification failed"]
+    assert expected[failed_step] in result.stdout
 
 
 def test_only_legacy_admin_migration_waits_until_install_confirmation():

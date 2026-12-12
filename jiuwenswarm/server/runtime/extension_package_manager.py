@@ -57,6 +57,7 @@ from jiuwenswarm.server.runtime.marketplace.hub_install_state import (
 from jiuwenswarm.server.runtime.marketplace.hub_package_downloader import (
     HubPackageDownloader,
 )
+from jiuwenswarm.server.runtime.marketplace.plugin_import_error import PluginImportError
 
 if TYPE_CHECKING:
     from openjiuwen.harness.resources import AgentTemplateCard, AgentTemplateSpec, RuntimeSpec
@@ -2060,11 +2061,16 @@ def _assert_package_id_available(
     for root, label in ((local_root, "local"), (built_in_root, "built_in")):
         if Path(extended_path(root / package_id)).exists():
             message = f"{kind} package already exists in {label}: {package_id}"
+            if kind == "plugin":
+                code = "PLUGIN_LOCAL_ID_CONFLICT" if label == "local" else "PLUGIN_BUILTIN_ID_CONFLICT"
+                raise PluginImportError(message, code)
             if kind == "agent_group":
                 raise AgentGroupPackageError(message, "AGENT_GROUP_DUPLICATE")
             raise ValueError(message)
     if resources_root is not None and Path(extended_path(resources_root / package_id)).is_dir():
         message = f"{kind} package already exists in resources: {package_id}"
+        if kind == "plugin":
+            raise PluginImportError(message, "PLUGIN_BUILTIN_ID_CONFLICT")
         if kind == "agent_group":
             raise AgentGroupPackageError(message, "AGENT_GROUP_DUPLICATE")
         raise ValueError(message)

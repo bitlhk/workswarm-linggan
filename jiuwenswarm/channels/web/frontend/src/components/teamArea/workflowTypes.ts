@@ -924,6 +924,35 @@ export function isWorkflowRunEnded(status: WorkflowStatus): boolean {
   return status === 'completed' || status === 'failed' || status === 'stopped';
 }
 
+/** The explicit stop reason outranks ledger snapshots, which may arrive later. */
+export function workflowBudgetExhaustedScope(run: WorkflowRun): 'session' | 'workflow' | null {
+  if (run.budget_exhausted_scope) return run.budget_exhausted_scope;
+  if (run.workflow_budget?.exhausted) return 'workflow';
+  return run.budget?.total != null && run.budget.exhausted ? 'session' : null;
+}
+
+/** Derive one notice from live or restored runs without appending a synthetic chat message. */
+export function workflowStopNotice(
+  runs: WorkflowRun[] | undefined,
+  messages: readonly { role: string; timestamp: string }[],
+): string | null {
+  if (!runs?.length || runs.some((run) => !isWorkflowRunEnded(run.status))) return null;
+  // History may hydrate in a different order from live updates.
+  const endTime = (run: WorkflowRun) => Date.parse(run.completed_at ?? '') || Date.parse(run.started_at ?? '') || 0;
+  const latest = runs.reduce((a, b) => endTime(b) > endTime(a) ? b : a);
+  if (latest.status !== 'stopped' && latest.status !== 'failed') return null;
+  const ended = endTime(latest);
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role !== 'user') continue;
+    if (Date.parse(messages[i].timestamp) > ended) return null;
+    break;
+  }
+  const scope = workflowBudgetExhaustedScope(latest);
+  if (scope === 'session') return 'swarmflow.sessionBudgetStop';
+  if (scope === 'workflow') return 'swarmflow.workflowBudgetStop';
+  return latest.status === 'stopped' ? 'swarmflow.runStopped' : null;
+}
+
 /**
  * Split runs into active (still progressing) and ended, preserving the
  * incoming order inside each section. The store keeps runs newest-first;

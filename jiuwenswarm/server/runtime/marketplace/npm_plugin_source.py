@@ -20,6 +20,7 @@ from urllib.parse import quote
 import httpx
 
 from jiuwenswarm.common import uag_identity
+from jiuwenswarm.server.runtime.marketplace.plugin_import_error import PluginImportError
 
 
 REGISTRY = "https://registry.npmjs.org"
@@ -121,10 +122,12 @@ async def download_workswarm_zip(spec: str, destination: Path, *, linggan: bool 
         destination.write_bytes(archive)
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code == 404:
-            raise ValueError("The npm package or version was not found.") from exc
+            raise PluginImportError("The npm package or version was not found.", "PLUGIN_NPM_NOT_FOUND") from exc
         raise ValueError(f"npm registry returned HTTP {exc.response.status_code}.") from exc
     except (httpx.RequestError, TimeoutError) as exc:
-        raise ValueError("Could not download the npm plugin from the registry.") from exc
+        raise PluginImportError(
+            "Could not download the npm plugin from the registry.", "PLUGIN_NPM_DOWNLOAD_FAILED",
+        ) from exc
 
 
 async def _inject_linggan_catalog_identity(request: httpx.Request) -> None:

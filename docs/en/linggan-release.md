@@ -42,4 +42,9 @@ When metadata cannot be read, the latest version says “View on GitCode” and 
 
 Windows CI uses the runner-provided 7-Zip for portable ZIP creation with UTF-8 names, avoiding native tar crashes on the complete dependency tree.
 
-The application version in Settings uses the Linggan release identity, such as `0.2.9-linggan-0.0.1`, rather than stale installed Python package metadata. Source edits do not automatically increment the release version; backend version changes require an application restart.
+In the personal edition, open the update panel in the sidebar to check both versions. For example, upstream 0.2.10 and Linggan 0.0.2 correspond to the tag `0.2.10-linggan-0.0.2`. Source edits do not increment the release version. Restart the app after changing backend version code.
+
+## Desktop checks before release
+
+- In team mode, check a successful run and runs that exhaust the session or workflow token budget. The conversation should show the reason for stopping exactly once, including after reopening the session. A successful run should retain its final answer.
+- In My Extensions, import a pinned version. Check for distinct messages for a missing package or version, download failure, a local ID conflict, and a built-in ID conflict. Removing or replacing a ZIP or editing the npm reference should clear the previous error.

@@ -50,6 +50,7 @@ import {
   verifyRoundText,
   workflowAgentProgressPercent,
   workflowAgentProgressLabel,
+  workflowBudgetExhaustedScope,
   workflowPhaseDisplayStatus,
 } from './workflowTypes';
 import { useChatStore } from '../../stores/chatStore';
@@ -142,16 +143,7 @@ const RunGraphNode = ({ data }: NodeProps) => {
     run.agent_count ??
     (run.phases ?? []).reduce((s, p) => s + (p.agents ?? []).length, 0);
   const showBudget = Boolean(run.workflow_budget || (run.budget && run.budget.total != null));
-  // Exhaustion hint source: explicit failure scope first, then the ledgers.
-  // Session exhaustion is surfaced only when a team ceiling is configured
-  // (run.budget.total != null).
-  const budgetExhaustedScope =
-    run.budget_exhausted_scope ??
-    (run.workflow_budget?.exhausted
-      ? 'workflow'
-      : run.budget?.total != null && run.budget?.exhausted
-        ? 'session'
-        : null);
+  const budgetExhaustedScope = workflowBudgetExhaustedScope(run);
 
   return (
     <div className={`px-3 py-2 rounded-lg border-2 bg-card shadow-md min-w-[140px] ${statusBorder(run.status)}`} data-testid="team-area-swarmflow-graph-node" data-variant="runNode">

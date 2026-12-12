@@ -6306,6 +6306,10 @@
       "npmPackage": "Or enter the npm package name and version",
       "lingganPackage": "npm package name and exact version",
       "lingganHint": "Enter a package name and an exact version, for example @scope/plugin@1.0.0.",
+      "npmNotFound": "Plugin or version not found. Check the package name and version.",
+      "npmDownloadFailed": "Plugin download failed. Check your network connection and try again.",
+      "localIdConflict": "A local plugin already uses this ID. Check My Extensions.",
+      "builtinIdConflict": "A built-in plugin already uses this ID.",
       "invalidLingganReference": "Enter a complete package name and an exact version, for example @scope/plugin@1.0.0."
     },
     "systemPlugin": {
@@ -6872,6 +6876,9 @@
     "budgetUnlimited": "unbounded",
     "budgetExhaustedSession": "Session budget exhausted",
     "budgetExhaustedWorkflow": "Run budget exhausted",
+    "sessionBudgetStop": "The session token budget ran out. The workflow stopped.",
+    "workflowBudgetStop": "The workflow stopped because it reached its token budget.",
+    "runStopped": "The workflow stopped.",
     "toggleLabel": "SwarmFlow",
     "tagHint": "SwarmFlow is active for this session",
     "closeTag": "Close SwarmFlow",

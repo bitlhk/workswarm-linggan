@@ -18,6 +18,59 @@ SPEC = "@test/wealth-plugin@1.0.0"
 TARBALL_URL = f"{npm_plugin_source.REGISTRY}/@test/wealth-plugin/-/wealth-plugin-1.0.0.tgz"
 
 
+@pytest.mark.parametrize("missing", [False, True])
+@pytest.mark.asyncio
+async def test_import_reports_download_code_without_installing(tmp_path, monkeypatch, missing):
+    async def fail(client, url, limit):
+        request = httpx.Request("GET", url)
+        if missing:
+            httpx.Response(404, request=request).raise_for_status()
+        raise httpx.ConnectError("offline", request=request)
+
+    monkeypatch.setattr(npm_plugin_source, "_read_response", fail)
+    destination = tmp_path / "workswarm.zip"
+    with pytest.raises(ValueError) as caught:
+        await npm_plugin_source.download_workswarm_zip(SPEC, destination, linggan=True)
+    assert caught.value.code == ("PLUGIN_NPM_NOT_FOUND" if missing else "PLUGIN_NPM_DOWNLOAD_FAILED")
+    assert not destination.exists()
+
+
+@pytest.mark.parametrize("source", ["local", "built_in", "resources"])
+def test_plugin_conflict_code_distinguishes_local_and_reserved_ids(tmp_path, source):
+    from jiuwenswarm.server.runtime import extension_package_manager as packages
+
+    (tmp_path / source / "demo").mkdir(parents=True)
+    with pytest.raises(ValueError, match=f"plugin package already exists in {source}: demo") as caught:
+        packages._assert_package_id_available(
+            "demo", local_root=tmp_path / "local", built_in_root=tmp_path / "built_in",
+            resources_root=tmp_path / "resources", kind="plugin",
+        )
+    assert caught.value.code == ("PLUGIN_LOCAL_ID_CONFLICT" if source == "local" else "PLUGIN_BUILTIN_ID_CONFLICT")
+
+
+@pytest.mark.asyncio
+async def test_missing_version_reaches_the_import_rpc_with_legacy_message(monkeypatch):
+    from jiuwenswarm.common.schema.agent import AgentRequest
+    from jiuwenswarm.common.schema.message import ReqMethod
+    from jiuwenswarm.server.runtime.agent_adapter.interface import JiuWenSwarm
+
+    async def missing(client: httpx.AsyncClient, url: str, limit: int) -> bytes:
+        httpx.Response(404, request=httpx.Request("GET", url)).raise_for_status()
+        raise AssertionError("a missing version must fail")
+
+    monkeypatch.setattr(npm_plugin_source, "_read_response", missing)
+    request = AgentRequest(
+        request_id="import-missing", channel_id="web", session_id="test",
+        req_method=ReqMethod.PLUGIN_PACKAGES_IMPORT_LOCAL, params={"path": f"npm:linggan:{SPEC}"},
+    )
+    response = await JiuWenSwarm._handle_package_catalog_request(None, request)
+    assert response.ok is False
+    assert response.payload == {
+        "error": "The npm package or version was not found.",
+        "code": "PLUGIN_NPM_NOT_FOUND",
+    }
+
+
 @pytest.fixture(autouse=True)
 def isolated_desktop_sso(monkeypatch):
     for name in ("JIUWENSWARM_SSO_ENABLED", "JIUWENSWARM_SSO_BRIDGE_URL", "JIUWENSWARM_SSO_BRIDGE_TOKEN"):

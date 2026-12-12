@@ -6303,6 +6303,10 @@
       "npmPackage": "或输入 npm 包名和版本",
       "lingganPackage": "npm 包名和固定版本",
       "lingganHint": "请输入包名和固定版本，例如 @scope/plugin@1.0.0。",
+      "npmNotFound": "未找到该插件或指定版本，请检查包名和版本号。",
+      "npmDownloadFailed": "插件下载失败，请检查网络后重试。",
+      "localIdConflict": "本地已存在相同 ID 的插件，请在「我的扩展」中查看。",
+      "builtinIdConflict": "该插件 ID 已被内置插件占用。",
       "invalidLingganReference": "请输入完整包名和固定版本，例如 @scope/plugin@1.0.0。"
     },
     "systemPlugin": {
@@ -6869,6 +6873,9 @@
     "budgetUnlimited": "无限制",
     "budgetExhaustedSession": "会话预算耗尽",
     "budgetExhaustedWorkflow": "运行预算耗尽",
+    "sessionBudgetStop": "会话 Token 预算已耗尽，工作流已停止。",
+    "workflowBudgetStop": "本次工作流的 Token 预算已耗尽，工作流已停止。",
+    "runStopped": "工作流已停止。",
     "toggleLabel": "动态工作流",
     "tagHint": "本次会话已启用动态工作流",
     "closeTag": "关闭动态工作流",

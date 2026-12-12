@@ -37,6 +37,7 @@ function fixture(platform, frontendOnly = false) {
     app, path, fs: { mkdir: async () => {}, unlink: async () => {} }, mainWindow: null, applicationPresentation: null, isFrontendOnly: frontendOnly, VITE_DEV_MODE: false, hasCdp: false,
     browserTargetResolver: null, forceManagedBrowser: false, startupDiagnosticsDir: null,
     desktopLockToken: 'isolated', BACKEND_HOST: '127.0.0.1', FRONTEND_HOST: '127.0.0.1',
+    userWorkspaceDir: () => 'isolated', desktopSso: null, desktopAuditEnvironment: {},
     process: { platform, argv: ['workswarm'], execPath: 'workswarm',
       env: { JIUWENSWARM_DATA_DIR: 'isolated' }, kill(group, signal) {
       const child = children.get(-group);

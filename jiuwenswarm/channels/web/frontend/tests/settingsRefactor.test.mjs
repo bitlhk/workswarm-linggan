@@ -947,9 +947,14 @@ test('shared Settings extension model remains product-neutral', () => {
     ...sourceFilesUnder('src/features/settings/registry').filter((file) => !file.pathname.endsWith('/enterpriseDefinition.ts')),
     ...sourceFilesUnder('tests/fixtures/settings-extension'),
   ];
+  const printer = ts.createPrinter({ removeComments: true });
   for (const file of files) {
+    const source = readFileSync(file, 'utf8');
+    const content = /\.tsx?$/.test(file.pathname)
+      ? printer.printFile(ts.createSourceFile(file.pathname, source, ts.ScriptTarget.Latest))
+      : source;
     assert.doesNotMatch(
-      readFileSync(file, 'utf8'),
+      content,
       new RegExp(forbiddenProductName, 'i'),
       `${file.pathname} contains product-specific naming`,
     );

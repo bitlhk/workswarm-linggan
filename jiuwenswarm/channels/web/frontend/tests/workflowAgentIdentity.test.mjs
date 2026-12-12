@@ -12,9 +12,43 @@ import {
   computeLoopStatus,
   workflowPhaseWorkers,
   isWorkflowRunEnded,
+  workflowStopNotice,
+  workflowBudgetExhaustedScope,
+  applyWorkflowUpdate,
   orderRunsForTreeView,
   partitionWorkflowRunsByLiveness,
 } from '../node_modules/.cache/workflow-agent-identity/workflowTypes.js';
+
+test('one terminal notice survives replay and restored workflow order without leaking into a later turn', () => {
+  const turn = [{ role: 'user', timestamp: '2026-12-12T20:05:00+08:00' }];
+  const earlier = { id: 'first', status: 'completed', completed_at: '2026-12-12T12:00:00Z' };
+  const stopped = {
+    id: 'second', status: 'stopped', budget_exhausted_scope: 'session', completed_at: '2026-12-12T12:06:00Z',
+  };
+  const live = applyWorkflowUpdate(applyWorkflowUpdate([earlier], stopped), stopped);
+  assert.equal(live.length, 2);
+  assert.equal(workflowStopNotice(live, turn), 'swarmflow.sessionBudgetStop');
+  assert.equal(workflowStopNotice([earlier, stopped], turn), 'swarmflow.sessionBudgetStop');
+  assert.equal(workflowStopNotice([{ status: 'completed' }, stopped], turn), 'swarmflow.sessionBudgetStop');
+  assert.equal(workflowStopNotice([{ status: 'stopped' }], turn), null);
+  assert.equal(workflowStopNotice(live, [...turn, { role: 'user', timestamp: '2026-12-12T12:07:00Z' }]), null);
+  assert.equal(workflowStopNotice(applyWorkflowUpdate(live, { ...stopped, status: 'running' }), turn), null);
+  assert.equal(workflowStopNotice([stopped, { ...earlier, completed_at: '2026-12-12T12:08:00Z' }], turn), null);
+});
+
+test('normal completion, manual stop, failure, and exhausted ledgers remain distinct', () => {
+  const notice = run => workflowStopNotice([run], []);
+  assert.equal(notice({ status: 'completed', budget_exhausted_scope: 'session' }), null);
+  assert.equal(notice({ status: 'stopped' }), 'swarmflow.runStopped');
+  assert.equal(notice({ status: 'failed' }), null);
+  assert.equal(notice({ status: 'failed', workflow_budget: { exhausted: true } }), 'swarmflow.workflowBudgetStop');
+  assert.equal(notice({ status: 'stopped', budget: { total: 80000, exhausted: true } }), 'swarmflow.sessionBudgetStop');
+  assert.equal(notice({ status: 'stopped', budget_exhausted_scope: 'workflow' }), 'swarmflow.workflowBudgetStop');
+  assert.equal(workflowBudgetExhaustedScope({ budget: { total: null, exhausted: true } }), null);
+  assert.equal(workflowBudgetExhaustedScope({
+    budget_exhausted_scope: 'session', workflow_budget: { exhausted: true },
+  }), 'session');
+});
 
 test('empty workflow phases reach 100% only when completed or settled by a successful run', () => {
   assert.equal(workflowAgentProgressPercent(0, 0, 'running'), 0);

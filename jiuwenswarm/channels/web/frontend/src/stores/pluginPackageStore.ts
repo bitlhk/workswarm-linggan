@@ -6,6 +6,7 @@ import {
   type PluginInstallOptions, type PluginReplacementConflict,
 } from '../services/pluginPackagesApi';
 import i18n from '../i18n';
+import type { WebError } from '../types/websocket';
 import type { PluginConnectionState, PluginPackageDetail, PluginPackageSummary } from '../types/pluginPackage';
 
 // 2026-08-07：installed/enabledMap 已经改成以后端 list/show 真实下发的字段为准（对齐
@@ -137,7 +138,7 @@ interface PluginPackageState {
   }) => Promise<boolean>;
   importLocal: (
     params: { path: string },
-  ) => Promise<{ ok: true; pending: boolean } | { ok: false; error: string }>;
+  ) => Promise<{ ok: true; pending: boolean } | { ok: false; error: string; code?: string }>;
   install: (id: string, options?: PluginInstallOptions) => Promise<PluginInstallOutcome>;
   uninstall: (id: string) => Promise<void>;
   deletePackage: (id: string) => Promise<boolean>;
@@ -296,9 +297,11 @@ export const usePluginPackageStore = create<PluginPackageState>((set, get) => ({
       await usePluginPackageStore.getState().loadList('mine');
       return { ok: true, pending: outcome.status === 'pending' };
     } catch (error) {
+      const code = (error as WebError | undefined)?.code;
       return {
         ok: false,
         error: extractRpcErrorMessage(error, 'plugin package import failed'),
+        ...(typeof code === 'string' ? { code } : {}),
       };
     }
   },

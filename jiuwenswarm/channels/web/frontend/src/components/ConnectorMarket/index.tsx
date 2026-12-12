@@ -117,7 +117,12 @@ export function ConnectorMarketPanel({
   });
   const [pluginKind, setPluginKind] = useState<PluginKind>('agent');
   const [uploadMode, setUploadMode] = useState<'local' | 'linggan' | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<{ message: string; code?: string } | null>(null);
+  const uploadRevision = useRef(0);
+  const resetUploadError = useCallback(() => {
+    uploadRevision.current += 1;
+    setUploadError(null);
+  }, []);
   // Office 加载项套件只有桌面端有：网页端状态接口 404，suites 为 null，广场不出卡片。
   const office = useOfficeSuites();
   const officeStatus = view.name === 'office-suite' ? office.suites?.[view.suite] : undefined;
@@ -446,11 +451,11 @@ export function ConnectorMarketPanel({
           // onUse/handleUseNotWired 同款可选 prop 兜底处理。
           onCreateWithSkill={onCreateViaChat ?? (() => window.alert(t('connectorMarket.create.withSkillNotWired')))}
           onCreateWithUpload={() => {
-            setUploadError(null);
+            resetUploadError();
             setUploadMode('local');
           }}
           onInstallFromLinggan={() => {
-            setUploadError(null);
+            resetUploadError();
             setUploadMode('linggan');
           }}
           onRegisterCustomMcp={() => setView({ name: 'register-mcp' })}
@@ -559,14 +564,18 @@ export function ConnectorMarketPanel({
 
       {uploadMode && (
         <UploadFileCreateModal
+          key={uploadMode}
           mode={uploadMode}
-          error={uploadError}
+          error={uploadError?.message}
+          errorCode={uploadError?.code}
+          onSourceChange={resetUploadError}
           onCancel={() => {
             setUploadMode(null);
-            setUploadError(null);
+            resetUploadError();
           }}
           onConfirm={async (filePath) => {
-            setUploadError(null);
+            resetUploadError();
+            const revision = uploadRevision.current;
             // 上传弹窗同时服务普通插件与系统插件：按 zip 内的包清单探测（package_type=extension）。
             // 探测有三种结果：命中系统插件、确认不是系统插件（package_id=null）、探测不可用。
             // 探测报错（RPC 超时、CONTEXT_CHANGED、该版本没有 extensions.v2）不能当成普通插件，
@@ -579,11 +588,13 @@ export function ConnectorMarketPanel({
             } catch {
               probeUnavailable = true;
             }
+            if (revision !== uploadRevision.current) return;
             const systemPackage =
               inspectedPackageId !== null || (probeUnavailable && pluginKind === 'system');
             const result = systemPackage
               ? await importPackagePath(filePath)
               : await importPluginLocal({ path: filePath });
+            if (revision !== uploadRevision.current) return;
             if (result.ok) {
               setUploadMode(null);
               // 内容确属普通插件且当前在系统插件页签：导入成功后再切回普通插件页签，让用户能在
@@ -596,11 +607,9 @@ export function ConnectorMarketPanel({
               void loadPluginList(equipmentListFilter('plugin', 'mine'));
               return;
             }
-            // Only the system-plugin store reports a stable code; the plugin store
-            // failure type does not, so narrow before mapping the message.
             const failureCode =
               'code' in result && typeof result.code === 'string' ? result.code : undefined;
-            setUploadError(systemPluginFailureText(failureCode, result.error, t));
+            setUploadError({ code: failureCode, message: systemPluginFailureText(failureCode, result.error, t) });
           }}
         />
       )}

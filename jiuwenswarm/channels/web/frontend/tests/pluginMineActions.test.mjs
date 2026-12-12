@@ -363,11 +363,67 @@ test('system plugin marketplace installs directly when no plugin is enabled', as
   });
 });
 
+test('import modal localizes server codes and legacy errors without conflating ID and version', async () => {
+  for (const [language, errorCode, error, expected] of [
+    ['zh', 'PLUGIN_NPM_NOT_FOUND', 'missing', '未找到该插件或指定版本'],
+    ['en', 'PLUGIN_NPM_DOWNLOAD_FAILED', 'failed', 'Plugin download failed'],
+    ['zh', undefined, 'plugin package already exists in local: demo', '本地已存在相同 ID'],
+    ['zh', undefined, 'plugin package already exists in built_in: demo', '已被内置插件占用'],
+    ['en', undefined, 'plugin package already exists in resources: demo', 'A built-in plugin'],
+    ['zh', undefined, 'The npm package or version was not found.', '未找到该插件或指定版本'],
+    ['zh', undefined, 'Could not download the npm plugin from the registry.', '插件下载失败'],
+    ['zh', undefined, 'npm plugin integrity verification failed.', 'npm plugin integrity verification failed.'],
+  ]) {
+    await i18next.changeLanguage(language);
+    await render(UploadFileCreateModal, { error, errorCode, onSourceChange() {} }, () => {
+      const alert = document.querySelector('[data-testid="connector-market-upload-error"]');
+      assert.ok(alert.textContent.includes(expected), alert.textContent);
+    });
+  }
+});
+
+test('removing or replacing an invalid ZIP and editing a package reference clear the previous error', async () => {
+  resetState();
+  await i18next.changeLanguage('zh');
+  globalThis.systemPluginActionApi.inspectImportPath = async () => null;
+  function Modal() {
+    const [error, setError] = React.useState(null);
+    return React.createElement(UploadFileCreateModal, {
+      error, onSourceChange: () => setError(null), onCancel() {},
+      onConfirm: () => setError('missing/corrupt manifest.json'),
+    });
+  }
+  await render(Modal, {}, async () => {
+    const element = id => document.querySelector('[data-testid="connector-market-upload-' + id + '"]');
+    const pick = async filename => {
+      globalThis.pluginActionFilePick = { path: '/tmp/' + filename, filename, size: 10 };
+      await act(async () => element('dropzone').click());
+    };
+    await pick('bad.zip');
+    await act(async () => element('confirm').click());
+    assert.ok(element('error'));
+    await act(async () => element('remove-file').click());
+    assert.equal(element('error'), null);
+    await pick('good.zip');
+    assert.equal(element('error'), null);
+    await act(async () => element('confirm').click());
+    assert.ok(element('error'));
+    await act(async () => {
+      const input = element('npm-package');
+      const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, '@qa/demo@1.0.0');
+      input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    });
+    assert.equal(element('error'), null);
+  });
+});
+
 test('Linggan package import submits the reference entered in the shared input', async () => {
   resetState();
   const imported = [];
   await render(UploadFileCreateModal, {
     mode: 'linggan',
+    onSourceChange() {},
     onCancel() {},
     onConfirm: async reference => { imported.push(reference); },
   }, async () => {
@@ -407,6 +463,7 @@ for (const [packageId, filename] of [['target-plugin', 'system-plugin.zip'], [nu
     };
     const imported = [];
     await render(UploadFileCreateModal, {
+      onSourceChange() {},
       onCancel() {},
       onConfirm: async filePath => { imported.push(filePath); },
     }, async () => {

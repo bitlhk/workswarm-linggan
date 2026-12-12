@@ -480,7 +480,12 @@ def _atomic_replace(src: Path, dst: Path, max_attempts: int = 100) -> None:
         try:
             os.replace(src, dst)
             return
-        except PermissionError:
+        except PermissionError as exc:
+            if attempt == 0 and os.name == "nt" and getattr(exc, "winerror", None) in (5, 32):
+                from ._windows_replace import try_replace_open_file
+
+                if try_replace_open_file(src, dst):
+                    return
             if attempt == attempts - 1:
                 raise
             time.sleep(min(0.001 * (attempt + 1), 0.01))
@@ -887,7 +892,7 @@ def _read_metadata(
         for _attempt in range(3):
             with _FILE_LOCK:
                 before_stamp = _disk_stamp(session_id)
-                raw = fpath.read_text(encoding="utf-8")
+                raw = lc.read_text_ride_out_sharing(fpath)
                 read_stamp = _disk_stamp(session_id)
             if before_stamp == read_stamp:
                 break
@@ -940,11 +945,17 @@ def _read_metadata_file_in(session_dir: Path) -> dict[str, Any]:
     避免触碰进程级 ``get_agent_sessions_dir`` 全局态,多 web 连接并发各读各目录无串扰。
     与 ``_read_metadata`` cache_bust 语义一致(直接读盘,不读内存缓存)。
     """
+    from jiuwenswarm.server.runtime.session import lifecycle as lc
+
     fpath = session_dir / "metadata.json"
     if not fpath.exists():
         return {}
     try:
-        data = json.loads(fpath.read_text(encoding="utf-8") or '{}')
+        # The explicit session directory may belong to a different user.
+        # Keep the read tied to that path, never the process-global session root.
+        with _FILE_LOCK:
+            raw = lc.read_text_ride_out_sharing(fpath)
+        data = json.loads(raw or '{}')
         if isinstance(data, dict):
             return data
     except Exception as exc:  # noqa: BLE001
