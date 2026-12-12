@@ -27,8 +27,10 @@ from jiuwenswarm.common.safe_archive import (
 from jiuwenswarm.common.uag_identity import get_linggan_account_profile
 from jiuwenswarm.server.runtime import extension_package_manager as packages
 from .linggan_publish_auth import publishing_credentials
-from .linggan_catalog_labels import DEFAULT_CATALOG_LABEL
 from .npm_plugin_source import _LINGGAN_REGISTRY, list_linggan_plugins, parse_npm_reference, _read_response
+
+
+DEFAULT_CATALOG_LABEL = "course-development"
 
 
 async def _npm(arguments: list[str], *, userconfig: Path) -> str:
@@ -98,20 +100,34 @@ def _source_digest(source: Path) -> str:
     return copy_files_digest(source, files, limits)
 
 
-def _update_catalog_labels(record: dict | None, account_id: str) -> list[str]:
+def _existing_catalog_labels(record: dict | None, account_id: str) -> list[str]:
     if not record or record.get("authorAccountId") != account_id:
         raise ValueError("Could not verify ownership of the target package")
-    return list(dict.fromkeys([*record.get("catalogLabels", []), DEFAULT_CATALOG_LABEL]))
+    return list(record.get("catalogLabels", []))
 
 
-async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
+async def upload_plugin(
+    package_id: str,
+    *,
+    publish: bool = False,
+    catalog_labels: list[str] | None = None,
+) -> dict:
     """Preview or publish a prepared local plugin without bumping its version.
 
-    Publishing requires explicit upload intent from the caller. A preview does
-    not require a second confirmation when the user has already requested upload.
+    Args:
+        package_id: ID of the prepared local plugin.
+        publish: Send the package only when the caller has explicit upload intent.
+        catalog_labels: Complete set of requested label IDs. When omitted,
+            retain existing labels and include Course Development.
     """
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*[a-z0-9]", package_id):
         raise ValueError("Expected a kebab-case plugin ID")
+    if catalog_labels is not None:
+        if not isinstance(catalog_labels, list) or not catalog_labels or any(
+            not isinstance(label, str) or not label.strip() for label in catalog_labels
+        ):
+            raise ValueError("Provide a non-empty catalog label ID for each --label")
+        catalog_labels = list(dict.fromkeys(label.strip() for label in catalog_labels))
     root = packages.get_local_root(packages._PLUGIN_PACKAGE_KIND).resolve()
     source = root / package_id
     if source.is_symlink() or source.resolve().parent != root:
@@ -135,11 +151,14 @@ async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
         raise ValueError("Missing platform package name")
     version = manifest.get("version")
     name, version = parse_npm_reference(f"{name}@{version}")
-    requested_labels = [DEFAULT_CATALOG_LABEL]
+    existing_labels: list[str] = []
     if mode == "update":
         catalog = await list_linggan_plugins()
         record = next((item for item in catalog if item["name"] == name), None)
-        requested_labels = _update_catalog_labels(record, profile["id"])
+        existing_labels = _existing_catalog_labels(record, profile["id"])
+    requested_labels = catalog_labels if catalog_labels is not None else list(
+        dict.fromkeys([*existing_labels, DEFAULT_CATALOG_LABEL])
+    )
     with tempfile.TemporaryDirectory(prefix="linggan-publish-") as temp:
         stage = Path(temp)
         packed = pack_directory_single_root(source, stage / "workswarm.zip", root_name=package_id)
@@ -183,7 +202,7 @@ async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
                 raise ValueError("Publishing account differs from the current Linggan desktop account")
             catalog = await list_linggan_plugins()
             record = next((item for item in catalog if item.get("name") == name), None)
-            if mode == "update" and set(_update_catalog_labels(record, profile["id"])) != set(requested_labels):
+            if mode == "update" and set(_existing_catalog_labels(record, profile["id"])) != set(existing_labels):
                 raise ValueError("Catalog labels changed before upload; preview again")
             if mode == "create" and record:
                 raise ValueError("Target package already exists; do not silently change create to update")
@@ -234,8 +253,13 @@ async def upload_plugin(package_id: str, *, publish: bool = False) -> dict:
             if all(label in labels for label in requested_labels):
                 result.update({"catalogLabelsApplied": True, "catalogLabels": labels})
             else:
-                result.update({"catalogLabelsApplied": False,
-                               "catalogLabelError": "Package published with catalogLabels; refresh the catalog to verify"})
+                result.update({
+                    "catalogLabelsApplied": False,
+                    "catalogLabelError": (
+                        "Package published with catalogLabels. Catalog labels are unconfirmed for this version. "
+                        "Refresh the catalog later. Do not assign labels separately or republish."
+                    ),
+                })
             return {**result, "localMetadataUpdated": linked}
 
 

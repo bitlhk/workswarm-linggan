@@ -12,10 +12,15 @@ from jiuwenswarm.server.runtime.marketplace.linggan_plugin_publish import upload
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plugin_id")
+    parser.add_argument(
+        "--label", action="append", dest="catalog_labels", metavar="ID",
+        help="Submit only the specified labels (repeat for multiple IDs). "
+             "If omitted, retain existing labels and include course-development.",
+    )
     parser.add_argument("--publish", action="store_true")
     args = parser.parse_args()
     try:
-        result = asyncio.run(upload_plugin(args.plugin_id, publish=args.publish))
+        result = asyncio.run(upload_plugin(args.plugin_id, publish=args.publish, catalog_labels=args.catalog_labels))
     except Exception as exc:
         message = str(exc) if isinstance(exc, ValueError) else "Upload could not complete; check login, package and registry connectivity"
         result = {"status": "error", "message": message}

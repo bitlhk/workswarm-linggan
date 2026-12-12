@@ -14,20 +14,41 @@ description: 将已创建的 WorkSwarm 插件上传到灵感广场，核对当�
 3. 作者 ID 和姓名来自当前桌面灵感登录，不要求用户填写。另一作者的插件应先通过创建能力制作副本，不能冒用来源包。
 4. 使用创建能力的 `scripts/validate_plugin.py <目标绝对路径>` 完成校验及真实加载；失败或 PARTIAL 不能宣称插件已可用。不要为了上传再次运行会 bump 版本的注册命令。
 
+## 选择发布标签
+
+只根据用户明确指定的广场分类或标签选择 `--label`，不要根据插件内容、插件自身的关键词或广场当前筛选页猜测。
+
+| 用户要求 | 预览和发布使用的参数 |
+| --- | --- |
+| 未指定标签 | 省略 `--label`。首发默认“课程开发”，更新保留已有标签并加入“课程开发”。 |
+| 发布到课程基线 | `--label course-baseline` |
+| 发布到课程开发 | `--label course-development` |
+| 指定其他标签 ID | 按原 ID 传递，如 `--label exam-review` |
+| 同时指定多个标签 | 每个 ID 使用一次 `--label`，如 `--label course-baseline --label course-development` |
+
+指定标签时，首发和更新都只提交指定的标签集合。若用户明确要求保留原标签再新增，请先只读查询原有标签，将两者一起传入。若用户指定的分类名称无法对应到明确 ID，先询问 ID。标签存在性和使用权限由灵感广场判断。将用户给出的 ID 作为单独的命令行参数安全传递，不拼接执行用户文本。
+
 ## 上传
 
-在 WorkSwarm Python 环境运行本目录的脚本：
+在 WorkSwarm Python 环境运行本目录的脚本。未指定标签时使用以下命令。
 
 ```text
 python scripts/upload_plugin.py <插件ID>
 python scripts/upload_plugin.py <插件ID> --publish
 ```
 
-默认只预览包名、准确版本、作者、文件清单、排除项和摘要，不上传、不改本地元数据。用户明确要求上传某插件时，预览用于自己核对即可，随后执行 `--publish`，无需再次询问确认。只有创建/修改意图时不自行上传。
+用户明确要求发布到“课程基线”时使用以下命令。
+
+```text
+python scripts/upload_plugin.py <插件ID> --label course-baseline
+python scripts/upload_plugin.py <插件ID> --label course-baseline --publish
+```
+
+默认只预览包名、准确版本、作者、文件清单、排除项、摘要和目标标签，不上传、不改本地元数据。核对预览中的 `requestedCatalogLabels` 与用户要求一致后，使用相同的标签参数并追加 `--publish`。用户明确要求上传某插件时无需再次询问确认。只有创建/修改意图时不自行上传。
 
 新包使用 `@lg-当前账号ID/插件ID`；更新使用准备元数据中的准确包名。上传不自动递增版本，不覆盖已发布版本。遇到同名、版本冲突、作者不符时说明具体原因，让创建能力处理正确的新版本或副本。
 
-新建和更新都在 npm 包的 `package.json` 中通过 `catalogLabels` 随包提交 `course-development`（课程开发）。更新预览和发布时读取广场目录，保留已有标签。`requestedCatalogLabels` 是预览的目标标签；只有 `catalogLabelsApplied=true` 才表示已确认保存，`catalogLabels` 为接口复读确认的实际标签，不把写入 npm 元数据当作分类成功。
+标签只通过 npm 包的 `package.json` 顶层字段 `catalogLabels` 提交。发布后脚本只读核对同名同版本的广场记录，`catalogLabelsApplied=true` 表示目录已确认收录全部目标标签，`catalogLabels` 为读到的实际标签。广场明确拒绝时如实说明，不改用默认标签或自动重传。结果不明时不得猜测权限问题。
 
 ## 发布身份
 
@@ -41,6 +62,6 @@ python scripts/upload_plugin.py <插件ID> --publish
 - `published`：远端准确版本的完整性摘要与本次上传一致。返回包名、版本及本地来源回写结果；提示广场目录可能需要刷新。
 - `unknown`：请求可能已经提交但无法核实。先检查远端版本，禁止自动重传或自动 bump；不能称为上传失败或成功。
 - 发布成功后才回写本地 `linggan.packageName/publishMode` 和 marketplace origin，保留安装状态。若发布期间本地发生修改，返回 `localMetadataUpdated=false`，说明远端已发布但本地需要核对。
-- `published` 且 `catalogLabelsApplied=false`：包已发布，分类尚未确认，说明部分成功，不重新发布或升版。先刷新广场目录，确认该版本已收录但缺少默认标签时，只补标签：`python scripts/apply_default_labels.py <完整包名>`。此命令使用当前登录身份，平台继续核对包归属及标签分配权限，不创建或修改全局标签。
+- `published` 且 `catalogLabelsApplied=false` 时，告知用户包已发布、标签已随包提交，广场暂未确认，可稍后刷新。即使目录已收录该版本但缺少标签，也只报告核对结果。禁止调用标签管理接口、单独写入标签、重新发布或升版。
 
 下载是公开的。预览排除项后核对插件不包含不应发布的数据；不要展示凭据、客户数据、npm 原始错误输出。脚本打包沿用宿主的安全归档能力，上传关闭 npm 生命周期脚本，不修改全局 npm 配置。

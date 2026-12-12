@@ -37,7 +37,6 @@ def verify_swarm_resources_bundle() -> None:
     for script in (
         creator / "prepare_plugin_edit.py",
         uploader / "upload_plugin.py",
-        uploader / "apply_default_labels.py",
     ):
         runpy.run_path(str(script))
 

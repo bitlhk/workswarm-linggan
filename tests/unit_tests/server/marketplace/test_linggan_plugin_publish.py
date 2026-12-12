@@ -6,8 +6,10 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
+import sys
 import tarfile
 from unittest.mock import AsyncMock
 import zipfile
@@ -15,8 +17,9 @@ import zipfile
 import httpx
 import pytest
 
+from jiuwenswarm.common.utils import get_builtin_skills_dir
 from jiuwenswarm.server.runtime.marketplace import linggan_plugin_publish as publishing
-from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import _extract_zip
+from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import _extract_zip, list_linggan_plugins
 
 
 @pytest.fixture
@@ -51,7 +54,13 @@ def setup(tmp_path, monkeypatch):
 
     def registry(request):
         assert request.url.host == "registry.linggan.top"
+        assert request.method == "GET"
         assert "Authorization" not in request.headers
+        if request.url.path == "/platform-catalog/api/packages":
+            state["catalog_reads"].append(request.url.params["platform"])
+            records = state["indexed"] if state["remote"] else []
+            return httpx.Response(200, json={"packages": records, "total": len(records), "hasMore": False})
+        assert request.url.path in {"/@lg-724/wealth-test", "/@lg-724/wealth-test/1.0.0"}
         if request.url.path.endswith("/1.0.0"):
             return httpx.Response(200, json=state["remote"]) if state["remote"] else httpx.Response(404)
         return httpx.Response(200, json={}) if state["package_exists"] else httpx.Response(404)
@@ -178,19 +187,80 @@ async def test_update_checks_live_owner_and_keeps_target_name(setup, monkeypatch
     assert not state["calls"]
 
 
+@pytest.mark.parametrize("options, expected", [
+    ([], ["course-development"]),
+    (["--label", "course-baseline"], ["course-baseline"]),
+    (["--label", "custom-ID"], ["custom-ID"]),
+    (["--label", "custom-ID", "--label", "course-baseline", "--label", "custom-ID"],
+     ["custom-ID", "course-baseline"]),
+])
+def test_cli_preview_and_publish_use_the_same_labels(setup, monkeypatch, capfd, options, expected):
+    _, _, state, _, _ = setup
+    script = get_builtin_skills_dir() / (
+        "workswarm-builtin/references/capabilities/plugin-uploader/scripts/upload_plugin.py"
+    )
+    main = runpy.run_path(str(script))["main"]
+    args = [str(script), "wealth-test", *options]
+    monkeypatch.setattr(sys, "argv", args)
+    assert main() == 0
+    preview = json.loads(capfd.readouterr().out)
+    assert preview["requestedCatalogLabels"] == expected
+    assert not state["calls"]
+    monkeypatch.setattr(sys, "argv", [*args, "--publish"])
+    assert main() == 0
+    published = json.loads(capfd.readouterr().out)
+    assert published["status"] == "published"
+    assert published["sha256"] == preview["sha256"]
+    assert published["catalogLabels"] == state["remote"]["catalogLabels"] == expected
+
+
 @pytest.mark.asyncio
-async def test_update_sends_existing_labels_and_course_development(setup):
+@pytest.mark.parametrize("invalid", [[], [""], ["course-baseline", "  "], "custom-ID"])
+async def test_empty_or_malformed_label_input_never_falls_back_to_default(setup, invalid):
+    _, _, state, saved, profile = setup
+    with pytest.raises(ValueError, match="label ID"):
+        await publishing.upload_plugin("wealth-test", publish=True, catalog_labels=invalid)
+    profile.assert_not_awaited()
+    assert not state["calls"] and not saved
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("selection, expected", [
+    (None, ["course-baseline", "course-development"]),
+    (["course-baseline"], ["course-baseline"]),
+    (["custom-ID"], ["custom-ID"]),
+])
+async def test_update_uses_explicit_labels_or_preserves_default_behavior(setup, selection, expected):
     source, manifest, state, saved, profile = setup
     name = "@lg-724/wealth-test"
     manifest["linggan"] = {"publishMode": "update", "packageName": name}
     (source / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     existing = {"name": name, "authorAccountId": "724", "version": "0.9.0", "catalogLabels": ["course-baseline"]}
     state["catalog"].side_effect = lambda: [state["remote"] or existing]
-    result = await publishing.upload_plugin("wealth-test", publish=True)
+    preview = await publishing.upload_plugin("wealth-test", catalog_labels=selection)
+    result = await publishing.upload_plugin("wealth-test", publish=True, catalog_labels=selection)
     with tarfile.open(fileobj=io.BytesIO(state["blob"]), mode="r:gz") as archive:
         metadata = json.load(archive.extractfile("package/package.json"))
-    assert metadata["catalogLabels"] == ["course-baseline", "course-development"]
+    assert metadata["catalogLabels"] == preview["requestedCatalogLabels"] == expected
+    assert result["sha256"] == preview["sha256"]
     assert result["catalogLabelsApplied"] and result["catalogLabels"] == metadata["catalogLabels"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field, changed, reason", [
+    ("authorAccountId", "999", "ownership"),
+    ("catalogLabels", ["new-label"], "labels changed"),
+])
+async def test_explicit_update_still_checks_ownership_and_concurrent_changes(setup, field, changed, reason):
+    source, manifest, state, saved, _ = setup
+    name = "@lg-724/wealth-test"
+    manifest["linggan"] = {"publishMode": "update", "packageName": name}
+    (source / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    existing = {"name": name, "authorAccountId": "724", "catalogLabels": ["course-development"]}
+    state["catalog"].side_effect = [[existing], [{**existing, field: changed}]]
+    with pytest.raises(ValueError, match=reason):
+        await publishing.upload_plugin("wealth-test", publish=True, catalog_labels=["course-baseline"])
+    assert state["calls"] == [["whoami"]] and not saved
 
 
 @pytest.mark.asyncio
@@ -203,7 +273,8 @@ async def test_account_switch_before_upload_stops_mutation(setup):
 
 
 @pytest.mark.asyncio
-async def test_ambiguous_publish_never_retries_or_links_local_package(setup, monkeypatch):
+@pytest.mark.parametrize("selection", [None, ["course-baseline"]])
+async def test_ambiguous_publish_never_retries_or_links_local_package(setup, monkeypatch, selection):
     source, manifest, state, saved, profile = setup
 
     async def fail(arguments, *, userconfig):
@@ -213,11 +284,24 @@ async def test_ambiguous_publish_never_retries_or_links_local_package(setup, mon
         raise TimeoutError()
 
     monkeypatch.setattr(publishing, "_npm", fail)
-    result = await publishing.upload_plugin("wealth-test", publish=True)
+    result = await publishing.upload_plugin("wealth-test", publish=True, catalog_labels=selection)
     assert result["status"] == "unknown"
+    assert result["requestedCatalogLabels"] == (selection or ["course-development"])
     assert len(state["calls"]) == 2 and not saved
     state["catalog"].assert_awaited_once()
     assert json.loads((source / "manifest.json").read_text())["linggan"]["publishMode"] == "create"
+
+
+@pytest.mark.asyncio
+async def test_unconfirmed_explicit_label_never_retries_with_the_default(setup):
+    _, _, state, _, _ = setup
+    state["catalog"].side_effect = [[], [{
+        "name": "@lg-724/wealth-test", "version": "1.0.0", "catalogLabels": ["course-development"],
+    }]]
+    result = await publishing.upload_plugin("wealth-test", publish=True, catalog_labels=["course-baseline"])
+    assert result["status"] == "published" and result["catalogLabelsApplied"] is False
+    assert state["remote"]["catalogLabels"] == ["course-baseline"]
+    assert [call[0] for call in state["calls"]] == ["whoami", "publish"]
 
 
 @pytest.mark.asyncio
@@ -232,12 +316,25 @@ async def test_label_failure_preserves_published_result_without_reupload(setup):
 
 
 @pytest.mark.asyncio
-async def test_old_catalog_version_cannot_confirm_labels_for_new_publication(setup):
+@pytest.mark.parametrize("indexed_version, labels", [
+    (None, []),
+    ("0.9.0", ["course-development"]),
+    ("1.0.0", []),
+])
+async def test_unconfirmed_labels_only_read_the_catalog_after_publish(setup, monkeypatch, indexed_version, labels):
     _, _, state, _, _ = setup
-    old = {"name": "@lg-724/wealth-test", "version": "0.9.0", "catalogLabels": ["course-development"]}
-    state["catalog"].side_effect = [[], [old]]
+    monkeypatch.setenv("JIUWENSWARM_SSO_ENABLED", "0")
+    monkeypatch.setattr(publishing, "list_linggan_plugins", list_linggan_plugins)
+    state["catalog_reads"] = []
+    state["indexed"] = [] if indexed_version is None else [{
+        "name": "@lg-724/wealth-test", "version": indexed_version,
+        "platforms": ["workswarm"], "catalogLabels": labels,
+    }]
     result = await publishing.upload_plugin("wealth-test", publish=True)
     assert result["status"] == "published" and result["catalogLabelsApplied"] is False
+    assert state["remote"]["catalogLabels"] == ["course-development"]
+    assert state["catalog_reads"] == ["workswarm", "workswarm"]
+    assert [call[0] for call in state["calls"]] == ["whoami", "publish"]
 
 
 @pytest.mark.asyncio

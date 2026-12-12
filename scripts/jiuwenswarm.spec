@@ -335,7 +335,6 @@ hiddenimports = lazy_runtime_submodules + ["jiuwenswarm.server.supervisor.shutdo
     # Standalone scripts shipped with the creator/uploader are outside the import graph.
     "jiuwenswarm.server.runtime.marketplace.plugin_editing",
     "jiuwenswarm.server.runtime.marketplace.linggan_plugin_publish",
-    "jiuwenswarm.server.runtime.marketplace.linggan_catalog_labels",
     # Installed Gateway packages import WebUI ops outside the entry point graph.
     "agent_gateway.extensions_v2.webui.ops",
     "jiuwenswarm.server.jiuwenmate.agent_mail_local_provider",
