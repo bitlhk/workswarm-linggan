@@ -22,6 +22,9 @@ files:
   - jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/LingganSquare.tsx
   - jiuwenswarm/channels/web/frontend/src/services/pluginPackagesApi.ts
   - jiuwenswarm/server/supervisor/worker_process.py
+  - jiuwenswarm/agents/harness/common/tools/command_tools.py
+  - jiuwenswarm/common/builtin_skills.py
+  - jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-creator/scripts/validate_plugin_hot_load_worker.py
   - jiuwenswarm/server/runtime/marketplace/plugin_editing.py
   - jiuwenswarm/server/runtime/marketplace/linggan_plugin_publish.py
   - jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-uploader/SKILL.md
@@ -80,6 +83,8 @@ files:
 ## 灵感版创建 Skill 的编辑目标
 
 - 本机工作进程通过 `JIUWENSWARM_EXECUTABLE` 为 `plugin-creator` 和 `plugin-uploader` 提供脚本入口。源码和 Wheel 使用启动服务的 `sys.executable`，保留虚拟环境路径。桌面版沿用内置后端。两项能力用绝对路径传递脚本，入口不可用时报告错误，不回退到系统 Python。
+- 本机终端通过 `JIUWENSWARM_SESSION_WORKSPACE` 传递本次会话绑定的工作区。插件真实加载校验仅在该工作区的 `.logs/plugin-creator/` 下写入文件日志。没有绑定或路径不可用时只向控制台输出，不以脚本目录、当前命令目录或会话数据目录作为备用路径。
+- 仅在内置 `plugin-creator`、`plugin-uploader` 升级时忽略 `_PLUGIN_VALIDATION_LOGS` 列出的七个历史日志路径。原日志随升级保留。其他新增文件或资源改动仍触发用户修改保护。
 - create/update 仍代表用户制作意图。create 在 init 后准备作者和发布元数据；update 在修改前调用 `prepare_plugin_edit`，返回最终可写目录、ID、`cloned` 和 `registrationMode`。
 - 作者 ID 与姓名从受保护的桌面身份桥接取得，使用当前登录用户 ID 和界面显示名，不要求用户填写。身份不可用不写文件。广场来源由市场 `origin.package/version` 定位，作者以在线目录为准；来源未知、作者缺失、查询失败或中途换号都不降级为原地更新。
 - 自己的 local 插件原地更新；其他作者的插件、只读内置插件或明确要求另存的目标复制至新 local 目录。没有平台来源但有本地作者 ID 的包也按账号比较；无作者标识的本地自定义包沿用本地更新。

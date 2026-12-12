@@ -308,7 +308,10 @@ async def test_registration_preserves_source_origin_and_does_not_bump_a_copy(wor
 
 
 @pytest.mark.asyncio
-async def test_prepared_copy_loads_and_unloads_through_the_real_plugin_loader(workspace, tmp_path):
+@pytest.mark.parametrize("bound", [True, False])
+async def test_prepared_copy_loads_and_unloads_through_the_real_plugin_loader(workspace, tmp_path, monkeypatch, bound):
+    from jiuwenswarm.agents.harness.common.tools import command_tools
+
     root, entries, package = workspace
     package()
     result = await editing.prepare_plugin_edit("wealth", new_id="wealth-load-probe")
@@ -316,9 +319,21 @@ async def test_prepared_copy_loads_and_unloads_through_the_real_plugin_loader(wo
         "jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities"
         "/plugin-creator/scripts/validate_plugin_hot_load_worker.py"
     )
-    env = {key: value for key, value in os.environ.items() if not key.startswith("JIUWENSWARM_RECOVERY_")}
+    root = tmp_path / "session workspace"
+    root.mkdir()
+    scripts = tmp_path / "skill/scripts"
+    scripts.mkdir(parents=True)
+    monkeypatch.setenv("JIUWENSWARM_SESSION_WORKSPACE", str(tmp_path / "stale"))
+    monkeypatch.setattr(command_tools, "_context_workspace_root", lambda: root if bound else None)
+    monkeypatch.setattr(command_tools, "_context_project_root", lambda: root)
+    env = command_tools._execution_process_environment()
+    workspace_value = env.get("JIUWENSWARM_SESSION_WORKSPACE")
+    assert workspace_value == (str(root) if bound else None)
+    parent_value = os.environ["JIUWENSWARM_SESSION_WORKSPACE"]
+    assert parent_value == str(tmp_path / "stale")
+    env = {key: value for key, value in env.items() if not key.startswith("JIUWENSWARM_RECOVERY_")}
     env["JIUWENSWARM_DATA_DIR"] = str(tmp_path / "isolated-data")
-    completed = subprocess.run([sys.executable, str(worker), result["path"]], env=env,
+    completed = subprocess.run([sys.executable, str(worker), result["path"]], env=env, cwd=scripts,
                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     reports = []
     for line in completed.stdout.splitlines():
@@ -328,3 +343,5 @@ async def test_prepared_copy_loads_and_unloads_through_the_real_plugin_loader(wo
             continue
     assert completed.returncode == 0, completed.stderr[-1500:]
     assert reports and reports[-1]["status"] == "pass", reports
+    assert not list(scripts.iterdir())
+    assert bool(list((root / ".logs/plugin-creator").rglob("*.log"))) == bound

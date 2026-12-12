@@ -14,6 +14,15 @@ logger = logging.getLogger(__name__)
 BUILTIN_CATALOG_NAME = "workswarm-builtin"
 _APP_BUILDER_SKILL = "references/capabilities/workswarm-app-builder/SKILL.md"
 _APP_BUILDER_GUIDES = ("ai-roles.md", "single-npc.md")
+_PLUGIN_VALIDATION_LOGS = frozenset({
+    "scripts/logs/logs/run/jiuwen.log",
+    "scripts/logs/logs/interface/jiuwen_interface.log",
+    "scripts/logs/logs/interface/jiuwen_prompt_builder_interface.log",
+    "scripts/logs/logs/performance/jiuwen_performance.log",
+    "scripts/logs/logs/runner.log",
+    "scripts/logs/logs/session.log",
+    "scripts/logs/logs/sys_operation.log",
+})
 
 
 def _catalog_name_conflict(skills_dir: Path, name: str, *, include_catalog: bool) -> str | None:
@@ -75,16 +84,26 @@ def with_builtin_catalog(skills: list[str], skills_dir: Path) -> list[str]:
     return skills
 
 
+def _legacy_validation_logs(directory: Path) -> frozenset[str]:
+    if directory.parent.name == "capabilities" and directory.name in {"plugin-creator", "plugin-uploader"}:
+        return _PLUGIN_VALIDATION_LOGS
+    return frozenset()
+
+
 def skill_tree_digest(directory: Path) -> str:
-    """Hash resource paths and bytes without including runtime Python caches."""
+    """Hash resource paths and bytes without Python caches or known plugin validation logs."""
     digest = hashlib.sha256()
+    legacy_logs = _legacy_validation_logs(directory)
     for path in sorted(directory.rglob("*"), key=lambda item: item.relative_to(directory).as_posix()):
         if "__pycache__" in path.parts or path.suffix == ".pyc":
             continue
         if path.is_symlink():
             raise ValueError(f"Refusing to migrate a linked skill resource: {path}")
         if path.is_file():
-            digest.update(path.relative_to(directory).as_posix().encode("utf-8"))
+            relative = path.relative_to(directory).as_posix()
+            if relative in legacy_logs:
+                continue
+            digest.update(relative.encode("utf-8"))
             digest.update(b"\0")
             content = path.read_bytes()
             try:
@@ -244,6 +263,12 @@ def _refresh_catalog_capabilities(builtin_dir: Path, catalog: Path, versions: di
         with tempfile.TemporaryDirectory(prefix=".builtin-capability-refresh-", dir=target_root) as directory:
             staged = Path(directory) / source.name
             shutil.copytree(source, staged)
+            # Carry legacy logs through the same atomic swap without treating them as skill edits.
+            for relative in _legacy_validation_logs(target):
+                previous = target / relative
+                if previous.is_file():
+                    (staged / relative).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(previous, staged / relative)
             target.rename(backup)
             try:
                 staged.rename(target)

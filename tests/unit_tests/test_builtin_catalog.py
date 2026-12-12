@@ -258,6 +258,36 @@ def test_migration_recovers_after_move_before_state_commit(tmp_path):
     assert json.loads((skills / "skills_state.json").read_text())["builtin_catalog_migrated"] == ["sample"]
 
 
+@pytest.mark.parametrize("name", ["plugin-creator", "plugin-uploader"])
+def test_plugin_upgrade_keeps_legacy_logs_and_only_refreshes_unmodified_files(tmp_path, name):
+    builtin, skills = _workspace(tmp_path)
+    relative = Path(BUILTIN_CATALOG_NAME) / "references/capabilities" / name
+    source = builtin / relative
+    source.mkdir()
+    (source / "SKILL.md").write_text("original", encoding="utf-8")
+    migrate_builtin_catalog(builtin, skills)
+    target = skills / relative
+    log = target / "scripts/logs/logs/run/jiuwen.log"
+    log.parent.mkdir(parents=True)
+    log.write_bytes(b"old log")
+    (source / "SKILL.md").write_text("updated", encoding="utf-8")
+    migrate_builtin_catalog(builtin, skills)
+    assert (target / "SKILL.md").read_text(encoding="utf-8") == "updated"
+    assert log.read_bytes() == b"old log"
+
+    (source / "SKILL.md").write_text("next", encoding="utf-8")
+    custom = log.with_name("user.log")
+    custom.write_bytes(b"notes")
+    migrate_builtin_catalog(builtin, skills)
+    assert (target / "SKILL.md").read_text(encoding="utf-8") == "updated"
+    assert custom.read_bytes() == b"notes"
+    custom.unlink()
+    (target / "SKILL.md").write_text("my changes", encoding="utf-8")
+    migrate_builtin_catalog(builtin, skills)
+    assert (target / "SKILL.md").read_text(encoding="utf-8") == "my changes"
+    assert log.read_bytes() == b"old log"
+
+
 def test_tree_digest_ignores_checkout_line_endings_and_detects_new_resources(tmp_path):
     page = tmp_path / "SKILL.md"
     page.write_bytes(b"a\nb\n")
@@ -265,6 +295,11 @@ def test_tree_digest_ignores_checkout_line_endings_and_detects_new_resources(tmp
     page.write_bytes(b"a\r\nb\r\n")
     assert skill_tree_digest(tmp_path) == expected
     (tmp_path / "user-note.txt").write_text("keep")
+    assert skill_tree_digest(tmp_path) != expected
+    expected = skill_tree_digest(tmp_path)
+    other_log = tmp_path / "scripts/logs/logs/run/jiuwen.log"
+    other_log.parent.mkdir(parents=True)
+    other_log.write_bytes(b"keep")
     assert skill_tree_digest(tmp_path) != expected
 
 
