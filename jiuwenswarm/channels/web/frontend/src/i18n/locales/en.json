@@ -6026,6 +6026,10 @@
   },
   "interactionPrompt": {
     "title": "Please answer",
+    "collapse": "Collapse question to review the conversation",
+    "resume": "Expand",
+    "selected": "{{count}} selected",
+    "draft": "Draft entered",
     "prev": "Previous",
     "next": "Next",
     "cancel": "Cancel",

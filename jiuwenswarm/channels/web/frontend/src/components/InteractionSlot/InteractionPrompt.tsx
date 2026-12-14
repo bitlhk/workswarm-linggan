@@ -5,11 +5,11 @@
  * 一次性收集所有页答案后提交；确认后前端合成「问题澄清」卡注入对话流。
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { FileText, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { FileText, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from 'lucide-react';
 import { useChatStore } from '../../stores';
 import type { AskUserQuestionPayload, Message, Question, UserAnswer } from '../../types';
 import { buildQaSummaryContent, type QaSummaryData, type QaSummaryItem } from './qaSummary';
@@ -36,6 +36,7 @@ const CANCELLED_ANSWER_TEXT = '用户已取消本次问答，未作答。';
 
 interface InteractionPromptProps {
   pending: AskUserQuestionPayload;
+  historyRef?: RefObject<HTMLDivElement>;
   echoAnswer?: boolean;
   variant?: 'composer';
   onSubmit: (requestId: string, answers: UserAnswer[], source?: string) => Promise<boolean>;
@@ -64,7 +65,9 @@ function emptyPage(): PageState {
   return { selected: [], custom: '', customActive: false };
 }
 
-export function InteractionPrompt({ pending, onSubmit, echoAnswer = true, variant, legacyCardAnchors = false }: InteractionPromptProps) {
+export function InteractionPrompt({
+  pending, onSubmit, historyRef, echoAnswer = true, variant, legacyCardAnchors = false,
+}: InteractionPromptProps) {
   const { t } = useTranslation();
   const addMessage = useChatStore((s) => s.addMessage);
   const isSwarmflowHuman = pending.source === 'swarmflow_human';
@@ -90,6 +93,49 @@ export function InteractionPrompt({ pending, onSubmit, echoAnswer = true, varian
   const [states, setStates] = useState<Record<number, PageState>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submittingAction, setSubmittingAction] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const history = historyRef?.current;
+    if (!history || collapsed || submitting) return;
+    // Listen for reading intent only. Layout changes and history restoration also fire scroll events.
+    const collapse = () => {
+      const toggle = toggleRef.current;
+      if (toggle && toggle.closest('.ix-prompt')?.contains(document.activeElement)) {
+        toggle.focus({ preventScroll: true });
+      }
+      setCollapsed(true);
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && event.deltaY < 0) collapse();
+    };
+    let touchY = 0;
+    const onTouchStart = (event: TouchEvent) => {
+      touchY = event.touches.length === 1 ? event.touches[0].clientY : Infinity;
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if (event.touches.length === 1 && event.touches[0].clientY > touchY + 10) collapse();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      const panel = history.parentElement;
+      if (event.target !== document && event.target !== document.body && !panel?.contains(event.target as Node)) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      event.preventDefault();
+      collapse();
+    };
+    history.addEventListener('wheel', onWheel, { passive: true });
+    history.addEventListener('touchstart', onTouchStart, { passive: true });
+    history.addEventListener('touchmove', onTouchMove, { passive: true });
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      history.removeEventListener('wheel', onWheel);
+      history.removeEventListener('touchstart', onTouchStart);
+      history.removeEventListener('touchmove', onTouchMove);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [historyRef, collapsed, submitting]);
 
   const current = questions[page];
   const st = states[page] ?? emptyPage();
@@ -321,8 +367,8 @@ export function InteractionPrompt({ pending, onSubmit, echoAnswer = true, varian
 
   if (!current) return null;
 
-  const prompt = (
-    <div className="ix-prompt" role="dialog" aria-label={t('interactionPrompt.title')} data-testid="interaction-slot-ix-prompt">
+  const toggleLabel = collapsed ? t('interactionPrompt.resume') : t('interactionPrompt.collapse');
+  const header = (
       <div className="ix-prompt__head" data-testid="interaction-slot-ix-head">
         <div className="ix-prompt__title" data-testid="interaction-slot-ix-title">
           <FileText size={15} strokeWidth={2} className="ix-prompt__title-icon" data-testid="interaction-slot-ix-title-icon" />
@@ -330,7 +376,16 @@ export function InteractionPrompt({ pending, onSubmit, echoAnswer = true, varian
             {swarmflowPrefix}{variant === 'composer' ? t('interactionPrompt.title') : current.header || t('interactionPrompt.title')}
           </span>
         </div>
-        {total > 1 && (
+        {collapsed && (
+          <span className="ix-prompt__progress" data-testid="interaction-slot-ix-progress">
+            {[
+              total > 1 && `${page + 1}/${total}`,
+              st.selected.length > 0 && t('interactionPrompt.selected', { count: st.selected.length }),
+              st.custom.trim() && t('interactionPrompt.draft'),
+            ].filter(Boolean).join(' · ')}
+          </span>
+        )}
+        {!collapsed && total > 1 && (
           <div className="ix-prompt__pager" data-testid="interaction-slot-ix-pager">
             <button
               type="button"
@@ -357,11 +412,28 @@ export function InteractionPrompt({ pending, onSubmit, echoAnswer = true, varian
             </button>
           </div>
         )}
+        {historyRef && (
+          <button
+            ref={toggleRef}
+            type="button"
+            className="ix-prompt__toggle"
+            data-testid="interaction-slot-ix-toggle"
+            aria-expanded={!collapsed}
+            aria-label={toggleLabel}
+            title={toggleLabel}
+            onClick={() => setCollapsed(!collapsed)}
+          >
+            {collapsed ? <>{toggleLabel}<ChevronUp size={16} /></> : <ChevronDown size={16} />}
+          </button>
+        )}
         {variant === 'composer' && <button type="button" className="ix-prompt__pager-btn"
           onClick={handleCancel} disabled={submitting} aria-label={t('interactionPrompt.cancel')}
           data-testid="interaction-slot-ix-close"><X size={16} aria-hidden /></button>}
       </div>
+  );
 
+  const content = (
+    <>
       {variant === 'composer' && total > 1 && <div className="ix-prompt__tabs"
         data-testid="interaction-slot-ix-tabs" role="group" aria-label={t('interactionPrompt.title')}>
         {questions.map((question, index) => <button key={index} type="button"
@@ -506,6 +578,21 @@ export function InteractionPrompt({ pending, onSubmit, echoAnswer = true, varian
           </>
         )}
       </div>
+    </>
+  );
+
+  const prompt = (
+    <div
+      className="ix-prompt"
+      role="dialog"
+      aria-label={t('interactionPrompt.title')}
+      data-testid="interaction-slot-ix-prompt"
+      data-collapsed={historyRef ? collapsed : undefined}
+    >
+      {header}
+      {historyRef ? (
+        <div className="ix-prompt__content" aria-hidden={collapsed}>{content}</div>
+      ) : content}
     </div>
   );
 

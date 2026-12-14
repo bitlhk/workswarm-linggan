@@ -11,6 +11,7 @@
  * 不参与消息滚动，紧贴输入框顶部。
  */
 
+import type { RefObject } from 'react';
 import { useChatStore, useSessionStore } from '../../stores';
 import { A4PAuthorizationCard } from '../../features/A4PAuthorizationModal';
 import type { UserAnswer } from '../../types';
@@ -20,10 +21,11 @@ import { classifyPrompt } from './promptRouting';
 import './InteractionSlot.css';
 
 interface InteractionSlotProps {
+  historyRef?: RefObject<HTMLDivElement>;
   onSubmit: (requestId: string, answers: UserAnswer[], source?: string) => Promise<boolean>;
 }
 
-export function InteractionSlot({ onSubmit }: InteractionSlotProps) {
+export function InteractionSlot({ onSubmit, historyRef }: InteractionSlotProps) {
   const activeSessionId = useChatStore((s) => s.activeSessionId);
   const pending = useChatStore(
     (s) => s.runtimes[activeSessionId ?? '']?.pendingQuestions[0] ?? null,
@@ -72,6 +74,8 @@ export function InteractionSlot({ onSubmit }: InteractionSlotProps) {
           <AuthorizationPrompt pending={pending} onSubmit={onSubmit} />
         ) : (
           <InteractionPrompt
+            key={`${activeSessionId}:${pending.request_id}`}
+            historyRef={kind === 'interaction' ? historyRef : undefined}
             pending={pending}
             onSubmit={onSubmit}
             legacyCardAnchors={isTeamMode}

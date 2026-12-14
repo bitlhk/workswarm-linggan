@@ -2752,7 +2752,7 @@ export const ChatPanel = React.memo(function ChatPanel({
           />
           <AgentActivityCard isProcessing={isProcessing} onSendTask={handleSendMessage} onContinueQueuedSessionMessages={onContinueQueuedSessionMessages} />
           <InterruptResultBubble />
-          <InteractionSlot onSubmit={onUserAnswer} />
+          <InteractionSlot onSubmit={onUserAnswer} historyRef={scrollContainerRef} />
           {onSetGoal && onPauseGoal && onResumeGoal && onClearGoal && (
             <GoalBar
               onSetGoal={onSetGoal}

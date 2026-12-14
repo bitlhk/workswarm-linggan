@@ -6023,6 +6023,10 @@
   },
   "interactionPrompt": {
     "title": "请回答问题",
+    "collapse": "收起问题，查看历史对话",
+    "resume": "展开",
+    "selected": "已选 {{count}} 项",
+    "draft": "已填写",
     "prev": "上一题",
     "next": "下一题",
     "cancel": "取消",
