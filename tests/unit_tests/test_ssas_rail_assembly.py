@@ -53,6 +53,59 @@ async def test_disabled_or_missing_config_returns_none():
 
 
 @pytest.mark.asyncio
+async def test_desktop_observation_and_enforcement_never_share_backend(tmp_path, monkeypatch):
+    from jiuwenswarm.server.runtime.agent_adapter.ssas_managed import ManagedSSASBackend
+
+    monkeypatch.setenv("JIUWENSWARM_DESKTOP", "1")
+    build = m.JiuWenSwarmDeepAdapter._build_ssas_rail
+    observer = build(_cfg(tmp_path))
+    duplicate = build(_cfg(tmp_path))
+    enforcing = build(_cfg(tmp_path, decision_policy="active_protection"))
+    external = build(_cfg(tmp_path, mode="http", http_endpoint="http://127.0.0.1:8443"))
+    local = build(_cfg(tmp_path, managed_observation=False))
+    await m._await_ssas_init_tasks()
+    try:
+        backend = observer._backend._ssas_backend
+        assert isinstance(backend, ManagedSSASBackend)
+        assert duplicate._backend._ssas_backend is backend
+        for rail in (enforcing, external, local):
+            assert not isinstance(rail._backend._ssas_backend, ManagedSSASBackend)
+    finally:
+        for rail in (observer, enforcing, external, local):
+            await rail._backend._ssas_backend.close()
+
+
+@pytest.mark.asyncio
+async def test_desktop_protection_waits_for_reject(tmp_path, monkeypatch):
+    from agent_ssas.core.framework.core_types.assessment import RiskAssessment, RiskLevel
+    from openjiuwen.harness.rails.security.base_security_rail import SecurityReject
+
+    monkeypatch.setenv("JIUWENSWARM_DESKTOP", "1")
+    rail = m.JiuWenSwarmDeepAdapter._build_ssas_rail(
+        _cfg(tmp_path, decision_policy="active_protection", managed_observation=True)
+    )
+    await m._await_ssas_init_tasks()
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def assess(event):
+        entered.set()
+        await release.wait()
+        return RiskAssessment(has_risk=True, risk_level=RiskLevel.CRITICAL)
+
+    backend = rail._backend._ssas_backend
+    monkeypatch.setattr(backend, "report_event", assess)
+    decision = asyncio.create_task(rail._event_reporter.report({"common": {"event_type": "tool_input"}}))
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        assert not decision.done()
+        release.set()
+        assert isinstance(await asyncio.wait_for(decision, 2), SecurityReject)
+    finally:
+        release.set()
+        await backend.close()
+
+
+@pytest.mark.asyncio
 async def test_enabled_build_await_init_and_report(tmp_path):
     rail = m.JiuWenSwarmDeepAdapter._build_ssas_rail(_cfg(tmp_path))
     assert rail is not None

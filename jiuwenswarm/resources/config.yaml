@@ -1140,6 +1140,9 @@ ssas:
   enabled: true
   # 运行模式: inprocess (进程内) / http (独立 HTTP 服务)
   mode: inprocess
+  # Desktop defaults to a managed loopback service for observe_only.
+  # Set false to run locally. External HTTP and active protection are unaffected.
+  # managed_observation: true
   # HTTP 模式配置 (默认 mode=inprocess 不启用; 切换 mode=http 时需显式取消注释并配置,
   # 注意: http_host 未配置时配置类默认为 0.0.0.0(监听全部网卡), 启用 http 模式前
   # 必须显式配置 127.0.0.1 或内网地址, 并同时配置 http_token, 避免无鉴权端点对外暴露)

@@ -43,6 +43,7 @@ generated: true
 | [jiuwenswarm/extensions/sdk](#module-jiuwenswarm-extensions-sdk) |
 | [jiuwenswarm/instance_manager](#module-jiuwenswarm-instance_manager) |
 | [jiuwenswarm/observability](#module-jiuwenswarm-observability) |
+| [jiuwenswarm/resources](#module-jiuwenswarm-resources) |
 | [jiuwenswarm/resources/agent/workspace/skills](#module-jiuwenswarm-resources-agent-workspace-skills) |
 | [jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin](#module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin) |
 | [jiuwenswarm/resources/plugins/ttse](#module-jiuwenswarm-resources-plugins-ttse) |
@@ -330,6 +331,14 @@ generated: true
 | [S_01_trace-source-identity](jiuwenswarm/observability/S_01_trace-source-identity.md) | S | Swarm Trace 来源、版本与请求根名称 | EagleZhou | — |
 | [S_02_equipment-trace](jiuwenswarm/observability/S_02_equipment-trace.md) | S | 运行时组件快照与工具归属上报 | EagleZhou | — |
 
+<a id="module-jiuwenswarm-resources"></a>
+
+## jiuwenswarm/resources
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [S_06_managed-ssas](jiuwenswarm/server/runtime/agent_adapter/S_06_managed-ssas.md) | S | AgentSSAS 桌面观察事件交付和拦截边界 | EagleZhou | — |
+
 <a id="module-jiuwenswarm-resources-agent-workspace-skills"></a>
 
 ## jiuwenswarm/resources/agent/workspace/skills
@@ -423,6 +432,7 @@ generated: true
 | [S_03_native-plugin-runtime](jiuwenswarm/server/runtime/agent_adapter/S_03_native-plugin-runtime.md) | S | 原生插件通用运行服务与生命周期 | xinyang_bali | — |
 | [S_04_coding-document-memory](jiuwenswarm/server/runtime/agent_adapter/S_04_coding-document-memory.md) | S | Coding 文档记忆接入契约 | Wang Tao | — |
 | [S_05_managed-chat-browser](jiuwenswarm/server/runtime/agent_adapter/S_05_managed-chat-browser.md) | S | 单 Agent 会话的托管 Chrome | ShowHsiang | — |
+| [S_06_managed-ssas](jiuwenswarm/server/runtime/agent_adapter/S_06_managed-ssas.md) | S | AgentSSAS 桌面观察事件交付和拦截边界 | EagleZhou | — |
 
 <a id="module-jiuwenswarm-server-runtime-marketplace"></a>
 
@@ -485,6 +495,7 @@ generated: true
 |---|---|---|---|---|
 | [S_02_linggan-release](jiuwenswarm/common/S_02_linggan-release.md) | S | 灵感版发行身份与手动更新契约 | EagleZhou | — |
 | [S_02_web-retrieval](jiuwenswarm/server/runtime/agent_adapter/S_02_web-retrieval.md) | S | SDK Web 检索接入与免费来源配置 | ShowHsiang | — |
+| [S_06_managed-ssas](jiuwenswarm/server/runtime/agent_adapter/S_06_managed-ssas.md) | S | AgentSSAS 桌面观察事件交付和拦截边界 | EagleZhou | — |
 
 <a id="module-unclassified"></a>
 

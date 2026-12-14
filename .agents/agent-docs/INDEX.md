@@ -936,6 +936,8 @@ generated: true
 |---|---|---|---|---|
 | [F_20261103_1124_sdk-web-retrieval](features/F_20261103_1124_sdk-web-retrieval.md) | F | 接入 SDK Web 质量控制与检索预算 | ShowHsiang | 无独立 D：用户在对话中确认实际搜索案例分析后的调整策略，无独立设计文档。 |
 | [F_20261111_1528_unified-observability-config](features/F_20261111_1528_unified-observability-config.md) | F | Team 与单 Agent 可观测性配置统一为 observability 段 | alan_cheng | 无独立 D：用户在会话中确认的配置收敛改动，无独立设计编号。 |
+| [B_20261214_1800_ssas-event-loop](bugfix/jiuwenswarm/server/runtime/agent_adapter/B_20261214_1800_ssas-event-loop.md) | B | 桌面安全观察计算阻塞工具调用 | EagleZhou | 无独立 D：用户确认在平台隔离观察计算和异步上报，保持 SDK 不变，未另建设计文档。 |
+| [S_06_managed-ssas](specs/jiuwenswarm/server/runtime/agent_adapter/S_06_managed-ssas.md) | S | AgentSSAS 桌面观察事件交付和拦截边界 | EagleZhou | — |
 
 <a id="module-jiuwenswarm-resources-agent-workspace-skills"></a>
 
@@ -1194,6 +1196,7 @@ generated: true
 | [B_20261201_1432_existing-session-login-model-switch](bugfix/jiuwenswarm/server/runtime/agent_adapter/B_20261201_1432_existing-session-login-model-switch.md) | B | 已有单 Agent 会话切换登录模型时清除旧模型选择 | XinchenZzz | 无独立 D：恢复单 Agent 会话已有选模契约，沿用请求级鉴权和会话元数据写入机制。 |
 | [B_20261201_2001_code-capability-search](bugfix/jiuwenswarm/server/runtime/agent_adapter/B_20261201_2001_code-capability-search.md) | B | Code 会话能力检索的恢复与热重载 | lin-xiaoyu | 无独立 D：依据对话中确认的修复方案与现有 Symphony 会话冻结约定，无独立设计文档。 |
 | [B_20261203_0854_team-reply-history](bugfix/jiuwenswarm/server/B_20261203_0854_team-reply-history.md) | B | 修复集群模式历史恢复丢失轮内回复 | kdgmpw | 无独立 D：沿用既有模型调用和历史恢复协议，补齐团队回复的分段身份。 |
+| [B_20261214_1800_ssas-event-loop](bugfix/jiuwenswarm/server/runtime/agent_adapter/B_20261214_1800_ssas-event-loop.md) | B | 桌面安全观察计算阻塞工具调用 | EagleZhou | 无独立 D：用户确认在平台隔离观察计算和异步上报，保持 SDK 不变，未另建设计文档。 |
 | [S_01_app-agent-interaction](specs/mcpApps/S_01_app-agent-interaction.md) | S | MCP App 到 Agent 交互规约 | LI Jinyang | — |
 | [S_01_team-goal-config](specs/jiuwenswarm/agents/harness/team/S_01_team-goal-config.md) | S | Swarm 团队 Goal 配置契约 | alan_cheng | — |
 | [S_01_tool-discovery-language](specs/jiuwenswarm/agents/harness/common/tools/S_01_tool-discovery-language.md) | S | 渐进式工具发现语言与原始执行契约 | MengHan18 | — |
@@ -1203,6 +1206,7 @@ generated: true
 | [S_03_native-plugin-runtime](specs/jiuwenswarm/server/runtime/agent_adapter/S_03_native-plugin-runtime.md) | S | 原生插件通用运行服务与生命周期 | xinyang_bali | — |
 | [S_04_coding-document-memory](specs/jiuwenswarm/server/runtime/agent_adapter/S_04_coding-document-memory.md) | S | Coding 文档记忆接入契约 | Wang Tao | — |
 | [S_05_managed-chat-browser](specs/jiuwenswarm/server/runtime/agent_adapter/S_05_managed-chat-browser.md) | S | 单 Agent 会话的托管 Chrome | ShowHsiang | — |
+| [S_06_managed-ssas](specs/jiuwenswarm/server/runtime/agent_adapter/S_06_managed-ssas.md) | S | AgentSSAS 桌面观察事件交付和拦截边界 | EagleZhou | — |
 
 <a id="module-jiuwenswarm-server-runtime-assets"></a>
 
@@ -1363,8 +1367,10 @@ generated: true
 | [B_20261203_1908_frozen-python-script-import](bugfix/jiuwenswarm/channels/desktop/B_20261203_1908_frozen-python-script-import.md) | B | 桌面 EXE 启动 Python 脚本时恢复同目录导入 | kdgmpw | 无独立 D：局部修复使现有冻结脚本执行入口沿用 Python 的脚本目录搜索行为。 |
 | [B_20261213_0006_linggan-desktop-packaging](bugfix/scripts/B_20261213_0006_linggan-desktop-packaging.md) | B | 灵感版 Windows 长路径与 macOS 内置 Python 打包失败 | EagleZhou | 无独立 D：恢复打包后已有的 Python 执行契约，并在 Windows 发布环境选择支持长路径的编译器。 |
 | [B_20261214_1038_linggan-login-network-timeout](bugfix/jiuwenswarm/channels/desktop/electron/B_20261214_1038_linggan-login-network-timeout.md) | B | 灵感登录成功后网络受限导致桌面端停留在网页 | EagleZhou | 无独立 D：依据用户确认的登录交互方案和 S_01_linggan-sso 修复现有启动流程。 |
+| [B_20261214_1800_ssas-event-loop](bugfix/jiuwenswarm/server/runtime/agent_adapter/B_20261214_1800_ssas-event-loop.md) | B | 桌面安全观察计算阻塞工具调用 | EagleZhou | 无独立 D：用户确认在平台隔离观察计算和异步上报，保持 SDK 不变，未另建设计文档。 |
 | [S_02_linggan-release](specs/jiuwenswarm/common/S_02_linggan-release.md) | S | 灵感版发行身份与手动更新契约 | EagleZhou | — |
 | [S_02_web-retrieval](specs/jiuwenswarm/server/runtime/agent_adapter/S_02_web-retrieval.md) | S | SDK Web 检索接入与免费来源配置 | ShowHsiang | — |
+| [S_06_managed-ssas](specs/jiuwenswarm/server/runtime/agent_adapter/S_06_managed-ssas.md) | S | AgentSSAS 桌面观察事件交付和拦截边界 | EagleZhou | — |
 
 <a id="module-tests"></a>
 

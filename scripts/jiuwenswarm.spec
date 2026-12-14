@@ -330,6 +330,7 @@ for lazy_package in (
     lazy_runtime_submodules += collect_submodules(lazy_package)
 
 hiddenimports = lazy_runtime_submodules + ["jiuwenswarm.server.supervisor.shutdown"] + webview_hiddenimports + http2_submodules + [
+    "jiuwenswarm.server.runtime.agent_adapter.ssas_service",
     "jiuwenswarm.channels.cli.extension",  # Shared extension command in frozen subprocesses.
     "jiuwenswarm.common.extension_cli",
     # Standalone scripts shipped with the creator/uploader are outside the import graph.

@@ -58,6 +58,7 @@ generated: true
 | [jiuwenswarm/instance_manager](#module-jiuwenswarm-instance_manager) |
 | [jiuwenswarm/observability](#module-jiuwenswarm-observability) |
 | [jiuwenswarm/office/word](#module-jiuwenswarm-office-word) |
+| [jiuwenswarm/resources](#module-jiuwenswarm-resources) |
 | [jiuwenswarm/resources/agent/workspace/skills](#module-jiuwenswarm-resources-agent-workspace-skills) |
 | [jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin](#module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin) |
 | [jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/advanced-daily-report](#module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-advanced-daily-report) |
@@ -559,6 +560,14 @@ generated: true
 |---|---|---|---|---|
 | [B_20261202_0036_rewording-goes-through-cards](jiuwenswarm/office/word/B_20261202_0036_rewording-goes-through-cards.md) | B | Word 里要求把一段改得更简洁，直接改了正文而没有先给建议卡片 | zhiwen | 无独立 D：Word 人设"改动含义的修改走建议卡片"的既有规则不变，本次只把改写措辞明确归入该规则。无独立设计文档，取舍记录在本文。 |
 
+<a id="module-jiuwenswarm-resources"></a>
+
+## jiuwenswarm/resources
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [B_20261214_1800_ssas-event-loop](jiuwenswarm/server/runtime/agent_adapter/B_20261214_1800_ssas-event-loop.md) | B | 桌面安全观察计算阻塞工具调用 | EagleZhou | 无独立 D：用户确认在平台隔离观察计算和异步上报，保持 SDK 不变，未另建设计文档。 |
+
 <a id="module-jiuwenswarm-resources-agent-workspace-skills"></a>
 
 ## jiuwenswarm/resources/agent/workspace/skills
@@ -733,6 +742,7 @@ generated: true
 | [B_20261201_1432_existing-session-login-model-switch](jiuwenswarm/server/runtime/agent_adapter/B_20261201_1432_existing-session-login-model-switch.md) | B | 已有单 Agent 会话切换登录模型时清除旧模型选择 | XinchenZzz | 无独立 D：恢复单 Agent 会话已有选模契约，沿用请求级鉴权和会话元数据写入机制。 |
 | [B_20261201_2001_code-capability-search](jiuwenswarm/server/runtime/agent_adapter/B_20261201_2001_code-capability-search.md) | B | Code 会话能力检索的恢复与热重载 | lin-xiaoyu | 无独立 D：依据对话中确认的修复方案与现有 Symphony 会话冻结约定，无独立设计文档。 |
 | [B_20261203_0854_team-reply-history](jiuwenswarm/server/B_20261203_0854_team-reply-history.md) | B | 修复集群模式历史恢复丢失轮内回复 | kdgmpw | 无独立 D：沿用既有模型调用和历史恢复协议，补齐团队回复的分段身份。 |
+| [B_20261214_1800_ssas-event-loop](jiuwenswarm/server/runtime/agent_adapter/B_20261214_1800_ssas-event-loop.md) | B | 桌面安全观察计算阻塞工具调用 | EagleZhou | 无独立 D：用户确认在平台隔离观察计算和异步上报，保持 SDK 不变，未另建设计文档。 |
 
 <a id="module-jiuwenswarm-server-runtime-assets"></a>
 
@@ -856,6 +866,7 @@ generated: true
 | [B_20261203_1908_frozen-python-script-import](jiuwenswarm/channels/desktop/B_20261203_1908_frozen-python-script-import.md) | B | 桌面 EXE 启动 Python 脚本时恢复同目录导入 | kdgmpw | 无独立 D：局部修复使现有冻结脚本执行入口沿用 Python 的脚本目录搜索行为。 |
 | [B_20261213_0006_linggan-desktop-packaging](scripts/B_20261213_0006_linggan-desktop-packaging.md) | B | 灵感版 Windows 长路径与 macOS 内置 Python 打包失败 | EagleZhou | 无独立 D：恢复打包后已有的 Python 执行契约，并在 Windows 发布环境选择支持长路径的编译器。 |
 | [B_20261214_1038_linggan-login-network-timeout](jiuwenswarm/channels/desktop/electron/B_20261214_1038_linggan-login-network-timeout.md) | B | 灵感登录成功后网络受限导致桌面端停留在网页 | EagleZhou | 无独立 D：依据用户确认的登录交互方案和 S_01_linggan-sso 修复现有启动流程。 |
+| [B_20261214_1800_ssas-event-loop](jiuwenswarm/server/runtime/agent_adapter/B_20261214_1800_ssas-event-loop.md) | B | 桌面安全观察计算阻塞工具调用 | EagleZhou | 无独立 D：用户确认在平台隔离观察计算和异步上报，保持 SDK 不变，未另建设计文档。 |
 
 <a id="module-tests-fixtures-ttse_plugin"></a>
 

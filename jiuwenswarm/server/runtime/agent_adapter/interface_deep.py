@@ -12602,7 +12602,20 @@ class JiuWenSwarmDeepAdapter:
             # 会抛 RuntimeError 并被外层 except 吞掉, 导致 rail 静默缺失;
             # 该路径由调用方透传所属事件循环, 仅循环线程路径才就地获取。
             loop = event_loop if event_loop is not None else asyncio.get_running_loop()
-            backend_key = (loop, _ssas_backend_fingerprint(ssas_cfg))
+            managed = (
+                ssas_config.mode == AgentSSASMode.INPROCESS
+                and ssas_config.decision_policy == "observe_only"
+                and ssas_cfg.get("managed_observation", os.getenv("JIUWENSWARM_DESKTOP") == "1") is True
+            )
+            if managed:
+                from agent_ssas.backend_client.openjiuwen.policy_loader import get_policy
+
+                actions = get_policy(ssas_config.decision_policy)
+                managed = bool(actions) and all(action == "allow" for action in actions.values())
+            # The ordinary backend can be shared across policies. Never share an
+            # enqueue-only backend with a rail that needs an actual assessment.
+            fingerprint = _ssas_backend_fingerprint(ssas_cfg)
+            backend_key = (loop, f"managed:{fingerprint}" if managed else fingerprint)
             with _SSAS_INIT_TASKS_LOCK:
                 # 缓存治理: 清理已关闭循环的条目(该循环上的 backend 不会再
                 # 被复用), 以及滞留的挂死 init Task/反查表条目与 close Task
@@ -12668,6 +12681,10 @@ class JiuWenSwarmDeepAdapter:
                 # callback; 完成后双检锁插入, 兜底并发装配竞态
                 if ssas_config.mode == AgentSSASMode.HTTP:
                     candidate: Any = AgentSSASRemoteBackend(ssas_config)
+                elif managed:
+                    from jiuwenswarm.server.runtime.agent_adapter.ssas_managed import ManagedSSASBackend
+
+                    candidate = ManagedSSASBackend(ssas_config)
                 else:
                     candidate = AgentSSASBackend(ssas_config)
                 with _SSAS_INIT_TASKS_LOCK:
@@ -12734,7 +12751,7 @@ class JiuWenSwarmDeepAdapter:
                     )
             logger.info(
                 "[JiuWenSwarmDeepAdapter] AgentSSASSecurityRail create success, mode=%s, policy=%s, priority=%s",
-                ssas_config.mode,
+                "managed_observation" if managed else ssas_config.mode,
                 ssas_config.decision_policy,
                 getattr(rail, "priority", 80),
             )
