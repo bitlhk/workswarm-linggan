@@ -3,6 +3,8 @@
 from types import SimpleNamespace
 
 import pytest
+from openjiuwen.core.single_agent.rail.base import ToolCallInputs
+
 from jiuwenswarm.agents.harness.common.rails.stream_event_rail import (
     JiuSwarmStreamEventRail,
 )
@@ -45,6 +47,34 @@ async def test_empty_todo_list_is_emitted_to_clear_frontend():
     output = session.outputs[0]
     assert output.type == "todo.updated"
     assert output.payload == {"todos": []}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool_name", "expected_events"),
+    [("paid_search", ["tool_result"]), ("todo_write", ["tool_result", "todo.updated"])],
+)
+async def test_after_tool_call_refreshes_only_bound_todo_writes(tool_name, expected_events):
+    rail = _TestRail()
+    rail.install_todo_tool(_FakeTodoTool())
+    session = _FakeSession()
+    rail._main_sessions["stream-1"] = session
+    rail._conversation_ids["stream-1"] = "sess-1"
+    ctx = SimpleNamespace(
+        session=session,
+        inputs=ToolCallInputs(
+            tool_call=SimpleNamespace(id="call-1", name=tool_name, arguments={}),
+            tool_name=tool_name,
+            tool_args={},
+            tool_result={"success": True},
+        ),
+        extra={},
+        exception=None,
+    )
+
+    await rail.after_tool_call(ctx)
+
+    assert [output.type for output in session.outputs] == expected_events
 
 
 @pytest.mark.asyncio
