@@ -8430,9 +8430,7 @@
       "failed": "{{count}} 笔失败",
       "blocked": "{{count}} 笔全部过滤",
       "empty": "{{count}} 笔无结果",
-      "inputChanged": "修改输入 {{count}} 笔",
-      "outputChanged": "修改输出 {{count}} 笔",
-      "bothChanged": "修改输入和输出 {{count}} 笔"
+      "securityFilter": "{{count}} 笔安全过滤"
     },
     "outcome": {
       "released": "已放行",
@@ -8440,9 +8438,7 @@
       "failed": "调用失败",
       "blocked": "全部过滤",
       "empty": "无候选结果",
-      "inputChanged": "修改输入",
-      "outputChanged": "修改输出",
-      "bothChanged": "修改输入和输出"
+      "securityFilter": "安全过滤"
     },
     "duration": "{{duration}} 毫秒",
     "details": "调用详情",

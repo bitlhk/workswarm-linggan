@@ -89,3 +89,15 @@ def test_legacy_counts_never_infer_input(monkeypatch):
     headers["X-UAG-Parameter-Changes"] = '{"input":[{"field":"scope","action":"add"}]}'
     assert changes.from_response(httpx.Response(200, headers=headers)) == {
         "parameterChanges": {"input": [{"field": "scope", "action": "add"}]}}
+
+
+def test_default_receipt_omits_fields_and_counts(monkeypatch):
+    monkeypatch.delenv("JIUWENSWARM_UAG_PARAMETER_AUDIT", raising=False)
+    monkeypatch.delenv("JIUWENSWARM_UAG_FILTER_AUDIT", raising=False)
+    data = {"input": [{"field": "scope", "action": "add"}],
+            "output": [{"action": "count", "beforeCount": 10, "afterCount": 10}]}
+    response = httpx.Response(200, headers={"X-UAG-Parameter-Changes": json.dumps(data)})
+    assert changes.from_response(response) == {"parameterStatus": {"input": "modified"}}
+    data["output"] = [{"action": "filter", "beforeCount": 10, "afterCount": 9}]
+    assert changes.project({"parameterChanges": data}) == {
+        "parameterStatus": {"input": "modified", "output": "filtered"}}

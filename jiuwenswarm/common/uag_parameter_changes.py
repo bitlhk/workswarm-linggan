@@ -16,7 +16,7 @@ def mode() -> str:
     """Honor existing deployment overrides during the transition."""
     setting = os.getenv("JIUWENSWARM_UAG_PARAMETER_AUDIT")
     if setting is None:
-        setting = os.getenv("JIUWENSWARM_UAG_FILTER_AUDIT", "details")
+        setting = os.getenv("JIUWENSWARM_UAG_FILTER_AUDIT", "status")
     setting = setting.strip().lower()
     if setting == "counts":
         return "details"

@@ -44,13 +44,16 @@ function displayState(row: Receipt) {
   const inputChanged = Boolean(status?.input || details?.input?.length);
   const outputChanged = status?.output === 'modified' || status?.output === 'filtered' ||
     output.some(e => e.action !== 'count');
-  if (inputChanged && outputChanged) return 'bothChanged';
-  if (inputChanged) return 'inputChanged';
   if (outputChanged) return 'outputChanged';
+  if (inputChanged) return 'inputChanged';
   if (status?.output === 'empty' || (output.length && output.every(e => e.action === 'count' && !e.beforeCount))) {
     return 'empty';
   }
   return 'released';
+}
+
+function badgeKey(state: ReturnType<typeof displayState>) {
+  return state === 'inputChanged' || state === 'outputChanged' ? 'securityFilter' : state;
 }
 
 function validChanges(row: Partial<Receipt>): boolean {
@@ -85,17 +88,7 @@ function validChanges(row: Partial<Receipt>): boolean {
 function ParameterSummary({ row }: { row: Receipt }) {
   const { t } = useTranslation();
   const details = row.parameterChanges;
-  const status = row.parameterStatus;
-  if (row.outcome !== 'released') return null;
-  // Status-only receipts need extra context only when the badge cannot show both outcomes.
-  if (!details) {
-    if (!status?.input || (status.output !== 'blocked' && status.output !== 'empty')) return null;
-    return (
-      <div className="uag-parameter-changes">
-        {t(status.output === 'blocked' ? 'uagAudit.outcome.inputChanged' : 'uagAudit.outcome.empty')}
-      </div>
-    );
-  }
+  if (row.outcome !== 'released' || !details) return null;
   return (
     <div className="uag-parameter-changes">
       {details.revision && <span className="uag-policy-version">V{details.revision}</span>}
@@ -161,8 +154,8 @@ export function UagAuditCard({ row }: { row: Receipt }) {
   const operation = <span className="uag-audit-operation" title={`${row.resourceName} · ${row.toolName}`}>
     <span>{row.resourceName}</span><strong>{row.toolName}</strong>
   </span>;
-  const Icon = state === 'released' ? Check : state === 'denied' || state === 'blocked' ? ShieldAlert : AlertCircle;
-  const badge = <span className="uag-audit-outcome"><Icon size={13} aria-hidden="true" />{t(`uagAudit.outcome.${state}`)}</span>;
+  const Icon = state === 'released' || state === 'inputChanged' ? Check : state === 'denied' || state === 'blocked' ? ShieldAlert : AlertCircle;
+  const badge = <span className="uag-audit-outcome"><Icon size={13} aria-hidden="true" />{t(`uagAudit.outcome.${badgeKey(state)}`)}</span>;
   const details = <dl>
     {receiptFields.filter(([, value]) => value).map(([name, value]) => (
       <div key={name} className="contents"><dt>{name==='agentId'?'Agent ID':t(`uagAudit.${name}`)}</dt><dd><code>{value}</code></dd></div>
@@ -275,8 +268,8 @@ export function UagAuditPanel({ sessionId }: { sessionId: string }) {
   }
   const filter = applications.has(selectedApp) ? selectedApp : '';
   const visible = filter ? rows.filter(row => groupId(row) === filter) : rows;
-  const counts = { released: 0, inputChanged: 0, outputChanged: 0, bothChanged: 0, blocked: 0, empty: 0, denied: 0, failed: 0 };
-  for (const row of visible) counts[displayState(row)] += 1;
+  const counts = { released: 0, securityFilter: 0, blocked: 0, empty: 0, denied: 0, failed: 0 };
+  for (const row of visible) counts[badgeKey(displayState(row))] += 1;
 
   return (
     <section className="uag-audit-panel" data-testid="tool-panel-uag-audit" aria-label={t('uagAudit.title')}>
@@ -295,7 +288,7 @@ export function UagAuditPanel({ sessionId }: { sessionId: string }) {
         )}
         {visible.length > 0 && (
           <div className="uag-audit-summary">
-            {(['released', 'inputChanged', 'outputChanged', 'bothChanged', 'blocked', 'empty', 'denied', 'failed'] as const).filter(outcome => counts[outcome] > 0).map(outcome => (
+            {(['released', 'securityFilter', 'blocked', 'empty', 'denied', 'failed'] as const).filter(outcome => counts[outcome] > 0).map(outcome => (
               <span key={outcome} data-outcome={outcome}>{t(`uagAudit.count.${outcome}`, { count: counts[outcome] })}</span>
             ))}
           </div>

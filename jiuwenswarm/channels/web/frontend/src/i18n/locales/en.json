@@ -8431,9 +8431,7 @@
       "failed": "{{count}} failed",
       "blocked": "{{count}} all filtered",
       "empty": "{{count}} empty",
-      "inputChanged": "{{count}} input modified",
-      "outputChanged": "{{count}} output modified",
-      "bothChanged": "{{count}} input and output modified"
+      "securityFilter": "Security filter: {{count}}"
     },
     "outcome": {
       "released": "Released",
@@ -8441,9 +8439,7 @@
       "failed": "Failed",
       "blocked": "All filtered",
       "empty": "No matches",
-      "inputChanged": "Input modified",
-      "outputChanged": "Output modified",
-      "bothChanged": "Input and output modified"
+      "securityFilter": "Security filter"
     },
     "duration": "{{duration}} ms",
     "details": "Call details",
