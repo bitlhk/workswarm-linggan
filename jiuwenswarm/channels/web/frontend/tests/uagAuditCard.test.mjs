@@ -110,3 +110,78 @@ test('exception details retain duration and known reasons use distinct localized
   } finally { await i18n.changeLanguage('zh'); }
 });
 process.on('exit', () => { unlinkSync(outfile); rmdirSync(temp); });
+
+test('input edits do not depend on output counts or a search resource', () => {
+  const row = { ...base, outcome: 'released', parameterChanges: { input: [
+    { action: 'replace', field: 'page.limit' }, { action: 'remove', field: 'customer.email' },
+    { action: 'add', field: 'region' }, { action: 'mask', field: 'owner' },
+  ] } };
+  assert.ok(isReceipt(row));
+  const html = render(row);
+  assert.match(html, /data-outcome="released".*已放行/);
+  for (const text of ['输入参数', '修改', 'page.limit', '移除', 'customer.email', '新增', 'region', '脱敏']) {
+    assert.ok(html.includes(text));
+  }
+  assert.doesNotMatch(html, /输出参数|修改输入/);
+});
+
+test('input and output changes stay separate and refusal takes priority', () => {
+  const parameterChanges = {
+    revision: 4, input: [{ field: 'scope', action: 'add' }],
+    output: [{ field: 'contacts', action: 'filter', beforeCount: 8, afterCount: 5 }],
+  };
+  const html = render({ outcome: 'released', parameterChanges });
+  assert.match(html, /输入参数.*scope.*输出参数.*contacts.*过滤 3 条/);
+  assert.match(html, /data-outcome="securityFilter".*安全过滤/);
+  assert.doesNotMatch(html, /部分过滤/);
+  assert.match(html, /V4/);
+  for (const outcome of ['failed', 'denied']) {
+    const denied = render({ outcome, parameterChanges });
+    assert.ok(denied.includes('data-outcome="' + outcome + '"'));
+    assert.doesNotMatch(denied, /输入参数|输出参数|scope/);
+  }
+});
+
+test('unchanged counts, filtering, blocked and empty remain distinct', () => {
+  for (const [beforeCount, afterCount, state] of [
+    [5, 5, 'released'], [5, 3, 'securityFilter'], [5, 0, 'blocked'], [0, 0, 'empty'],
+  ]) {
+    const output = [{ action: beforeCount === afterCount ? 'count' : 'filter', beforeCount, afterCount }];
+    const row = { ...base, outcome: 'released', parameterChanges: { output } };
+    assert.ok(isReceipt(row));
+    const html = render(row);
+    assert.ok(html.includes('data-outcome="' + state + '"'));
+    assert.doesNotMatch(html, /输入参数/);
+  }
+  const invalid = { output: [{ action: 'filter', beforeCount: 1, afterCount: 2 }] };
+  assert.equal(isReceipt({ ...base, outcome: 'released', parameterChanges: invalid }), false);
+});
+
+test('default status uses a single safety badge without counts', () => {
+  const html = render({ outcome: 'released', parameterStatus: { input: 'modified', output: 'filtered' } });
+  assert.match(html, /data-outcome="securityFilter".*安全过滤/);
+  assert.doesNotMatch(html, /原有|返回|<code>scope/);
+});
+
+test('request changes alone are released and response edits take priority', () => {
+  const input = [{ action: 'add', field: 'scope' }];
+  const output = [{ action: 'count', beforeCount: 5, afterCount: 5 }];
+  const html = render({ outcome: 'released', parameterChanges: { input, output } });
+  assert.match(html, /data-outcome="released".*已放行/);
+  assert.doesNotMatch(html, /修改输出|修改输入和输出/);
+  const mask = [{ action: 'mask', field: 'phone' }];
+  assert.match(render({ outcome: 'released', parameterChanges: { output: mask } }), /data-outcome="securityFilter".*安全过滤.*phone/);
+  for (const [parameterStatus, state] of [
+    [{ input: 'modified' }, 'released'],
+    [{ output: 'filtered' }, 'securityFilter'],
+    [{ output: 'modified' }, 'securityFilter'],
+    [{ input: 'modified', output: 'modified' }, 'securityFilter'],
+  ]) {
+    const card = render({ outcome: 'released', parameterStatus });
+    assert.ok(card.includes('data-outcome="' + state + '"'));
+    assert.match(card, state === 'released' ? /已放行/ : /安全过滤/);
+    assert.doesNotMatch(card, /部分过滤|修改输入|修改输出|输入参数|输出参数|过滤 .*条/);
+  }
+  const blocked = render({ outcome: 'released', parameterStatus: { input: 'modified', output: 'blocked' } });
+  assert.match(blocked, /data-outcome="blocked".*全部过滤/);
+});

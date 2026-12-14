@@ -200,3 +200,21 @@ Use the same `--label` arguments for preview and publication, such as `--label c
 Loaded plugin and bound connector names and package versions are recorded in Trace, local `history.jsonl` `runtime.equipment` events, and the single agent's `metadata.json.session_equipment`. Local capture does not require remote Trace export. Team members keep separate inventories without replacing the parent session's equipment selection. Custom MCP connections without package versions are explicitly `unknown`.
 
 Versions are pinned at load/binding time; disk updates do not rewrite running instances or old history. Unchanged equipment reuses its snapshot. This internal runtime capability ships with the application and requires no additional user plugin; it is not listed under My Extensions and does not include centralized RSI.
+
+## Gateway parameter changes
+
+Set `JIUWENSWARM_UAG_PARAMETER_AUDIT` before launching the desktop app and restart after changes. This setting affects local receipt display only. Gateway permissions, policy enforcement and mandatory audit remain active.
+
+| Setting | Conversation audit panel |
+|---|---|
+| `status` (default) | Compact badges. New records omit field names, revisions and counts |
+| `details` | Opt in to field actions and available counts for diagnostics |
+| `off` | Gateway outcome only |
+
+Request-only edits count as “Released” (green). In details mode, expand the card to inspect edits. Masking or partial removal shows “Security filter” (amber), even when one list was cleared but another still contains items.
+
+Only list counts determine whether any candidates remain. “All filtered” (red) requires at least one original candidate and no remaining items across all reported lists, even if the gateway also removed a field such as a private note. Lists that were all empty to begin with show “No matches” (gray). Denials and failures retain their own states. The summary counts each card once.
+
+![Gateway audit badges](../images/uag-parameter-changes.png)
+
+Trusted gateways provide `X-UAG-Parameter-Changes`. The client correlates conversation and call IDs and retains only validated field names, actions and optional numeric metadata, never parameter values. A legacy `X-UAG-Source-Filter` header describes output counts only. Legacy `JIUWENSWARM_UAG_FILTER_AUDIT=counts` maps to details. Reducing visibility does not delete historical records.

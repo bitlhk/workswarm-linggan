@@ -8432,12 +8432,18 @@
     "count": {
       "released": "{{count}} released",
       "denied": "{{count}} denied",
-      "failed": "{{count}} failed"
+      "failed": "{{count}} failed",
+      "blocked": "{{count}} all filtered",
+      "empty": "{{count}} empty",
+      "securityFilter": "Security filter: {{count}}"
     },
     "outcome": {
       "released": "Released",
       "denied": "Denied",
-      "failed": "Failed"
+      "failed": "Failed",
+      "blocked": "All filtered",
+      "empty": "No matches",
+      "securityFilter": "Security filter"
     },
     "duration": "{{duration}} ms",
     "details": "Call details",
@@ -8457,6 +8463,16 @@
     "traceId": "Trace ID",
     "appId": "Application ID",
     "phase": "Phase",
-    "reason": "Reason code"
+    "reason": "Reason code",
+    "parameters": {
+      "input": "Input",
+      "output": "Output",
+      "add": "Added",
+      "replace": "Changed",
+      "remove": "Removed",
+      "mask": "Masked",
+      "filter": "{{before}} original, {{removed}} filtered out, {{after}} returned",
+      "count": "{{after}} returned, none filtered out"
+    }
   }
 }

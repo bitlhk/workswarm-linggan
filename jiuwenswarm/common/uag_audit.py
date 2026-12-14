@@ -4,6 +4,7 @@ from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from hashlib import sha256
+import json
 import logging
 import os
 from pathlib import Path
@@ -12,6 +13,8 @@ import sqlite3
 import time
 
 import httpx
+
+from jiuwenswarm.common import uag_parameter_changes
 
 _SESSION = ContextVar("uag_audit_session", default="")
 _SESSION_ID = re.compile(r"web_[a-zA-Z0-9_]{8,96}")
@@ -113,6 +116,12 @@ async def observe(response: httpx.Response) -> None:
         with closing(_database(binding)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS receipts (session TEXT, call TEXT, seen INTEGER, PRIMARY KEY(session,call))")
             db.execute("INSERT OR IGNORE INTO receipts VALUES (?,?,?)", (session, call_id, int(time.time())))
+            metadata = uag_parameter_changes.from_response(response)
+            if metadata:
+                db.execute("CREATE TABLE IF NOT EXISTS parameter_receipts "
+                           "(session TEXT, call TEXT, metadata TEXT, PRIMARY KEY(session,call))")
+                db.execute("INSERT OR IGNORE INTO parameter_receipts VALUES (?,?,?)",
+                           (session, call_id, json.dumps(metadata)))
     except sqlite3.Error:
         # Read-side display is independent of delivery of the business response.
         return
@@ -130,6 +139,19 @@ async def read_conversation(session_id: str) -> list[dict]:
             calls = [row[0] for row in db.execute(
                 "SELECT call FROM receipts WHERE session=? ORDER BY seen DESC LIMIT 32",
                 (session_id,))]
+            reports = {}
+            if uag_parameter_changes.mode() != "off" and db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='parameter_receipts'"
+            ).fetchone():
+                for cid, metadata in db.execute(
+                    "SELECT call,metadata FROM parameter_receipts WHERE session=? AND call IN "
+                    "(SELECT call FROM receipts WHERE session=? ORDER BY seen DESC LIMIT 32)",
+                    (session_id, session_id),
+                ):
+                    try:
+                        reports[cid] = json.loads(metadata)
+                    except (ValueError, RecursionError):
+                        continue
     except sqlite3.OperationalError as error:
         if "no such table" in str(error):
             return []
@@ -162,5 +184,10 @@ async def read_conversation(session_id: str) -> list[dict]:
             call_id = row.get("callId")
             if isinstance(call_id, str) and call_id in requested:
                 requested.remove(call_id)
+                # Never replace a denial or error with a decoration from another phase.
+                row.pop("parameterStatus", None)
+                row.pop("parameterChanges", None)
+                if row.get("outcome") == "released":
+                    row.update(uag_parameter_changes.project(reports.get(call_id)))
                 matched.append(row)
         return matched

@@ -45,23 +45,44 @@ const waitFor = async (condition) => {
   assert.fail('Timed out waiting for audit sidebar');
 };
 
-test('audit receipts appear in the right sidebar without opening the detail panel', async () => {
+test.after(() => {
+  unlinkSync(outfile);
+  rmdirSync(temp);
+});
+
+async function withSidebar(fetchReceipts, check) {
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
   const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
-  const pending = new Promise(resolve => { globalThis.resolveSecondSession = resolve; });
-  globalThis.fetch = async (url) => {
-    const session = new URL(url, 'http://localhost/').searchParams.get('session');
-    if (session === 'web_secondtask') return pending;
-    return { ok: true, json: async () => ({ rows: [receipt('first-call')] }) };
-  };
+  globalThis.fetch = fetchReceipts;
   const root = createRoot(document.getElementById('root'));
   const render = sessionId => root.render(React.createElement(I18nextProvider, { i18n },
     React.createElement(CollapsibleSection, { title: '网关审计', showExpandButton: false },
       React.createElement(UagAuditPanel, { sessionId }))));
   try {
+    await check(render);
+  } finally {
+    root.unmount();
+    dom.window.close();
+    delete globalThis.fetch;
+    delete globalThis.window;
+    delete globalThis.document;
+    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
+    else delete globalThis.navigator;
+  }
+}
+
+test('audit receipts appear in the right sidebar without opening the detail panel', async () => {
+  let resolveSecondSession;
+  const pending = new Promise(resolve => { resolveSecondSession = resolve; });
+  const fetchReceipts = async (url) => {
+    const session = new URL(url, 'http://localhost/').searchParams.get('session');
+    if (session === 'web_secondtask') return pending;
+    return { ok: true, json: async () => ({ rows: [receipt('first-call')] }) };
+  };
+  await withSidebar(fetchReceipts, async render => {
     render('web_firsttask');
     await waitFor(() => document.querySelector('[data-call-id="first-call"]'));
     assert.equal(document.querySelector('.collapsible-section__content').style.display, '');
@@ -69,18 +90,43 @@ test('audit receipts appear in the right sidebar without opening the detail pane
     render('web_secondtask');
     await waitFor(() => document.querySelector('[data-testid="tool-panel-uag-audit-status"]'));
     assert.equal(document.querySelector('[data-call-id="first-call"]'), null);
-    globalThis.resolveSecondSession({ ok: true, json: async () => ({ rows: [receipt('second-call')] }) });
+    resolveSecondSession({ ok: true, json: async () => ({ rows: [receipt('second-call')] }) });
     await waitFor(() => document.querySelector('[data-call-id="second-call"]'));
-  } finally {
-    root.unmount();
-    dom.window.close();
-    delete globalThis.resolveSecondSession;
-    delete globalThis.fetch;
-    delete globalThis.window;
-    delete globalThis.document;
-    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
-    else delete globalThis.navigator;
-    unlinkSync(outfile);
-    rmdirSync(temp);
-  }
+  });
 });
+
+for (const mode of ['status', 'details']) {
+  test(mode + ' cards and totals classify each call once by its response', async () => {
+    const list = (field, beforeCount, afterCount) => ({
+      field, action: beforeCount === afterCount ? 'count' : 'filter', beforeCount, afterCount,
+    });
+    const remove = { field: 'privateNotes', action: 'remove' };
+    const cases = [
+      ['request', [list('articles', 10, 10)], undefined, '已放行'],
+      ['mixed', [list('articles', 3, 0), list('images', 2, 2)], 'filtered', '安全过滤'],
+      ['empty', [list('articles', 0, 0)], 'empty', '无候选结果'],
+      ['removed', [list('articles', 3, 0), list('images', 2, 0)], 'blocked', '全部过滤'],
+      ['clearedWithEdit', [list('articles', 3, 0), remove], 'blocked', '全部过滤'],
+      ['emptyWithEdit', [remove, list('articles', 0, 0)], 'empty', '无候选结果'],
+      ['keptWithEdit', [list('articles', 3, 3), remove], 'modified', '安全过滤'],
+      ['mask', [{ field: 'phone', action: 'mask' }], 'modified', '安全过滤'],
+    ];
+    const rows = cases.map(([id, output, status]) => ({
+      ...receipt(id),
+      ...(mode === 'details'
+        ? { parameterChanges: { input: [{ field: 'scope', action: 'add' }], output } }
+        : { parameterStatus: { input: 'modified', output: status } }),
+    }));
+    await withSidebar(async () => ({ ok: true, json: async () => ({ rows }) }), async render => {
+      render('web_resultcases');
+      await waitFor(() => document.querySelector('[data-call-id="request"]'));
+      for (const [id, , , label] of cases) {
+        const card = document.querySelector('[data-call-id="' + id + '"]');
+        assert.equal(card.querySelector('.uag-audit-outcome').textContent, label);
+        assert.equal(Boolean(card.querySelector('details .uag-parameter-changes')), mode === 'details');
+      }
+      assert.deepEqual(Array.from(document.querySelectorAll('.uag-audit-summary span'), item => item.textContent),
+        ['1 笔放行', '3 笔安全过滤', '2 笔全部过滤', '2 笔无结果']);
+    });
+  });
+}
