@@ -1785,7 +1785,7 @@ async def test_browser_uses_sync_task_tool_while_other_subagents_use_runtime(lan
     assert task_section is not None
     assert not builder.has_section("task_tool")
     assert not builder.has_section("subagent_tools")
-    browser_prompt = build_browser_task_prompt(language)
+    browser_prompt = build_browser_task_prompt(language).rstrip("\n")
     assert task_section.content[language].count(browser_prompt) == 1
 
 

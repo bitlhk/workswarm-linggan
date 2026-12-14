@@ -1,6 +1,10 @@
 # Linggan desktop releases
 
-Keep the upstream Python version in `[project].version`. Maintain the downstream version (initially `0.0.1`) in `[tool.jiuwenswarm.release]` in the root pyproject.toml. Build configuration derives `0.2.9-linggan-0.0.1` without changing Python/TUI dependency versions, executable names, or user data paths.
+Keep the upstream Python version in `[project].version` and the Linggan version in `[tool.jiuwenswarm.release]` in the root pyproject.toml. The build combines them into a release version such as `0.2.9-linggan-0.0.1`. Python and TUI dependencies retain their upstream versions.
+
+Windows titles and shortcuts display “WorkSwarm 灵感版”. The Windows installer defaults to `%LOCALAPPDATA%\Programs\WorkSwarm-Linggan` and launches `WorkSwarm-Linggan.exe`. Select a custom location each time you install if needed. The macOS bundle is `WorkSwarm-Linggan.app`.
+
+Quit the previous client before switching from a build with Chinese paths. The new build uses a separate Electron profile and requires a fresh sign-in. It leaves the previous installation and cached login in place. Model settings, plugins and conversations continue to use `~/.jiuwenswarm-linggan` or the directory specified by `JIUWENSWARM_DATA_DIR`.
 
 GitHub builds Windows x64 installer/portable packages and macOS arm64 DMGs. Releases live at https://gitcode.com/hw_finance_cicd/WorkSwarm-linggan . Windows packages are currently unsigned; macOS packages use ad-hoc signing without notarization. Uploads therefore remain GitCode prereleases until acceptance and a signing decision.
 

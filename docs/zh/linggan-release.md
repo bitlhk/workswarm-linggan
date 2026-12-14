@@ -1,6 +1,10 @@
 # 灵感版桌面发布
 
-版本在根目录 pyproject.toml 的 `[tool.jiuwenswarm.release]` 维护，首次为 0.0.1。`[project].version` 继续由主线维护。构建生成 `0.2.9-linggan-0.0.1`，不会修改 Python 包版本、TUI 依赖版本、可执行文件名或用户数据目录。
+灵感版号在根目录 pyproject.toml 的 `[tool.jiuwenswarm.release]` 中维护。构建时与 `[project].version` 组合为发行版本，例如 `0.2.9-linggan-0.0.1`。Python 包和 TUI 依赖沿用主线版本。
+
+窗口和快捷方式显示「WorkSwarm 灵感版」。Windows 默认安装到 `%LOCALAPPDATA%\Programs\WorkSwarm-Linggan`，启动程序为 `WorkSwarm-Linggan.exe`。安装器不沿用上次选择的路径，如需自定义请在安装时选择。macOS 应用包为 `WorkSwarm-Linggan.app`。
+
+首次从中文路径的版本切换时，请先退出旧客户端。新版本使用独立的 Electron 资料目录，需要重新登录。旧安装文件和登录缓存不会自动迁移。模型配置、插件和会话继续使用 `~/.jiuwenswarm-linggan` 或 `JIUWENSWARM_DATA_DIR` 指定的目录。
 
 GitHub 只构建 Windows x64 安装包、便携包和 macOS arm64 DMG。发行仓是 https://gitcode.com/hw_finance_cicd/WorkSwarm-linggan 。当前工作流生成未签名 Windows 包及 ad-hoc 签名、未公证的 Mac 包，因此只上传 GitCode 预发布版；正式发行前须实机验收并确定签名方案。
 

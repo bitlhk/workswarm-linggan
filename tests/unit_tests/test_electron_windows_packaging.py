@@ -19,6 +19,14 @@ from jiuwenswarm.common.update_shutdown import (
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def test_windows_desktop_includes_login_and_credential_modules():
+    source = (ROOT / "scripts/build-electron-exe.ps1").read_text(encoding="utf-8")
+    copies, required = source.split("$RequiredFiles = @(", 1)
+    for module in ("linggan_sso.cjs", "linggan_login.cjs"):
+        assert f'Copy-Item -Path (Join-Path $DesktopDir "{module}") -Destination $AppDir' in copies
+        assert f'(Join-Path $AppDir "{module}")' in required
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="executes PowerShell installer discovery")
 @pytest.mark.parametrize("scenario, expected", [
     ("existing7", "compiler ready"),
@@ -134,10 +142,11 @@ def test_legacy_user_upgrade_reuses_app_id_and_previous_install_location():
     assert '#define DesktopGuid "6DC96977-C194-44FE-812D-D4F0B576BD905"' in electron
     assert '#ifdef LINGGAN_DESKTOP\n  #define DesktopGuid "ADB35A24-8227-46AD-998C-F1C49BC07C34"' in electron
     assert "AppId={{{#DesktopGuid}}" in electron
-    assert "DefaultDirName={localappdata}\\Programs\\{#DesktopDisplayName}" in electron
+    assert "DefaultDirName={localappdata}\\Programs\\{#DesktopProductName}" in electron
+    assert "#ifdef LINGGAN_DESKTOP\nUsePreviousAppDir=no\n#else\nUsePreviousAppDir=yes" in electron
+    assert r'Name: "{autodesktop}\{#DesktopDisplayName}"; Filename: "{app}\{#MyAppExeName}"' in electron
     admin = electron.split("function GetLegacyAdminUninstaller(", 1)[1].split("function LegacyAdmin", 1)[0]
     assert admin.index("#ifndef LINGGAN_DESKTOP") < admin.index("TryFallbackUninstaller")
-    assert "UsePreviousAppDir=yes" in electron
     assert "LegacyUserInstallDir" not in electron
 
 

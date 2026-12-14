@@ -90,7 +90,11 @@ files:
 
 ## 无搜索配置时的浏览器提示
 
-- Work/默认 Code 的 `BrowserTaskPromptRail` 在每次模型调用前使用 SDK 的
+Work 和默认 Code 共用 `BrowserTaskPromptRail`。浏览器子智能体已挂载时，各版本均保留同步
+`task_tool` 的网页操作指引，包括打开网页、点击、输入和读取指定站点的搜索结果。
+
+- 灵感版本机运行时不因缺少搜索配置而追加浏览器代搜提示。此规则只影响提示词，不限制浏览器工具的使用。
+- 社区版和 AgentOS 在每次模型调用前使用 SDK 的
   `is_paid_search_enabled()` / `is_free_search_enabled()` 读取当前配置。
   某个导出缺失时仅替代该可用性判断：免费来源读取 `FREE_SEARCH_DDG_ENABLED` / `FREE_SEARCH_BING_ENABLED`，
   付费来源读取 `BOCHA_API_KEY` / `PERPLEXITY_API_KEY` / `SERPER_API_KEY` / `JINA_API_KEY`。
@@ -98,7 +102,7 @@ files:
   这不替代搜索结果钩子或预算能力，也不承诺旧 SDK 的实际搜索工具可用。
   仅在没有付费搜索 key、DDG/Bing 都关闭且实际挂载 `browser_agent` 时，追加中英文浏览器检索提示；
   配置改变后下一次模型调用移除或重新追加，不缓存初始状态，不影响工具注册与付费/免费优先规则。
-- 用户未指定引擎或方式、需要发现网络来源时，提示主 Agent 使用同步
+- 上述代搜提示仅适用于社区版和 AgentOS。用户未指定引擎或方式、需要发现网络来源时，提示主 Agent 使用同步
   `task_tool(subagent_type="browser_agent")`，不先试调用未配置或已关闭的搜索来源。
   已知 URL 的正文抓取仍可用 `fetch_webpage`；用户指定方式、站点或禁止浏览器/联网等限制优先。
   浏览器未挂载时不宣传该能力；调用能力不可用时如实说明，不改为 Shell 启动。
@@ -129,7 +133,7 @@ files:
 验证入口 `tests/unit_tests/agentserver/permissions/test_trusted_web_search.py`：SDK 输出等价、真实质量过滤与来源台账、
 预算透传、旧 SDK 兼容错误、Work/Code 实际 builder 装配。
 浏览器配置兜底验证入口为 `tests/unit_tests/agentserver/test_browser_search_fallback_prompt.py`：
-实际 before-model 提示注入、中英文、付费/免费配置矩阵、配置热更新、同步 task 路由及未挂载浏览器边界。
+实际 before-model 提示注入、灵感版与社区版及 AgentOS 差异、中英文、付费/免费配置矩阵、配置热更新、同步 task 路由及未挂载浏览器边界。
 设置与消费方验证入口为 `tests/unit_tests/common/test_free_search_settings.py`、
 `tests/unit_tests/gateway/test_app_web_handlers.py`、前端 `tests/settingsRefactor.test.mjs`；
 `tests/fixtures/free-search-settings/` 是隔离 RPC 的真实设置组件浏览器验证入口，不替代真实服务端端到端测试。

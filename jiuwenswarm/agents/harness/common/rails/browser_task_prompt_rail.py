@@ -21,6 +21,8 @@ from jiuwenswarm.agents.harness.common.prompt.cua_task_prompt import (
     build_cua_unavailable_prompt,
 )
 from jiuwenswarm.agents.harness.common.rails.symphony.task_tool import SymphonyTaskTool, general_purpose_recipe
+from jiuwenswarm.common import _build_config
+from jiuwenswarm.common.agentos_runtime import is_agentos_runtime
 from jiuwenswarm.common.cua_config import is_cua_backend_available
 
 if TYPE_CHECKING:
@@ -206,10 +208,14 @@ class BrowserTaskPromptRail(SubagentRail):
         has_cua = "cua_agent" in mounted and not cua_model_rejects_images(current_model)
         sections: list[str] = []
         if has_browser:
+            # Linggan keeps explicit browser tasks independent of search configuration.
+            native_linggan = getattr(_build_config, "EDITION", "") == "linggan" and not is_agentos_runtime()
             sections.append(
                 build_browser_task_prompt(
                     language,
-                    search_fallback_enabled=not is_paid_search_enabled() and not is_free_search_enabled(),
+                    search_fallback_enabled=(
+                        not native_linggan and not is_paid_search_enabled() and not is_free_search_enabled()
+                    ),
                 )
             )
         if has_cua:

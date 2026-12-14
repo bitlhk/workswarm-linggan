@@ -11,7 +11,7 @@ import traceback
 from contextlib import contextmanager
 from pathlib import Path
 
-from jiuwenswarm.common._build_config import DESKTOP_DISPLAY_NAME, EDITION, ERROR_LOG_NAME
+from jiuwenswarm.common._build_config import DESKTOP_DISPLAY_NAME, DESKTOP_PRODUCT_NAME, EDITION, ERROR_LOG_NAME
 
 _DESKTOP_STOP_BUNDLED_EMAIL_MCP = "--desktop-stop-bundled-email-mcp"
 
@@ -355,8 +355,8 @@ _LEGACY_WINDOWS_APP_MUTEX_NAMES = (
 )
 _WINDOWS_APP_MUTEX_NAMES = (
     *(_LEGACY_WINDOWS_APP_MUTEX_NAMES if not EDITION else ()),
-    f"{DESKTOP_DISPLAY_NAME}.App",
-    rf"Global\{DESKTOP_DISPLAY_NAME}.App",
+    f"{DESKTOP_PRODUCT_NAME}.App",
+    rf"Global\{DESKTOP_PRODUCT_NAME}.App",
 )
 _WINDOWS_APP_MUTEX_HANDLES: list[int] = []
 

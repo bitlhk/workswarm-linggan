@@ -43,6 +43,19 @@ conversation does not display receipts from the previous conversation.
 
 An isolated, memory-only Electron session holds the `app_session_id` cookie.
 The sign-in window uses the WorkSwarm icon and the title “登录灵感 · WorkSwarm”.
+
+Once a sign-in cookie is available, a local verification screen replaces the Linggan page.
+The desktop app also checks saved sessions online at startup. It retries network failures
+for up to 15 seconds. Time spent entering credentials or a verification code does not count
+toward this limit. If verification fails, check your network or proxy settings. Select
+“重新验证” to retry with the same credentials or “重新登录” to clear them and sign in again.
+If the issuer rejects the credentials, sign in again.
+
+Closing the sign-in window at startup or selecting “退出应用” exits the app normally.
+Closing it during account sign-in from the workbench keeps the workbench open.
+In packaged builds, look for `[linggan-sso]` in `logs/electron-main.log` under the data
+directory for error categories or HTTP status codes.
+
 With desktop SSO enabled, the Linggan account control at the bottom of the left
 navigation provides sign-in and sign-out actions. With the official Linggan
 login and validation origins, Electron loads the display name and account ID from the same profile query after
@@ -50,6 +63,8 @@ sign-in. Available IDs appear below the name, with the full value in the hover t
 Every credential retrieval requires a 204 response from the fixed issuer
 validation URL; validation redirects are rejected. The main process saves an OS-encrypted session cache, never a password, under `linggan-sso` in Electron userData. On restart, a valid cached session is verified online before proceeding without a login window. The cache lasts at most seven days, bounded by the original cookie expiry and server revocation. Normal exit retains the cache; sign-out and explicit sign-in clear it. If OS encryption is unavailable (including Linux basic_text), interactive sign-in remains required. The account menu supports sign-in and sign-out. Invalid credentials
 block subsequent UAG requests until the user signs in again.
+
+On Windows, the Linggan desktop app stores the login cache in `%APPDATA%\WorkSwarm-Linggan\linggan-sso`. Sign in again the first time you switch to the new profile. The app leaves the cache under the old Chinese directory name untouched.
 
 For traced user turns in the desktop app, Agent and Team trace roots include
 the `id` returned by the official Linggan `auth.me` endpoint as a string in
@@ -149,15 +164,23 @@ existing per-call deadlines and verified-expiry recovery rules.
 
 Edition defaults live in `jiuwenswarm/resources/editions/linggan.yaml`; the shared template remains unchanged from upstream. New installations use the edition defaults. Migration fills missing settings while preserving saved endpoints, switches, content policies and length limits. Non-Linggan builds and AgentOS deployments do not apply this overlay.
 
+When no paid search key is configured and both DuckDuckGo and Bing are off, Linggan no longer prompts the agent to use the browser as a fallback for general searches. You can still ask the agent to open a page, interact with it, or search a specific site.
+
 Trace export, runtime plugin/connector versions and tool ownership remain available. Copy feedback also remains enabled by default: it associates identifiers with the original answer trace without sending copied text. With split Gateway configuration, feedback reads the conversation's effective telemetry settings. Set `observability.record_answer_copies: false` in user configuration to disable copy feedback.
 
 The backend vendor catalog supplies Semantic Gateway under Other, retaining `Auto-sr` and the default endpoint; users enter an API key and choose a context window. Desktop declaration and service-readiness retries share a 30-second budget and stop when the connection context changes. Frozen macOS backends initialize native TLS before application startup and fail on invalid certificate settings.
+
+For models using the fixed Semantic Gateway HTTPS endpoint, reading or saving configuration defaults a missing `verify_ssl` to `false`, aligning the connection test with conversations. Explicit values are preserved. This temporary setting retains HTTPS encryption but skips server certificate identity verification. Set `verify_ssl: true` explicitly after fixing certificate trust. Other model endpoints, Linggan sign-in and MCP are unaffected.
 
 ## Bundled workbench integration
 
 The Linggan edition provides its account entry and gateway audit panel through the bundled native application extension `linggan-workbench`. It ships with desktop builds, has no entry or user-plugin toggle in My Extensions, and mounts its UI after the backend declares it available. Electron login, credential caching, and model, tool, and Trace runtime initialization retain their respective process boundaries.
 
 When you create or upload a plugin in chat, a source installation uses the Python interpreter that started the service. The desktop app uses its bundled backend. You don’t need to specify an interpreter in chat or install another copy of Python. Plugin validation writes logs only under `.logs/plugin-creator/` in the current session workspace. If the workspace is unavailable, validation skips file logging. Upgrades preserve existing logs and user edits to Skills.
+
+Use UTF-8 without a byte order mark (BOM) for the plugin manifest, README, Skills, scripts and common text configuration files. During preparation and editing, the creator converts recognized GBK, GB2312, BOM-marked UTF-8 and BOM-marked UTF-16 text to UTF-8 without a BOM and lists the converted files. When editing someone else's plugin, it only converts the copy. Binary assets such as images stay unchanged.
+
+Preview and publication check the encoding without converting source files. If the check fails, ask in chat to repair the plugin's encoding and validate it again. When the encoding is unclear, consult the author or a backup. Conversion cannot recover characters already replaced with question marks.
 
 Plugin creation and upload are sibling capabilities under `workswarm-builtin`: use `plugin-creator` to create/edit and `plugin-uploader` to publish to Linggan Square. An explicit upload request needs no second confirmation. The current desktop credential is automatically exchanged at `/registry-access/exchange` for a temporary grant scoped to the target package, then an npm token after validating account, scope and expiry. No extra login or authorization link is required. New packages use `@lg-accountID/plugin-ID`; versions are neither overwritten nor automatically bumped. Each upload owns a temporary npm configuration deleted on completion, failure or cancellation, without changing the user's existing npmrc. Only an expired desktop Linggan sign-in requires logging in again.
 You can say “Publish this plugin to Course Baseline” or specify one or more catalog label IDs. Both new publications and updates submit only the labels you specify. If you omit labels, new packages default to Course Development and updates retain existing labels and include Course Development.

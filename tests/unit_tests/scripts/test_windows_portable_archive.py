@@ -20,7 +20,7 @@ def test_portable_preserves_unicode_paths_and_release_identity(tmp_path, writer,
         pytest.skip("Set JIUWENSWARM_TEST_7ZIP to a local 7z.exe or 7za.exe")
     app = tmp_path / "app with spaces"
     required = [
-        "WorkSwarm 灵感版.exe", "resources/app/main.cjs", "resources/app/package.json",
+        "WorkSwarm-Linggan.exe", "resources/app/main.cjs", "resources/app/package.json",
         "resources/backend/workswarm.exe",
         "resources/backend/_internal/jiuwenswarm/channels/web/frontend/dist/index.html",
     ]
@@ -30,7 +30,8 @@ def test_portable_preserves_unicode_paths_and_release_identity(tmp_path, writer,
         path.write_text("fixture", encoding="utf-8")
     archive_name = "WorkSwarm-0.2.9-linggan-0.0.1-windows-x64-portable"
     (app / "resources/app/package.json").write_text(json.dumps({
-        "version": "0.2.9", "portableBaseName": archive_name, "productName": "WorkSwarm 灵感版",
+        "version": "0.2.9", "portableBaseName": archive_name,
+        "productName": "WorkSwarm-Linggan", "displayName": "WorkSwarm 灵感版",
     }), encoding="utf-8")
     relative = Path("resources") / "嵌套依赖" / ("dependency-" * 6) / ("module-" * 10) / ("nested-" * 10) / "内容.txt"
     long_path = app / relative

@@ -8,6 +8,7 @@ import re
 import shutil
 from uuid import uuid4
 
+from jiuwenswarm.common.plugin_encoding import check_plugin_encoding, decode_plugin_text
 from jiuwenswarm.common.uag_identity import get_linggan_account_profile
 from jiuwenswarm.server.runtime import extension_package_manager as packages
 from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import list_linggan_plugins, parse_npm_reference
@@ -46,11 +47,21 @@ async def prepare_plugin_edit(
     """
     if mode not in {"create", "update"} or not _ID.fullmatch(package_id):
         raise ValueError("Expected create/update and a kebab-case plugin ID")
-    source = Path(packages.resolve_plugin_dir(package_id)).resolve()
+    # Read legacy metadata without changing the source before ownership is known.
+    source = packages._find_package_dir(
+        package_id, kind=packages._PLUGIN_PACKAGE_KIND, kind_label="plugin",
+    ).resolve()
     local_root = packages.get_local_root(packages._PLUGIN_PACKAGE_KIND).resolve()
-    manifest = packages.read_package_manifest(source)
+    manifest_path = source / "manifest.json"
+    if not manifest_path.is_file() or manifest_path.is_symlink():
+        raise ValueError("Expected a regular plugin manifest.json")
+    original = manifest_path.read_bytes()
+    text, _ = decode_plugin_text(original, "manifest.json")
+    manifest = json.loads(text)
     if not isinstance(manifest, dict) or manifest.get("id") != package_id:
         raise ValueError("Plugin manifest identity does not match its directory")
+    if manifest.get("package_type") != "plugin":
+        raise ValueError("Expected package_type plugin in manifest.json")
     # The native Windows resolver uses extended-length paths (\\?\), while
     # workspace roots can use ordinary paths. Compare directory identity.
     local = local_root.is_dir() and source.parent.samefile(local_root)
@@ -83,7 +94,7 @@ async def prepare_plugin_edit(
             raise ValueError("Linggan account changed during preparation; retry with the current login")
         author_name = current_profile["name"]
 
-    if packages.read_package_manifest(source) != manifest:
+    if manifest_path.read_bytes() != original:
         raise ValueError("Plugin manifest changed during preparation; retry without overwriting it")
 
     cloned = mode == "update" and (other_author or not local or new_id is not None)
@@ -103,6 +114,7 @@ async def prepare_plugin_edit(
         try:
             shutil.copytree(source, target, dirs_exist_ok=True,
                             ignore=shutil.ignore_patterns("__pycache__", ".git", ".state", ".env"))
+            conversions = check_plugin_encoding(target, normalize=True)
             manifest["id"] = target_id
             manifest["name"] = target_id
             manifest["source"] = "local"
@@ -125,6 +137,7 @@ async def prepare_plugin_edit(
                 shutil.rmtree(target)
             raise
     else:
+        conversions = check_plugin_encoding(target, normalize=True)
         publication_mode = "update" if linked else "create"
         _set_metadata(manifest, account_id, author_name, publish_mode=publication_mode,
                       package_name=origin["package"] if linked else "")
@@ -140,6 +153,7 @@ async def prepare_plugin_edit(
         "authorAccountId": account_id,
         "authorName": author_name,
         "publication": manifest["linggan"],
+        "encodingConversions": conversions,
     }
 
 

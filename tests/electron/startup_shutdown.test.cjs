@@ -6,7 +6,8 @@ const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const { recordShutdownOutcome } = require('../../jiuwenswarm/channels/desktop/electron/update_shutdown.cjs');
 
-const source = fs.readFileSync(path.join(__dirname, '../../jiuwenswarm/channels/desktop/electron/main.cjs'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../../jiuwenswarm/channels/desktop/electron/main.cjs'), 'utf8')
+  .replace(/\r\n/g, '\n');
 const ports = { agentServer: 18092, gatewayApi: 19000, gatewayInternal: 19001, frontend: 5173 };
 
 function section(start, end) {
@@ -15,6 +16,36 @@ function section(start, end) {
   assert.ok(offset >= 0 && finish > offset, start);
   return source.slice(offset, finish);
 }
+
+test('Linggan startup shows workbench progress while non-SSO startup keeps its original message', () => {
+  const context = vm.createContext({ Buffer, desktopName: 'WorkSwarm', resolveLogoSvg: () => '', desktopSso: {} });
+  vm.runInContext(section('function loadingHtml()', 'function currentBrowserState('), context);
+  const page = () => Buffer.from(context.loadingHtml().split(',')[1], 'base64').toString();
+  assert.match(page(), /正在启动工作台/);
+  context.desktopSso = null;
+  assert.match(page(), /服务启动加载中/);
+});
+
+test('cancelling initial Linggan sign-in quits cleanly and other startup errors remain visible', async () => {
+  const exits = [];
+  const failures = [];
+  const context = vm.createContext({
+    shuttingDown: false,
+    requestShutdown: code => exits.push(code),
+    showStartupFailure: error => failures.push(error),
+    createMainWindow() { throw context.error; },
+  });
+  const startup = section('    try {\n      await createMainWindow();', '\n  });');
+  const run = vm.runInContext(`(async () => { ${startup} })`, context);
+  context.error = { code: 'SSO_LOGIN_CANCELLED' };
+  await run();
+  assert.deepEqual(exits, [0]);
+  assert.deepEqual(failures, []);
+  context.error = new Error('startup failed');
+  await run();
+  assert.deepEqual(exits, [0]);
+  assert.deepEqual(failures, [context.error]);
+});
 
 function fixture(platform, frontendOnly = false) {
   const app = new EventEmitter();
@@ -229,12 +260,13 @@ function windowFixture() {
     restore() {}, maximize() {}, focus() {},
   });
   Object.assign(f.context, {
-    desktopName: 'WorkSwarm 灵感版', mainWindow: window, tray: null, resolveIconPath: () => 'logo.ico',
+    desktopManifest: require('../../jiuwenswarm/channels/desktop/electron/package.json'),
+    mainWindow: window, tray: null, resolveIconPath: () => 'logo.ico',
     Tray: class extends EventEmitter {
       destroyed = false;
       isDestroyed() { return this.destroyed; }
       destroy() { this.destroyed = true; }
-      setToolTip() {}
+      setToolTip(label) { this.label = label; }
       setContextMenu(menu) { this.menu = menu; }
     },
     Menu: { buildFromTemplate: items => items },
@@ -242,6 +274,7 @@ function windowFixture() {
     loadCloseAction: () => 'hide',
   });
   vm.runInContext([
+    section('const desktopName =', 'const BACKEND_HOST ='),
     section('function showAndMaximizeMainWindow()', 'async function promptCloseAction('),
     section('async function handleMainWindowCloseRequest()', 'function loadingHtml('),
     section("  app.on('second-instance'", '  app.whenReady()'),
@@ -255,6 +288,8 @@ test('hide to tray keeps services running and supports tray restoration', async 
   const f = windowFixture();
   await f.context.handleMainWindowCloseRequest();
   const tray = f.context.tray;
+  assert.equal(f.context.desktopManifest.productName, 'WorkSwarm-Linggan');
+  assert.equal(tray.label, 'WorkSwarm 灵感版');
   assert.equal(f.window.visible, false);
   assert.equal(f.context.shuttingDown, false);
   assert.equal(f.context.finalShutdownPromise, null);

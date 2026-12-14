@@ -1,4 +1,5 @@
 import json
+import ssl
 
 import httpx
 import pytest
@@ -73,7 +74,8 @@ async def test_missing_login_blocks_send_without_forwarding_a_stale_identity(mon
 
 
 @pytest.mark.asyncio
-async def test_native_openai_invoke_and_stream_use_current_identity_on_a_shared_client(monkeypatch):
+@pytest.mark.parametrize("verify_ssl", [False, True])
+async def test_native_openai_invoke_and_stream_use_current_identity_on_a_shared_client(monkeypatch, verify_ssl):
     from openjiuwen.core.foundation.llm.model_clients.openai_model_client import OpenAIModelClient
     from openjiuwen.core.foundation.llm.schema.config import ModelClientConfig, ModelRequestConfig
     from openjiuwen.core.foundation.llm.schema.message import UserMessage
@@ -114,6 +116,11 @@ async def test_native_openai_invoke_and_stream_use_current_identity_on_a_shared_
 
     class TestAsyncClient(async_client):
         def __init__(self, **options):
+            if verify_ssl:
+                assert isinstance(options["verify"], ssl.SSLContext)
+                assert options["verify"].verify_mode == ssl.CERT_REQUIRED
+            else:
+                assert options["verify"] is False
             super().__init__(transport=httpx.MockTransport(handle), **options)
 
     monkeypatch.setattr(httpx, "AsyncClient", TestAsyncClient)
@@ -122,6 +129,7 @@ async def test_native_openai_invoke_and_stream_use_current_identity_on_a_shared_
         model_client_config=ModelClientConfig(
             client_provider="OpenAI", api_key="synthetic-key",
             api_base="https://sr.linggan.top/auto-sr/volcengine/v1",
+            verify_ssl=verify_ssl,
             custom_headers={"X-Employee-Id": "stale", "X-Existing": "preserved"},
         ),
     )

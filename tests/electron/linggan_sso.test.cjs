@@ -50,7 +50,7 @@ test('accept only live secure HttpOnly cookie values', () => {
   ]) assert.ok(!validCookie(cookie));
 });
 
-async function fixture({ config: activeConfig = config, profile, sessionCache = null, validate } = {}) {
+async function fixture({ config: activeConfig = config, profile, sessionCache = null, validate, loadLogin } = {}) {
   let cookies = [];
   let issuerStatus = 204;
   let latestWindow;
@@ -59,11 +59,13 @@ async function fixture({ config: activeConfig = config, profile, sessionCache = 
   let profileReads = 0;
   const issuerCalls = [];
   const loginSession = new EventEmitter();
-  loginSession.cookies = { set: async cookie => { cookies = [cookie]; }, get: async options => {
+  loginSession.cookies = new EventEmitter();
+  loginSession.cookies.set = async cookie => { cookies = [cookie]; };
+  loginSession.cookies.get = async options => {
     assert.deepEqual(options, { url: activeConfig.check, name: 'app_session_id' });
     cookieReads += 1;
     return cookies;
-  } };
+  };
   loginSession.setPermissionRequestHandler = () => {};
   loginSession.clearStorageData = async () => { cookies = []; };
   class FakeWindow extends EventEmitter {
@@ -75,9 +77,14 @@ async function fixture({ config: activeConfig = config, profile, sessionCache = 
       latestWindow = this;
       windows += 1;
       this.webContents = new EventEmitter();
+      this.webContents.getURL = () => this.url;
       this.webContents.setWindowOpenHandler = handler => assert.deepEqual(handler(), { action: 'deny' });
     }
-    async loadURL(url) { assert.equal(url, activeConfig.login); }
+    async loadURL(url) {
+      this.url = url;
+      if (url === activeConfig.login) await loadLogin?.();
+      else assert.ok(url.startsWith('data:text/html;'));
+    }
     close() { this.emit('closed'); }
     focus() {}
   }
@@ -94,14 +101,27 @@ async function fixture({ config: activeConfig = config, profile, sessionCache = 
       }
       assert.equal(url, activeConfig.check);
       issuerCalls.push(options.headers.Cookie);
-      return validate ? validate() : { status: issuerStatus };
+      return validate ? validate(options.signal) : { status: issuerStatus };
     },
   });
   const endpoint = controller.environment.JIUWENSWARM_SSO_BRIDGE_URL;
   const auth = `Bearer ${controller.environment.JIUWENSWARM_SSO_BRIDGE_TOKEN}`;
   return {
     controller, issuerCalls, windows: () => windows,
-    setCookies(value) { cookies = value; },
+    setCookies(value) {
+      cookies = value;
+      for (const cookie of value) loginSession.cookies.emit('changed', {}, cookie, 'explicit', false);
+    },
+    listeners: () => loginSession.cookies.listenerCount('changed'),
+    page() {
+      if (latestWindow.url === activeConfig.login) return activeConfig.login;
+      return Buffer.from(latestWindow.url.split(',')[1], 'base64').toString();
+    },
+    click(action) {
+      let blocked = false;
+      latestWindow.webContents.emit('will-navigate', { preventDefault() { blocked = true; } }, `https://workswarm.invalid/${action}`);
+      assert.equal(blocked, true);
+    },
     revoke() { issuerStatus = 401; },
     cancel() { latestWindow.close(); },
     reads() { return cookieReads; },
@@ -207,6 +227,138 @@ function memoryCache(cookie = null) {
     clear() { this.cookie = null; },
   };
 }
+
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('cookie arrival starts one check immediately and recovers from a network interruption', async t => {
+  const warnings = [];
+  t.mock.method(console, 'log', message => warnings.push(message));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let offline = true;
+  const f = await fixture({ validate() {
+    if (offline) throw new Error(`connection failed: ${goodCookie.value}`, { cause: { code: 'ENOTFOUND' } });
+    return { status: 204 };
+  } });
+  try {
+    const pending = f.controller.login();
+    await settle();
+    f.click('cancel');
+    t.mock.timers.tick(60000);
+    assert.equal(f.page(), config.login);
+    assert.equal(f.issuerCalls.length, 0);
+    f.setCookies([goodCookie]);
+    f.setCookies([goodCookie]);
+    await settle();
+    assert.match(f.page(), /正在验证登录信息/);
+    assert.equal(f.issuerCalls.length, 1);
+    assert.equal(f.controller.getAccount().signedIn, false);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /ENOTFOUND/);
+    assert.ok(!warnings.join('').includes(goodCookie.value));
+    offline = false;
+    t.mock.timers.tick(1500);
+    await pending;
+    assert.equal(f.issuerCalls.length, 2);
+    assert.equal(f.listeners(), 0);
+    assert.equal(f.controller.getAccount().signedIn, true);
+  } finally { await f.controller.close(); }
+});
+
+test('deadline aborts an in-flight request and a late 204 cannot sign in before retry', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const cache = memoryCache(goodCookie);
+  let previous, previousSignal;
+  const f = await fixture({ sessionCache: cache, validate(signal) {
+    if (previous) return { status: 204 };
+    previousSignal = signal;
+    return new Promise(resolve => { previous = resolve; });
+  } });
+  try {
+    const pending = f.controller.login();
+    await settle();
+    t.mock.timers.tick(14999);
+    assert.match(f.page(), /正在验证登录信息/);
+    t.mock.timers.tick(1);
+    assert.ok(previousSignal.aborted);
+    previous({ status: 204 });
+    await settle();
+    assert.match(f.page(), /检查网络或代理设置/);
+    assert.equal(f.controller.getAccount().signedIn, false);
+    assert.equal(cache.cookie, goodCookie);
+    t.mock.timers.tick(30000);
+    assert.equal(f.issuerCalls.length, 1);
+    f.click('retry');
+    await pending;
+    assert.equal(f.issuerCalls.length, 2);
+    assert.equal(cache.cookie, goodCookie);
+    assert.equal(f.controller.getAccount().signedIn, true);
+  } finally { await f.controller.close(); }
+});
+
+test('unexpected HTTP 200 never authenticates and explicit re-login discards the old cookie', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const cache = memoryCache(goodCookie);
+  let status = 200;
+  const f = await fixture({ sessionCache: cache, validate: () => ({ status }) });
+  try {
+    const pending = f.controller.login();
+    await settle();
+    t.mock.timers.tick(15000);
+    await settle();
+    assert.match(f.page(), /认证服务返回异常/);
+    assert.equal(f.controller.getAccount().signedIn, false);
+    assert.equal(cache.cookie, goodCookie);
+    f.click('login');
+    await settle();
+    assert.equal(f.page(), config.login);
+    assert.equal(cache.cookie, null);
+    status = 204;
+    f.setCookies([{ ...goodCookie, value: 'new-session' }]);
+    await pending;
+    assert.equal(cache.cookie.value, 'new-session');
+  } finally { await f.controller.close(); }
+});
+
+test('interactive 403 and duplicate cookies cannot be retried as network failures', async () => {
+  const f = await fixture({ validate: () => ({ status: 403 }) });
+  try {
+    const pending = f.controller.login();
+    f.setCookies([goodCookie, goodCookie]);
+    await settle();
+    assert.match(f.page(), /登录信息已失效/);
+    assert.equal(f.issuerCalls.length, 0);
+    f.click('login');
+    await settle();
+    f.setCookies([goodCookie]);
+    await settle();
+    assert.match(f.page(), /登录信息已失效/);
+    assert.doesNotMatch(f.page(), /重新验证/);
+    assert.equal(f.issuerCalls.length, 1);
+    assert.equal((await f.get()).status, 401);
+    f.click('cancel');
+    await assert.rejects(pending, { code: 'SSO_LOGIN_CANCELLED' });
+    assert.equal(f.listeners(), 0);
+  } finally { await f.controller.close(); }
+});
+
+test('failed page loads offer reload and cancelling account sign-in keeps the application open', async () => {
+  let offline = true;
+  const f = await fixture({ loadLogin() { if (offline) throw new Error('offline'); } });
+  try {
+    const pending = f.controller.relogin();
+    await settle();
+    assert.match(f.page(), /无法打开登录页/);
+    assert.match(f.page(), /取消/);
+    offline = false;
+    f.click('login');
+    await settle();
+    assert.equal(f.page(), config.login);
+    f.cancel();
+    await pending;
+    assert.equal(f.controller.getAccount().signedIn, false);
+    assert.equal(f.listeners(), 0);
+  } finally { await f.controller.close(); }
+});
 
 test('validated sessions survive close and are reused without creating a login window', async () => {
   const cache = memoryCache();

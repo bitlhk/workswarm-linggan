@@ -37,6 +37,9 @@
 #ifndef DesktopDisplayName
   #define DesktopDisplayName MyAppName
 #endif
+#ifndef DesktopProductName
+  #define DesktopProductName MyAppName
+#endif
 #ifdef LINGGAN_DESKTOP
   #define DesktopGuid "ADB35A24-8227-46AD-998C-F1C49BC07C34"
 #else
@@ -49,9 +52,12 @@ AppName={#DesktopDisplayName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
-DefaultDirName={localappdata}\Programs\{#DesktopDisplayName}
-; In-place updates must retain a user's existing custom per-user directory.
+DefaultDirName={localappdata}\Programs\{#DesktopProductName}
+#ifdef LINGGAN_DESKTOP
+UsePreviousAppDir=no
+#else
 UsePreviousAppDir=yes
+#endif
 DefaultGroupName={#DesktopDisplayName}
 OutputDir={#ProjectRoot}\dist
 #ifdef ELECTRON_FRONTEND_ONLY
@@ -74,7 +80,7 @@ PrivilegesRequired=lowest
 ; （jiuwenswarm_exe_entry.py），Setup/Uninstall 在应用运行时直接拒绝，
 ; 而不是靠 CloseApplications 强杀丢掉未保存的界面状态。
 #ifdef LINGGAN_DESKTOP
-AppMutex={#DesktopDisplayName}.App,Global\{#DesktopDisplayName}.App
+AppMutex={#DesktopProductName}.App,Global\{#DesktopProductName}.App
 #else
 AppMutex=JiuwenSwarm.App,Global\JiuwenSwarm.App,WorkSwarm.App,Global\WorkSwarm.App
 #endif

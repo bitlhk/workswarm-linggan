@@ -1938,6 +1938,7 @@ def _recover_existing_model_fields(models: dict[str, Any]) -> bool:
 def _decrypt_model_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """解密模型条目中的 api_key 字段，返回深拷贝不改变原始数据。同时推断 is_default。"""
     import copy
+    from jiuwenswarm.common.linggan_model_vendor import apply_semantic_gateway_defaults
 
     result = copy.deepcopy(entries)
 
@@ -1960,6 +1961,7 @@ def _decrypt_model_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]
             entry["model_config_obj"] = {}
         mcc = entry.get("model_client_config")
         if isinstance(mcc, dict):
+            apply_semantic_gateway_defaults(mcc)
             if mcc.get("api_key") and crypto:
                 try:
                     mcc["api_key"] = crypto.decrypt(mcc["api_key"])
@@ -2102,9 +2104,7 @@ def save_models_candidate(models: dict[str, Any]) -> dict[str, Any]:
     """Validate and atomically replace only the models section."""
     candidate = deepcopy(models)
     _normalize_legacy_model_nulls(candidate)
-    _ensure_model_business_ids(candidate)
-    from jiuwenswarm.common.model_config_validation import raise_if_invalid
-    raise_if_invalid(candidate)
+    _validate_model_candidate(candidate)
 
     def _mutate(data: dict[str, Any]) -> dict[str, Any]:
         data["models"] = candidate
@@ -2504,8 +2504,16 @@ def _protect_model_key(update: dict[str, Any], current: dict[str, Any]) -> None:
 
 
 def _validate_model_candidate(candidate: dict[str, Any]) -> None:
+    from jiuwenswarm.common.linggan_model_vendor import apply_semantic_gateway_defaults
     from jiuwenswarm.common.model_config_validation import raise_if_invalid
 
+    entries = [*(candidate.get("defaults") or []), *(candidate.get("agentos") or [])]
+    legacy = candidate.get("default")
+    if isinstance(legacy, dict):
+        entries.append(legacy)
+    for entry in entries:
+        if isinstance(entry, dict) and isinstance(entry.get("model_client_config"), dict):
+            apply_semantic_gateway_defaults(entry["model_client_config"])
     _ensure_model_business_ids(candidate)
     raise_if_invalid(candidate)
 

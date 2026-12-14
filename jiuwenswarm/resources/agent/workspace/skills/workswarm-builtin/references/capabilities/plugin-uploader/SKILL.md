@@ -13,6 +13,7 @@ description: 将已创建的 WorkSwarm 插件上传到灵感广场，核对当�
 2. 读取 `manifest.json` 的 `authorAccountId`、`authorName`、`linggan`，按 [元数据约定](../plugin-creator/references/linggan-editing.md) 使用已有 create/update 发布意图。缺少准备信息时调用创建能力的准备脚本；不手改作者归属，不把更新失败自动变成新建。
 3. 作者 ID 和姓名来自当前桌面灵感登录，不要求用户填写。另一作者的插件应先通过创建能力制作副本，不能冒用来源包。
 4. 使用创建能力的 `scripts/validate_plugin.py <目标绝对路径>` 完成校验及真实加载；失败或 PARTIAL 不能宣称插件已可用。不要为了上传再次运行会 bump 版本的注册命令。
+5. 上传预览和发布只检查编码。遇到编码错误时说明文件路径，回到插件创建流程在可编辑目标上运行 `validate_plugin.py <目标绝对路径> --normalize-encoding` 后重新校验。仅请求预览时不修改文件。
 
 ## 选择发布标签
 

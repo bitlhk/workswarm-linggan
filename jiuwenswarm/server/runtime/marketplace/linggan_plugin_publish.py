@@ -17,6 +17,7 @@ from urllib.parse import quote
 
 import httpx
 
+from jiuwenswarm.common.plugin_encoding import check_plugin_encoding
 from jiuwenswarm.common.safe_archive import (
     ArchiveLimits,
     collect_archive_files,
@@ -132,6 +133,7 @@ async def upload_plugin(
     source = root / package_id
     if source.is_symlink() or source.resolve().parent != root:
         raise ValueError("Only local plugin packages can be uploaded")
+    check_plugin_encoding(source)
     manifest, native_id = packages.validate_staged_plugin(source)
     if native_id != package_id:
         raise ValueError("Plugin ID does not match its directory")
@@ -167,6 +169,7 @@ async def upload_plugin(
         snapshot.mkdir()
         extract_archive_safely(stage / "workswarm.zip", snapshot)
         snapshot_root = snapshot / package_id
+        check_plugin_encoding(snapshot_root)
         snapshot_manifest, _ = packages.validate_staged_plugin(snapshot_root)
         if snapshot_manifest != manifest:
             raise ValueError("Plugin changed during packing; retry after editing finishes")

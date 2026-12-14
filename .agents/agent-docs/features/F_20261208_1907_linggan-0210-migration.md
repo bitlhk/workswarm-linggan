@@ -5,6 +5,7 @@ type: F
 author: EagleZhou
 author_email: zhousai5@huawei.com
 modules:
+  - jiuwenswarm/agents/harness/common/rails
   - jiuwenswarm/channels/desktop
   - jiuwenswarm/channels/web
   - jiuwenswarm/common
@@ -12,6 +13,13 @@ modules:
   - jiuwenswarm/server/runtime
   - scripts
 files:
+  - jiuwenswarm/agents/harness/common/rails/browser_task_prompt_rail.py
+  - tests/unit_tests/agentserver/test_browser_search_fallback_prompt.py
+  - tests/unit_tests/agentserver/test_system_prompt_restructure.py
+  - scripts/build-electron-exe.ps1
+  - scripts/build-electron-exe.sh
+  - scripts/installer-electron.iss
+  - jiuwenswarm/channels/desktop/electron/package.json
   - pyproject.toml
   - scripts/build_config.py
   - jiuwenswarm/channels/desktop/gateway_entry.py
@@ -206,3 +214,17 @@ Windows 上 93 项定向用例通过。使用官方 Gateway 的扫码 RPC 和模
 复用已有登录时，Gateway 将附件下载到配置中阅读目录的 `incoming/` 下。Swarm 在私聊和群聊共用的接收入口按已匹配的绑定确定该目录，继续复用原有附件复制和正文路径改写逻辑。Windows 回归在自定义工作区读取旧阅读目录，两个场景在修复前失败，修复后通过，并确认其他阅读目录和阅读凭据文件均未复制。WeLink 与本地 Gateway 启动定向测试共 58 项通过。
 
 上一轮附件回归从 AgentServer 的事件开始，遗漏 Gateway 0.1.1 的转发序列化。实际 WeLink 渠道下载成功后，私聊和群聊各转发一份附件时，接收请求中的文件数均从 1 变为 0。灵感版本地 Gateway 在现有 0.1.1 适配处复用 Swarm 事件序列化，填写 JSON 数组 `local_files`。回归从渠道生成事件开始，经过原生转发方法、E2A 信封 JSON 往返和 AgentServer 入站处理，检查同事收到的相对路径与附件字节。模拟外部下载和网络传输，相关定向回归 80 项通过。
+
+### 2026-12-14 桌面路径与显示名分离
+
+用户确认程序路径改用英文，不迁移旧安装目录和 Electron 资料。按 S_02_linggan-release 与 S_01_linggan-sso 分离技术名称和中文显示名，避免本地化文案决定程序和缓存路径。保留原有应用标识、发行文件名和后端工作区。此前的登录跳转异常尚无证据指向中文路径。
+
+Windows 使用实际构建片段生成清单和安装器参数。小载荷 Inno Setup 6 编译通过。隔离的 Electron 进程报告打包模式为真，程序为 `WorkSwarm-Linggan.exe`，userData 和 sessionData 的目录名均为 `WorkSwarm-Linggan`，显示名为「WorkSwarm 灵感版」。在独立临时目录使用合成凭据完成加密缓存写入、重读和清除。macOS 构建脚本的清单片段经 Bash 验证。未执行完整安装、真实登录或 Mac 实机验收。
+
+Windows 定向测试 181 通过、8 跳过，其中 7 项需 macOS，1 项需 7-Zip。Electron 登录、启停和更新测试 53 通过。
+
+### 2026-12-14 灵感版浏览器检索提示
+
+关闭浏览器子智能体会同时影响网页操作。灵感版本机运行时在 Work 和默认 Code 共用的提示词生成处移除未配置搜索引擎时的代搜指引，保留显式网页操作和指定站点检索。社区版和 AgentOS 沿用原有策略。当前契约见 `S_02_web-retrieval`。
+
+Windows 定向测试 137 项通过，覆盖中英文提示、运行中切换搜索配置、浏览器挂载及同步调用。英文指引置于段尾时，提示词构建器会清理末尾换行，测试按正文检查指引仅出现一次。未调用真实模型或外部网站。

@@ -80,8 +80,10 @@ def test_macos_entry_rejects_other_platforms_before_starting_the_builder(tmp_pat
 def test_macos_implementation_requires_sso_shell_and_bundles_the_current_backend():
     source = (ROOT / "scripts/build-electron-exe.sh").read_text(encoding="utf-8")
     assert 'cp "$DESKTOP_DIR/linggan_sso.cjs" "$APP_DIR/"' in source
+    assert 'cp "$DESKTOP_DIR/linggan_login.cjs" "$APP_DIR/"' in source
     required = source.split("REQUIRED_FILES=(", 1)[1].split(")", 1)[0]
     assert "linggan_sso.cjs" in required
+    assert "linggan_login.cjs" in required
     assert "uv sync --locked --extra dev" in source
     assert "ELECTRON=true npm run build" in source
     assert "uv run pyinstaller scripts/jiuwenswarm.spec --noconfirm" in source

@@ -9,6 +9,7 @@ L0 / L1 都通过才执行 L2 校验。
 
 Usage:
     validate_plugin.py <path | plugin-name>
+    validate_plugin.py <path> --normalize-encoding
     validate_plugin.py <path> --no-hot-load
 
 Exit code: 0 通过，1 失败。热加载被跳过时结论见 stdout 的 RESULT 行。
@@ -25,6 +26,8 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+
+from jiuwenswarm.common.plugin_encoding import check_plugin_encoding, decode_plugin_text
 
 
 def write_stdout(text: str) -> None:
@@ -180,7 +183,7 @@ def resolve_pkg(arg: str) -> Path:
 def _read_json(path: Path, layer: Layer, *, label: str) -> dict[str, Any] | None:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         layer.error(f"{label}: JSON 解析失败: {exc}")
         return None
     if not isinstance(payload, dict):
@@ -774,7 +777,7 @@ def _check_structure(pkg: Path, manifest: dict[str, Any], layer: Layer) -> None:
 # ---------------------------------------------------------------------------
 
 
-def validate_static(pkg: Path) -> list[Layer]:
+def validate_static(pkg: Path, *, normalize_encoding: bool = False) -> list[Layer]:
     """L0 + L1：纯 stdlib，一趟跑完，全量报错。"""
     quality = Layer(LAYER_QUALITY)
     static = Layer(LAYER_STATIC)
@@ -783,6 +786,23 @@ def validate_static(pkg: Path) -> list[Layer]:
     if not manifest_path.is_file():
         static.error("manifest.json 不存在", "先运行 init_plugin.py 初始化包目录")
         return [quality, static]
+
+    try:
+        if normalize_encoding:
+            # A mistaken directory argument must not rewrite an unrelated project.
+            if manifest_path.is_symlink() or pkg.parent.name == "built_in":
+                raise ValueError("请先准备可编辑的本地插件副本")
+            text, _ = decode_plugin_text(manifest_path.read_bytes(), "manifest.json")
+            target = json.loads(text)
+            if (not isinstance(target, dict) or target.get("package_type") != "plugin"
+                    or target.get("id") != pkg.name or target.get("source") != "local"):
+                raise ValueError("manifest.json 与本地插件目标不匹配，未转换文件")
+        conversions = check_plugin_encoding(pkg, normalize=normalize_encoding)
+    except (OSError, ValueError) as exc:
+        static.error(f"插件编码校验失败: {exc}")
+        return [quality, static]
+    for relative, encoding in conversions.items():
+        quality.note(f"{relative}: {encoding} → UTF-8（无 BOM）")
 
     manifest = _read_json(manifest_path, static, label="manifest.json")
     if manifest is None:
@@ -934,6 +954,10 @@ def main() -> int:
     )
     parser.add_argument("target", help="包目录绝对路径，或 local/ 下的 plugin-name")
     parser.add_argument(
+        "--normalize-encoding", action="store_true",
+        help="仅在准备可编辑插件时使用，校验前将可识别的文本转换为 UTF-8（无 BOM）",
+    )
+    parser.add_argument(
         "--no-hot-load", action="store_true", help="只跑 L0 + L1，跳过热加载"
     )
     args = parser.parse_args()
@@ -947,7 +971,7 @@ def main() -> int:
     write_stdout(f"Validating plugin package: {pkg.name}\n")
     write_stdout(f"  Path: {pkg}\n\n")
 
-    quality, static = validate_static(pkg)
+    quality, static = validate_static(pkg, normalize_encoding=args.normalize_encoding)
     if args.no_hot_load:
         hot = Layer(LAYER_HOT_LOAD)
         hot.skip("已通过 --no-hot-load 显式跳过", "去掉该参数即可执行热加载")

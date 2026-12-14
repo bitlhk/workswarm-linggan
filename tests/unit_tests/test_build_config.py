@@ -95,6 +95,8 @@ def test_write_updates_only_python_runtime_and_static_package_metadata(tmp_path:
     assert 'name = "workswarm-tui"' in tui_pyproject
     assert 'version = "1.2.3.beta4"' in tui_pyproject
     assert "VERSION = '1.2.3.beta4'" in runtime_config
+    assert "DESKTOP_PRODUCT_NAME = 'WorkSwarm'" in runtime_config
+    assert "APP_BUNDLE_NAME = 'WorkSwarm.app'" in runtime_config
     assert "DMG_FILENAME = 'WorkSwarm-1.2.3.beta4-macos.dmg'" in runtime_config
 
 

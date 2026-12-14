@@ -118,24 +118,28 @@ def test_architecture_checks_use_real_lipo(tmp_path, caller):
 @pytest.mark.skipif(sys.platform != "darwin", reason="Uses macOS PlistBuddy")
 def test_bundle_renames_electron_executable_and_updates_plist(tmp_path):
     """A renamed .app alone is still treated as Electron's development runtime."""
-    bundle = tmp_path / "WorkSwarm.app"
+    bundle = tmp_path / "WorkSwarm-Linggan.app"
     executable = bundle / "Contents/MacOS/Electron"
     executable.parent.mkdir(parents=True)
     executable.write_text("#!/bin/sh\n")
     executable.chmod(0o755)
     plist = bundle / "Contents/Info.plist"
-    plist.write_bytes(plistlib.dumps({"CFBundleExecutable": "Electron"}))
+    plist.write_bytes(plistlib.dumps({"CFBundleExecutable": "Electron", "CFBundleName": "Electron"}))
     source = (ROOT / "scripts/build-electron-exe.sh").read_text(encoding="utf-8")
     block = source.split('# Electron uses the executable name', 1)[1].split('# Sign nested', 1)[0]
     # Retain the opening comment's marker while executing the actual assembly.
     result = subprocess.run(
         ["/bin/bash", "-euc", "# Electron uses the executable name" + block],
         env={**os.environ, "APP_BUNDLE": str(bundle), "BUILD_EXECUTABLE_NAME": "workswarm",
-             "BUILD_DISPLAY_NAME": "WorkSwarm", "BUILD_DESKTOP_DISPLAY_NAME": "WorkSwarm 灵感版", "BUILD_BUNDLE_IDENTIFIER": "com.workswarm.desktop",
+             "BUILD_DISPLAY_NAME": "WorkSwarm", "BUILD_DESKTOP_DISPLAY_NAME": "WorkSwarm 灵感版",
+             "BUILD_DESKTOP_PRODUCT_NAME": "WorkSwarm-Linggan", "BUILD_BUNDLE_IDENTIFIER": "com.workswarm.desktop.linggan",
              "BUILD_VERSION": "0.2.5.beta1"},
         capture_output=True, text=True, check=False,
     )
     assert result.returncode == 0, result.stderr
     assert not executable.exists()
     assert (executable.parent / "workswarm").is_file()
-    assert plistlib.loads(plist.read_bytes())["CFBundleExecutable"] == "workswarm"
+    info = plistlib.loads(plist.read_bytes())
+    assert info["CFBundleExecutable"] == "workswarm"
+    assert info["CFBundleName"] == "WorkSwarm-Linggan"
+    assert info["CFBundleDisplayName"] == "WorkSwarm 灵感版"

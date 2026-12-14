@@ -5,9 +5,12 @@ type: S
 author: lizhiyuan
 author_email: lizhiyuan65@huawei.com
 modules:
+  - jiuwenswarm/common
   - jiuwenswarm/server/runtime
   - jiuwenswarm/channels/web/frontend
 files:
+  - jiuwenswarm/common/plugin_encoding.py
+  - jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-creator/scripts/validate_plugin.py
   - jiuwenswarm/server/runtime/extension_package_manager.py
   - jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MarketplacePage.tsx
   - jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MyMarketCard.tsx
@@ -92,6 +95,9 @@ files:
 - 副本有独立 ID、目录、初始版本 `1.0.0` 和当前作者，默认不开启自动装备；能力内容及相对路径保留，忽略 Git、缓存、状态和 `.env`，拒绝链接跟随。原目录不变，既有目标不覆盖，复制失败只清理本次创建的目录。
 - manifest 根 `authorAccountId/authorName` 保存作者；`linggan.publishMode` 表示平台新建或更新，`linggan.packageName` 仅在更新原平台包时保留完整 npm 名称，新包为空、由上传流程分配。副本的 `linggan.derivedFrom` 保存来源 ID、准确基线版本及可用的平台来源。此元数据不是远端授权。
 - 用户意图为 update 的副本仍以 `registrationMode=create` 注册，不 bump；原地更新才 bump 一次。注册脚本保留自身及其他插件的已有灵感 `origin` 和时间信息，不把副本登记成原平台包的另一安装记录。
+- 插件可发布文本统一使用无 BOM 的 UTF-8。按安全归档的收集规则处理常用文本扩展名和约定文件名，跳过图片等二进制资源及排除项。准备时只读解析旧清单，核对身份后仅转换最终可编辑目录，副本不改原包。准备结果的 `encodingConversions` 按相对路径列出原编码。
+- 编辑完成后运行 `validate_plugin.py <最终目标绝对路径> --normalize-encoding`。在质量、结构和真实加载校验前，转换带 BOM 的 UTF-8、带 BOM 的 UTF-16 LE/BE 及可识别的 GBK/GB2312 文本。GBK 要求严格解码并回转一致，至少两个汉字落在 GB2312 汉字区，检测到混杂的 UTF-8 中文片段时停止。无法识别时报告文件路径，不用替代字符覆盖原件。所有文本成功解码后才逐个替换。
+- 默认校验不转换编码。预览和正式上传在读取源包及检查打包快照时复用相同编码检查，非规范文本须先在编辑准备阶段处理。预览不修改源包，正式发布成功后仍按原规则回写来源。
 - 准备、校验、注册都不执行上传；独立上传 Skill 消费上述元数据，平台仍检查发布身份与权限。
 
 ## 灵感广场插件上传

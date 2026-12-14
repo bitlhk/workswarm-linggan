@@ -28,7 +28,7 @@ let macUpdateInProgress = false;
 let updateShutdownReceipt = null;
 
 const desktopManifest = require('./package.json');
-const desktopName = desktopManifest.productName || 'WorkSwarm';
+const desktopName = desktopManifest.displayName || 'WorkSwarm';
 
 const BACKEND_HOST = '127.0.0.1';
 const FRONTEND_HOST = '127.0.0.1';
@@ -1277,7 +1277,9 @@ transition:opacity .4s ease,transform .4s ease}
     <div class="tip-text" id="tip"></div>
 </div>
 <div class="dots" id="dots"></div>
-<div class="tip-label" style="margin-top:16px">服务启动加载中</div>
+<div class="${desktopSso ? 'tip-text' : 'tip-label'}" style="margin-top:16px">
+    ${desktopSso ? '正在启动工作台…' : '服务启动加载中'}
+</div>
 </div>
 <script>
 const tips=[
@@ -3296,7 +3298,7 @@ async function createMainWindow() {
       backgroundThrottling: false,
     },
   });
-  if (desktopManifest.productName) {
+  if (desktopManifest.displayName) {
     mainWindow.on('page-title-updated', (event, title) => {
       if (title === 'WorkSwarm' || title === 'JiuwenSwarm') event.preventDefault();
     });
@@ -3484,6 +3486,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', () => {
     if (quitRequested) return;
+    if (desktopSso?.focusLogin()) return;
     if (!mainWindow) return;
     if (applicationPresentation?.restore()) return;
     if (process.platform === 'win32') {
@@ -3511,6 +3514,10 @@ if (!app.requestSingleInstanceLock()) {
       await createMainWindow();
     } catch (error) {
       if (shuttingDown) return;
+      if (error?.code === 'SSO_LOGIN_CANCELLED') {
+        requestShutdown(0);
+        return;
+      }
       await showStartupFailure(error);
     }
   });
@@ -3561,6 +3568,7 @@ app.on('before-quit', event => {
 });
 app.on('activate', () => {
   if (quitRequested) return;
+  if (desktopSso?.focusLogin()) return;
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (applicationPresentation?.restore()) return;
   if (mainWindow.isMinimized()) mainWindow.restore();

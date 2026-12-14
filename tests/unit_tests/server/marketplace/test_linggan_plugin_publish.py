@@ -102,6 +102,70 @@ def setup(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("publish", [False, True])
+@pytest.mark.parametrize("filename", ["manifest.json", "README.md", "skills/probe/SKILL.md", "extra.txt"])
+async def test_non_utf8_cannot_reach_preview_or_publish_and_is_not_rewritten(setup, publish, filename):
+    source, manifest, state, saved, profile = setup
+    path = source / filename
+    content = json.dumps(manifest, ensure_ascii=False) if filename == "manifest.json" else "中文插件"
+    path.write_bytes(content.encode("gbk"))
+    with pytest.raises(ValueError, match="UTF-8") as exc:
+        await publishing.upload_plugin("wealth-test", publish=publish)
+    assert filename in str(exc.value) and "GBK" in str(exc.value)
+    assert path.read_bytes() == content.encode("gbk")
+    assert not state["calls"] and not state["authorizations"] and not saved
+    profile.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_encoding_is_rechecked_on_the_archive_snapshot(setup, monkeypatch):
+    source, manifest, state, saved, profile = setup
+    pack = publishing.pack_directory_single_root
+
+    def edit_before_packing(directory, destination, *, root_name):
+        (directory / "README.md").write_bytes("打包期间发生变化".encode("gbk"))
+        return pack(directory, destination, root_name=root_name)
+
+    monkeypatch.setattr(publishing, "pack_directory_single_root", edit_before_packing)
+    with pytest.raises(ValueError, match="README.md"):
+        await publishing.upload_plugin("wealth-test", publish=True)
+    assert not state["calls"] and not state["authorizations"]
+
+
+@pytest.mark.asyncio
+async def test_converted_gbk_package_roundtrips_in_fake_registry(setup):
+    from jiuwenswarm.common.plugin_encoding import check_plugin_encoding
+
+    source, manifest, state, saved, profile = setup
+    files = {
+        "manifest.json": json.dumps(manifest, ensure_ascii=False),
+        "README.md": "# 财富插件\r\n使用说明\r\n",
+        "skills/probe/SKILL.md": "---\nname: probe\ndescription: 中文测试\n---\n\n回答成功\n",
+        "tools/helper.py": "message = '中文内容'\n",
+    }
+    for name, content in files.items():
+        (source / name).parent.mkdir(exist_ok=True, parents=True)
+        (source / name).write_bytes(content.encode("gbk"))
+    image = b"\x89PNG\r\n\x1a\n\xff\x00"
+    (source / "logo.png").write_bytes(image)
+    assert check_plugin_encoding(source, normalize=True) == {name: "GBK" for name in files}
+    preview = await publishing.upload_plugin(source.name)
+    assert preview["status"] == "preview" and not state["calls"]
+    for name, content in files.items():
+        assert (source / name).read_bytes() == content.encode()
+    published = await publishing.upload_plugin(source.name, publish=True)
+    assert published["status"] == "published" and published["sha256"] == preview["sha256"]
+    with zipfile.ZipFile(io.BytesIO(_extract_zip(state["blob"]))) as archive:
+        assert archive.read("wealth-test/logo.png") == image
+        for name, content in files.items():
+            raw = archive.read(f"wealth-test/{name}")
+            if name == "manifest.json":
+                assert json.loads(raw.decode())["display_name"]["zh"] == "财富测试"
+            else:
+                assert raw == content.encode()
+
+
+@pytest.mark.asyncio
 async def test_preview_is_deterministic_and_never_uploads_or_mutates(setup):
     source, manifest, state, saved, profile = setup
     before = (source / "manifest.json").read_bytes()

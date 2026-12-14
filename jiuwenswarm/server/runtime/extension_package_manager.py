@@ -1410,9 +1410,8 @@ def _normalize_hub_equipment_manifest(package_root: Path, *, package_type: str) 
         )
 
 
-def _resolve_package_dir(
-    name: Any, *, kind: str, kind_label: str, package_type: str
-) -> Path:
+def _find_package_dir(name: Any, *, kind: str, kind_label: str) -> Path:
+    """Resolve location and conflicts before the caller validates the manifest."""
     safe_name = reject_package_name(name, kind_label)
     local_dir = _package_dir_if_present(get_local_root(kind), safe_name)
     built_in_dir = _package_dir_if_present(_built_in_root(kind), safe_name)
@@ -1421,10 +1420,17 @@ def _resolve_package_dir(
             f"{kind_label} package conflict: {safe_name} exists in both local and built_in"
         )
     if local_dir is not None:
-        return _validate_package_manifest(local_dir, kind_label, package_type)
+        return local_dir
     if built_in_dir is not None:
-        return _validate_package_manifest(built_in_dir, kind_label, package_type)
+        return built_in_dir
     raise ValueError(f"{kind_label} package not found: {safe_name}")
+
+
+def _resolve_package_dir(
+    name: Any, *, kind: str, kind_label: str, package_type: str
+) -> Path:
+    candidate = _find_package_dir(name, kind=kind, kind_label=kind_label)
+    return _validate_package_manifest(candidate, kind_label, package_type)
 
 
 def resolve_agent_template_dir(name: Any) -> Path:

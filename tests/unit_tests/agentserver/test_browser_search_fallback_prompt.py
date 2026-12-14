@@ -16,6 +16,8 @@ from openjiuwen.harness.schema.config import SubAgentConfig
 from jiuwenswarm.agents.harness.common.prompt.browser_task_prompt import build_browser_task_prompt
 from jiuwenswarm.agents.harness.common.rails import browser_task_prompt_rail
 from jiuwenswarm.agents.harness.common.rails.browser_task_prompt_rail import BrowserTaskPromptRail
+from jiuwenswarm.common import _build_config
+from jiuwenswarm.common.agentos_runtime import RUNTIME_PROFILE_ENV
 
 
 _PAID_KEYS = ("BOCHA_API_KEY", "SERPER_API_KEY", "JINA_API_KEY", "PERPLEXITY_API_KEY")
@@ -23,7 +25,9 @@ _FREE_FLAGS = ("FREE_SEARCH_DDG_ENABLED", "FREE_SEARCH_BING_ENABLED")
 
 
 @pytest.fixture(autouse=True)
-def clear_search_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+def community_search_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_build_config, "EDITION", "", raising=False)
+    monkeypatch.delenv(RUNTIME_PROFILE_ENV, raising=False)
     for name in _PAID_KEYS + _FREE_FLAGS:
         monkeypatch.delenv(name, raising=False)
 
@@ -53,6 +57,42 @@ def _make_rail(
     rail.init(agent)
     ctx = AgentCallbackContext(agent=agent, inputs=None, session=Mock(), extra={})
     return rail, ctx
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", ["cn", "en"])
+@pytest.mark.parametrize("runtime", [False, True])
+async def test_linggan_keeps_browser_tasks_without_search_fallback(
+    language: str,
+    runtime: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_build_config, "EDITION", "linggan")
+    rail, ctx = _make_rail(language, runtime=runtime)
+    tools = tuple(rail.tools)
+    expected = build_browser_task_prompt(language)
+    for flag in ("false", "true", "false"):
+        monkeypatch.setenv("FREE_SEARCH_BING_ENABLED", flag)
+        await rail.before_model_call(ctx)
+        section = rail.system_prompt_builder.get_section("subagent_delegation")
+        assert rail._task_prompt_extension(ctx, language) == expected
+        assert section.content[language].count(expected.strip()) == 1
+        assert ("读取指定站点搜索结果" if language == "cn" else "specified-site search") in section.content[language]
+        assert "浏览器子智能体检索兜底" not in section.content[language]
+        assert "Browser Agent Search Fallback" not in section.content[language]
+        assert tuple(rail.tools) == tools
+    if runtime:
+        task = next(tool for tool in tools if tool.card.name == "task_tool")
+        assert task._allowed_subagent_types == frozenset({"browser_agent"})
+
+
+@pytest.mark.asyncio
+async def test_agentos_preserves_existing_search_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_build_config, "EDITION", "linggan")
+    monkeypatch.setenv(RUNTIME_PROFILE_ENV, "agentos")
+    rail, ctx = _make_rail()
+    await rail.before_model_call(ctx)
+    assert "Browser Agent Search Fallback" in rail.system_prompt_builder.get_section("subagent_delegation").content["en"]
 
 
 @pytest.mark.asyncio

@@ -529,10 +529,9 @@ $BuildVersion = [string]$BuildConfig.version
 $BuildErrorLogName = [string]$BuildConfig.error_log_name
 $BuildSetupBaseName = [string]$BuildConfig.setup_base_name
 $BuildSetupFilename = [string]$BuildConfig.setup_filename
-# The shell exe uses the canonical display name (WorkSwarm.exe), while the
-# backend executable keeps its configured name (workswarm.exe).
+# Keep shell paths independent of the localized desktop label.
 $BuildDisplayName = [string]$BuildConfig.display_name
-$ShellExeName = "$($BuildConfig.desktop_display_name).exe"
+$ShellExeName = "$($BuildConfig.desktop_product_name).exe"
 
 # ── Resolve Electron runtime ─────────────────────────────────────────────────
 # The Electron runtime is shipped inside channels/desktop/electron/node_modules
@@ -768,7 +767,7 @@ try {
     }
     & $Rcedit $RceditTemp `
         --set-version-string FileDescription $BuildConfig.desktop_display_name `
-        --set-version-string ProductName $BuildConfig.desktop_display_name `
+        --set-version-string ProductName $BuildConfig.desktop_product_name `
         --set-version-string InternalName $ShellExeName `
         --set-version-string OriginalFilename $ShellExeName `
         --set-file-version $BuildVersion `
@@ -792,6 +791,7 @@ New-Item -ItemType Directory -Path $AppDir -Force | Out-Null
 Write-Host "  Copying Electron desktop shell..." -ForegroundColor Gray
 Copy-Item -Path (Join-Path $DesktopDir "main.cjs") -Destination $AppDir -Force
 Copy-Item -Path (Join-Path $DesktopDir "linggan_sso.cjs") -Destination $AppDir -Force
+Copy-Item -Path (Join-Path $DesktopDir "linggan_login.cjs") -Destination $AppDir -Force
 Copy-Item -Path (Join-Path $DesktopDir "update_shutdown.cjs") -Destination $AppDir -Force
 Copy-Item -Path (Join-Path $DesktopDir "cdp_port.cjs") -Destination $AppDir -Force
 Copy-Item -Path (Join-Path $DesktopDir "browser_panels.cjs") -Destination $AppDir -Force
@@ -875,7 +875,8 @@ $AppPackageJsonObject = @{
     main = "main.cjs"
 }
 if ($BuildConfig.edition) {
-    $AppPackageJsonObject.productName = $BuildConfig.desktop_display_name
+    $AppPackageJsonObject.productName = $BuildConfig.desktop_product_name
+    $AppPackageJsonObject.displayName = $BuildConfig.desktop_display_name
     $AppPackageJsonObject.appId = $BuildConfig.bundle_identifier
 }
 # 内置 MCP 运行时：@playwright/mcp 及其依赖装进 resources/app/node_modules，
@@ -916,6 +917,7 @@ $RequiredFiles = @(
     (Join-Path $ElectronAppDir $ShellExeName),
     (Join-Path $AppDir "main.cjs"),
     (Join-Path $AppDir "linggan_sso.cjs"),
+    (Join-Path $AppDir "linggan_login.cjs"),
     (Join-Path $AppDir "update_shutdown.cjs"),
     (Join-Path $AppDir "cdp_port.cjs"),
     (Join-Path $AppDir "browser_downloads.cjs"),
@@ -1059,6 +1061,7 @@ $IsccArguments = @(
 )
 if ($BuildConfig.edition -eq 'linggan') {
     $IsccArguments += "/DLINGGAN_DESKTOP"
+    $IsccArguments += "/DDesktopProductName=$($BuildConfig.desktop_product_name)"
     $IsccArguments += "/DDesktopDisplayName=$($BuildConfig.desktop_display_name)"
     $IsccArguments += "/DWorkspaceDirName=$($BuildConfig.workspace_dir_name)"
     $IsccArguments += "/DDesktopAppId=$($BuildConfig.bundle_identifier)"

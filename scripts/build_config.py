@@ -111,6 +111,11 @@ class BuildConfig:
         return f"{self.display_name} 灵感版" if self.edition == "linggan" else self.display_name
 
     @property
+    def desktop_product_name(self) -> str:
+        """Return the non-localized name used for desktop paths and process identity."""
+        return f"{self.display_name}-Linggan" if self.edition == "linggan" else self.display_name
+
+    @property
     def workspace_dir_name(self) -> str:
         return ".jiuwenswarm-linggan" if self.edition == "linggan" else ".jiuwenswarm"
 
@@ -120,7 +125,7 @@ class BuildConfig:
 
     @property
     def app_bundle_name(self) -> str:
-        return f"{self.desktop_display_name}.app"
+        return f"{self.desktop_product_name}.app"
 
     @property
     def executable_name_windows(self) -> str:
@@ -149,6 +154,7 @@ class BuildConfig:
         values = asdict(self)
         values.update(
             desktop_display_name=self.desktop_display_name,
+            desktop_product_name=self.desktop_product_name,
             workspace_dir_name=self.workspace_dir_name,
             app_full_name=self.app_full_name,
             app_bundle_name=self.app_bundle_name,

@@ -87,13 +87,7 @@ def workspace(tmp_path, monkeypatch):
     monkeypatch.setattr(editing.packages, "get_local_root", lambda kind: local)
     monkeypatch.setattr(editing.packages, "read_plugin_marketplace_entries", lambda: entries)
 
-    def resolve(package_id):
-        for parent in [local, built_in]:
-            if (parent / package_id).is_dir():
-                return parent / package_id
-        raise ValueError("Plugin not found")
-
-    monkeypatch.setattr(editing.packages, "resolve_plugin_dir", resolve)
+    monkeypatch.setattr(editing.packages, "_built_in_root", lambda kind: built_in)
     monkeypatch.setattr(editing, "get_linggan_account_profile", AsyncMock(return_value={"id": "724", "name": "Current User"}))
     monkeypatch.setattr(editing, "list_linggan_plugins", AsyncMock(return_value=[
         {"name": "@studio/wealth", "authorAccountId": "724"},
@@ -121,6 +115,44 @@ def workspace(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("copy", [False, True])
+async def test_prepare_gbk_plugin_normalizes_only_the_approved_target(workspace, copy):
+    root, entries, package = workspace
+    source = package(builtin=copy, linked=False)
+    manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
+    files = {
+        "manifest.json": json.dumps(manifest, ensure_ascii=False),
+        "README.md": "# 财富助手\r\n使用说明\r\n",
+        "skills/probe/SKILL.md": "---\nname: probe\ndescription: 中文技能\n---\n\n测试内容\n",
+    }
+    for name, content in files.items():
+        (source / name).write_bytes(content.encode("gbk"))
+    result = await editing.prepare_plugin_edit("wealth")
+    target = Path(result["path"])
+    assert result["cloned"] is copy
+    assert result["encodingConversions"] == {name: "GBK" for name in files}
+    assert json.loads((target / "manifest.json").read_text(encoding="utf-8"))["id"] == target.name
+    assert (target / "README.md").read_bytes().startswith(files["README.md"].encode())
+    assert (target / "skills/probe/SKILL.md").read_bytes() == files["skills/probe/SKILL.md"].encode()
+    if copy:
+        for name, content in files.items():
+            assert (source / name).read_bytes() == content.encode("gbk")
+
+
+@pytest.mark.asyncio
+async def test_preparation_failure_does_not_reencode_unverified_plugin(workspace, monkeypatch):
+    root, entries, package = workspace
+    source = package()
+    readme = source / "README.md"
+    original = "不能改动原始文件".encode("gbk")
+    readme.write_bytes(original)
+    monkeypatch.setattr(editing, "get_linggan_account_profile", AsyncMock(return_value=None))
+    with pytest.raises(ValueError, match="Sign in"):
+        await editing.prepare_plugin_edit("wealth")
+    assert readme.read_bytes() == original
+
+
+@pytest.mark.asyncio
 async def test_own_published_plugin_updates_in_place_and_uses_login_profile(workspace):
     root, entries, package = workspace
     source = package()
@@ -128,7 +160,8 @@ async def test_own_published_plugin_updates_in_place_and_uses_login_profile(work
     manifest = json.loads((source / "manifest.json").read_text())
     assert result["cloned"] is False
     assert result["registrationMode"] == "update"
-    assert Path(result["path"]) == source
+    # Native Windows resolution can return an extended-length path to the same directory.
+    assert Path(result["path"]).samefile(source)
     assert manifest["id"] == "wealth" and manifest["version"] == "1.2.3"
     assert manifest["authorAccountId"] == "724" and manifest["authorName"] == "Current User"
     assert manifest["linggan"] == {"publishMode": "update", "packageName": "@studio/wealth"}
@@ -137,20 +170,9 @@ async def test_own_published_plugin_updates_in_place_and_uses_login_profile(work
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["create", "update"])
-async def test_native_resolver_path_preserves_local_package_identity(workspace, monkeypatch, mode):
+async def test_native_resolver_path_preserves_local_package_identity(workspace, mode):
     root, entries, package = workspace
     source = package(linked=mode == "update")
-    monkeypatch.setattr(editing.packages, "_built_in_root", lambda kind: root / "built_in")
-
-    def native_resolve(package_id):
-        return editing.packages._resolve_package_dir(
-            package_id, kind=editing.packages._PLUGIN_PACKAGE_KIND,
-            kind_label="plugin", package_type="plugin",
-        )
-
-    # On Windows the real resolver returns an extended-length path, unlike the
-    # normal Path returned by the lightweight workspace fixture.
-    monkeypatch.setattr(editing.packages, "resolve_plugin_dir", native_resolve)
     result = await editing.prepare_plugin_edit("wealth", mode=mode)
     assert result["cloned"] is False
     assert Path(result["path"]).samefile(source)

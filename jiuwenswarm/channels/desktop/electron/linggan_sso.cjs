@@ -2,6 +2,7 @@ const http = require('node:http');
 const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { promptLogin } = require('./linggan_login.cjs');
 
 const DEFAULT_GATEWAY = 'https://gateway.linggan.top';
 const DEFAULT_TENANT = 'linggan';
@@ -89,7 +90,7 @@ async function createLingganSso({ BrowserWindow, session, config, icon, sessionC
   const loginSession = session.fromPartition(`linggan-sso-${randomBytes(16).toString('hex')}`);
   loginSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   loginSession.on('will-download', event => event.preventDefault());
-  let loginWindow = null;
+  let loginFlow = null;
   let pendingLogin = null;
   let enabled = false;
   let closed = false;
@@ -109,29 +110,6 @@ async function createLingganSso({ BrowserWindow, session, config, icon, sessionC
     accountIdentity = null;
     updateAccount(true);
     pendingAccountProfile = loadAccountProfile(cookie, revision);
-  }
-
-  async function restoreSession() {
-    const revision = accountRevision;
-    const cookie = cacheAction('load');
-    if (!cookie || closed) return false;
-    try {
-      await loginSession.cookies.set({
-        url: config.check, name: 'app_session_id', value: cookie.value,
-        secure: true, httpOnly: true, path: cookie.path || '/',
-        ...(cookie.domain && !cookie.hostOnly ? { domain: cookie.domain } : {}),
-        ...(cookie.expirationDate ? { expirationDate: cookie.expirationDate } : {}),
-      });
-      if (closed || revision !== accountRevision) throw new Error('SSO session changed');
-      enabled = true;
-      const value = await credential();
-      if (closed || revision !== accountRevision) throw new Error('SSO session changed');
-      completeLogin(value);
-      return true;
-    } catch {
-      if (revision === accountRevision) enabled = false;
-      return false;
-    }
   }
 
   function updateAccount(signedIn, displayName = null, id = null) {
@@ -180,102 +158,72 @@ async function createLingganSso({ BrowserWindow, session, config, icon, sessionC
     return { user_id: id, user_name: account.displayName };
   }
 
-  async function credential() {
-    if (!enabled || closed) throw new Error('Sign in required');
+  async function verify(signal) {
     const revision = accountRevision;
-    const cookies = (await loginSession.cookies.get({ url: config.check, name: 'app_session_id' })).filter(validCookie);
-    if (cookies.length !== 1) throw new Error('Sign in required');
+    const filter = { url: config.check, name: 'app_session_id' };
+    const cookies = await loginSession.cookies.get(filter);
+    if (cookies.length !== 1 || !validCookie(cookies[0])) {
+      throw Object.assign(new Error('Sign in required'), { code: 'SSO_MISSING' });
+    }
     const cookie = cookies[0];
     // Fixed issuer endpoint, no redirects and no Electron ambient cookie jar.
+    const timeout = AbortSignal.timeout(8000);
     const response = await fetchImpl(config.check, {
       headers: { Cookie: `app_session_id=${cookie.value}` },
-      redirect: 'error', signal: AbortSignal.timeout(8000),
+      redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
-    if (response.status !== 204) {
-      if ((response.status === 401 || response.status === 403) && revision === accountRevision) cacheAction('clear');
-      if ((response.status === 401 || response.status === 403) && revision === accountRevision
-        && accountIdentity?.cookie === cookie.value) {
+    const current = await loginSession.cookies.get(filter);
+    if (signal?.aborted || closed || revision !== accountRevision || current.length !== 1
+      || !validCookie(current[0]) || current[0].value !== cookie.value) {
+      throw new Error('SSO session changed');
+    }
+    if (response.status === 401 || response.status === 403) {
+      cacheAction('clear');
+      if (accountIdentity?.cookie === cookie.value) {
         accountIdentity = null;
         updateAccount(account.signedIn, account.displayName);
       }
-      throw new Error('SSO session is not valid');
+      throw Object.assign(new Error('SSO session is not valid'), { code: 'SSO_REVOKED' });
     }
-    const current = await loginSession.cookies.get({ url: config.check, name: 'app_session_id' });
-    if (!enabled || closed || current.length !== 1 || !validCookie(current[0]) || current[0].value !== cookie.value) {
-      throw new Error('SSO session changed');
+    if (response.status !== 204) {
+      throw Object.assign(new Error('Unexpected SSO response'), { code: 'SSO_RESPONSE', status: response.status });
     }
-    return cookie.value;
+    return current[0];
   }
 
-  function login() {
+  async function credential() {
+    if (!enabled || closed) throw new Error('Sign in required');
+    return (await verify()).value;
+  }
+
+  function focusLogin() {
+    loginFlow?.focus();
+    return Boolean(loginFlow);
+  }
+
+  function login(initial = true) {
     if (closed) return Promise.reject(new Error('Desktop SSO is closed'));
-    if (pendingLogin) {
-      loginWindow?.focus();
-      return pendingLogin;
-    }
+    if (focusLogin()) return pendingLogin;
     const revision = accountRevision;
-    const showLogin = () => new Promise((resolve, reject) => {
-      if (closed || revision !== accountRevision) { reject(new Error('SSO login cancelled')); return; }
-      loginWindow = new BrowserWindow({
-        width: 520, height: 720, title: '登录灵感 · WorkSwarm', icon,
-        webPreferences: { session: loginSession, nodeIntegration: false, contextIsolation: true, sandbox: true, devTools: false },
-      });
-      loginWindow.on('page-title-updated', event => event.preventDefault());
-      loginWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-      loginWindow.webContents.on('will-navigate', (event, value) => {
-        try { if (new URL(value).protocol !== 'https:') event.preventDefault(); }
-        catch { event.preventDefault(); }
-      });
-      let checking = false;
-      let finished = false;
-      const check = async () => {
-        if (checking || finished) return;
-        checking = true;
-        enabled = true;
-        try {
-          const cookie = await credential();
-          const cookies = await loginSession.cookies.get({ url: config.check, name: 'app_session_id' });
-          if (finished || !loginWindow || closed || revision !== accountRevision
-            || cookies.length !== 1 || cookies[0].value !== cookie) return;
-          cacheAction('save', cookies[0]);
-          finished = true;
-          cleanup();
-          loginWindow.close();
-          completeLogin(cookie);
-          resolve();
-        } catch {
-          enabled = false;
-        } finally {
-          checking = false;
-        }
-      };
-      const timer = setInterval(() => void check(), 1500);
-      const cleanup = () => clearInterval(timer);
-      loginWindow.on('closed', () => {
-        loginWindow = null;
-        cleanup();
-        if (!finished) {
-          finished = true;
-          enabled = false;
-          reject(new Error('SSO login cancelled'));
-        }
-      });
-      loginWindow.loadURL(config.login).catch(() => {
-        if (loginWindow) loginWindow.close();
-      });
+    enabled = false;
+    loginFlow = promptLogin({
+      BrowserWindow, loginSession, config, icon, initial, verify, clearSession, saved: cacheAction('load'),
     });
-    pendingLogin = (sessionCache ? restoreSession().then(restored => restored ? undefined : showLogin()) : showLogin())
-      .finally(() => { pendingLogin = null; });
+    pendingLogin = loginFlow.promise.then(({ cookie, restored }) => {
+      if (closed || revision !== accountRevision) {
+        throw Object.assign(new Error('SSO login cancelled'), { code: 'SSO_LOGIN_CANCELLED' });
+      }
+      if (!restored) cacheAction('save', cookie);
+      enabled = true;
+      completeLogin(cookie.value);
+    }).finally(() => {
+      loginFlow = null;
+      pendingLogin = null;
+    });
     return pendingLogin;
   }
 
-  async function logout() {
-    enabled = false;
-    accountRevision += 1;
-    accountIdentity = null;
-    pendingAccountProfile = null;
-    updateAccount(false);
-    loginWindow?.close();
+  async function clearSession() {
     try {
       sessionCache?.clear();
     } catch {
@@ -285,11 +233,25 @@ async function createLingganSso({ BrowserWindow, session, config, icon, sessionC
     }
   }
 
+  async function logout() {
+    enabled = false;
+    accountRevision += 1;
+    accountIdentity = null;
+    pendingAccountProfile = null;
+    updateAccount(false);
+    loginFlow?.cancel();
+    await clearSession();
+  }
+
   function relogin() {
-    if (pendingLogin) return login();
-    if (!pendingRelogin) {
-      pendingRelogin = logout().then(login).finally(() => { pendingRelogin = null; });
+    if (pendingRelogin) {
+      focusLogin();
+      return pendingRelogin;
     }
+    if (focusLogin()) return pendingLogin;
+    pendingRelogin = logout().then(() => login(false)).catch(error => {
+      if (error?.code !== 'SSO_LOGIN_CANCELLED') throw error;
+    }).finally(() => { pendingRelogin = null; });
     return pendingRelogin;
   }
 
@@ -318,7 +280,7 @@ async function createLingganSso({ BrowserWindow, session, config, icon, sessionC
     server.listen(0, '127.0.0.1', resolve);
   });
   return {
-    login, logout, relogin,
+    login, logout, relogin, focusLogin,
     getAccount: () => account,
     environment: {
       JIUWENSWARM_SSO_BRIDGE_URL: `http://127.0.0.1:${server.address().port}/credential`,
@@ -332,7 +294,7 @@ async function createLingganSso({ BrowserWindow, session, config, icon, sessionC
       accountIdentity = null;
       pendingAccountProfile = null;
       updateAccount(false);
-      loginWindow?.close();
+      loginFlow?.cancel();
       await loginSession.clearStorageData();
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));

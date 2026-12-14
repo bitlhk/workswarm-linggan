@@ -695,7 +695,7 @@ def test_windows_electron_signs_payload_installer_and_uninstaller() -> None:
     for argument in (
         "--set-icon $LogoIco",
         "--set-version-string FileDescription $BuildConfig.desktop_display_name",
-        "--set-version-string ProductName $BuildConfig.desktop_display_name",
+        "--set-version-string ProductName $BuildConfig.desktop_product_name",
         "--set-version-string InternalName $ShellExeName",
         "--set-version-string OriginalFilename $ShellExeName",
         "--set-file-version $BuildVersion",

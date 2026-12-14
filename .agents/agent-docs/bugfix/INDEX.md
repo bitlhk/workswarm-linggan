@@ -61,6 +61,8 @@ generated: true
 | [jiuwenswarm/resources/agent/workspace/skills](#module-jiuwenswarm-resources-agent-workspace-skills) |
 | [jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin](#module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin) |
 | [jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/advanced-daily-report](#module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-advanced-daily-report) |
+| [jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-creator](#module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-plugin-creator) |
+| [jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-uploader](#module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-plugin-uploader) |
 | [jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/workswarm-app-builder](#module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-workswarm-app-builder) |
 | [jiuwenswarm/resources/rea](#module-jiuwenswarm-resources-rea) |
 | [jiuwenswarm/runtime](#module-jiuwenswarm-runtime) |
@@ -257,6 +259,7 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [B_20261126_1634_desktop-app-permissions](jiuwenswarm/channels/desktop/electron/B_20261126_1634_desktop-app-permissions.md) | B | 桌面应用鼠标锁定与全屏权限 | kdgmpw | 无独立 D：局部修复以应用市场分端展示契约和网页版已有权限为依据。 |
+| [B_20261214_1038_linggan-login-network-timeout](jiuwenswarm/channels/desktop/electron/B_20261214_1038_linggan-login-network-timeout.md) | B | 灵感登录成功后网络受限导致桌面端停留在网页 | EagleZhou | 无独立 D：依据用户确认的登录交互方案和 S_01_linggan-sso 修复现有启动流程。 |
 
 <a id="module-jiuwenswarm-channels-desktop-office_addins"></a>
 
@@ -456,6 +459,8 @@ generated: true
 | [B_20261203_1615_rea-linux-runtime-and-entry](jiuwenswarm/common/B_20261203_1615_rea-linux-runtime-and-entry.md) | B | REA 在 Linux 使用兼容的受管 Node 运行时并隐藏未验证入口 | zhongxiaotian | 无独立 D：小范围修复现有 REA 安装清单、宿主平台配置契约与入口可见性，无独立设计。 |
 | [B_20261211_2006_linggan-observability-default-recovery](jiuwenswarm/common/B_20261211_2006_linggan-observability-default-recovery.md) | B | 灵感升级保留旧观测上报配置并恢复丢失的默认值 | EagleZhou | 无独立 D：用户明确要求默认开启并推送，沿用现有灵感配置覆盖层，修复兼容迁移，无独立设计。 |
 | [B_20261211_2307_linggan-migration-host-boundaries](jiuwenswarm/common/B_20261211_2307_linggan-migration-host-boundaries.md) | B | 灵感配置迁移持久化与宿主边界收敛 | EagleZhou | 无独立 D：用户明确要求修复并全局审查新旧混合，沿用已确认的灵感独立适配与最小宿主接入方案，无独立 D。 |
+| [B_20261214_1144_plugin-text-encoding](jiuwenswarm/server/runtime/B_20261214_1144_plugin-text-encoding.md) | B | 插件文本编码不一致导致校验和上传失败 | EagleZhou | 无独立 D：按用户确认的准备阶段自动转码、上传预览只检查方案修复现有插件流程。 |
+| [B_20261214_1636_semantic-gateway-tls-default](jiuwenswarm/common/B_20261214_1636_semantic-gateway-tls-default.md) | B | 语义网关测试连接与对话的 TLS 默认值不一致 | EagleZhou | 无独立 D：用户确认先对语义网关采用关闭 verify_ssl 的临时配置方案，保留显式设置。 |
 
 <a id="module-jiuwenswarm-common-config_panel"></a>
 
@@ -580,6 +585,22 @@ generated: true
 |---|---|---|---|---|
 | [B_20261119_1547_daily-report-todo-collection](jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/advanced-daily-report/B_20261119_1547_daily-report-todo-collection.md) | B | 日报技能的待办采集始终为空 | liujiayu75 | 无独立 D：采集路径与现行存储契约不一致导致的实现缺陷；按 workspace todo.json 契约修复，无独立设计。 |
 
+<a id="module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-plugin-creator"></a>
+
+## jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-creator
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [B_20261214_1144_plugin-text-encoding](jiuwenswarm/server/runtime/B_20261214_1144_plugin-text-encoding.md) | B | 插件文本编码不一致导致校验和上传失败 | EagleZhou | 无独立 D：按用户确认的准备阶段自动转码、上传预览只检查方案修复现有插件流程。 |
+
+<a id="module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-plugin-uploader"></a>
+
+## jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-uploader
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [B_20261214_1144_plugin-text-encoding](jiuwenswarm/server/runtime/B_20261214_1144_plugin-text-encoding.md) | B | 插件文本编码不一致导致校验和上传失败 | EagleZhou | 无独立 D：按用户确认的准备阶段自动转码、上传预览只检查方案修复现有插件流程。 |
+
 <a id="module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-workswarm-app-builder"></a>
 
 ## jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/workswarm-app-builder
@@ -687,6 +708,7 @@ generated: true
 | [B_20261128_1329_group-reinstall-team-memory](jiuwenswarm/server/runtime/agent_adapter/B_20261128_1329_group-reinstall-team-memory.md) | B | 专家团重装后恢复团队记忆访问 | zhengpeng | 无独立 D：沿用稳定团队身份和显式成员管理契约。 |
 | [B_20261130_1426_agent-group-uninstall-session-recovery](jiuwenswarm/server/runtime/B_20261130_1426_agent-group-uninstall-session-recovery.md) | B | 专家团卸载后旧会话永久执行中，重装后仍不可对话 | weixin_44262710 | 无独立 D：依据 issue |
 | [B_20261207_0902_swarm-request-latency](jiuwenswarm/server/runtime/session/B_20261207_0902_swarm-request-latency.md) | B | 修复请求中的重复记忆读取、会话装配与 checkpoint 等待 | kdgmpw | 无独立 D：Issue 7860 沿用输入接纳和原生 checkpoint 恢复契约，收缩前台工作量。 |
+| [B_20261214_1144_plugin-text-encoding](jiuwenswarm/server/runtime/B_20261214_1144_plugin-text-encoding.md) | B | 插件文本编码不一致导致校验和上传失败 | EagleZhou | 无独立 D：按用户确认的准备阶段自动转码、上传预览只检查方案修复现有插件流程。 |
 
 <a id="module-jiuwenswarm-server-runtime-agent_adapter"></a>
 
@@ -833,6 +855,7 @@ generated: true
 | [B_20261130_2035_native-image-input-sdk-context](jiuwenswarm/server/runtime/agent_adapter/B_20261130_2035_native-image-input-sdk-context.md) | B | 原生图片输入在 SDK 常驻任务交接时丢失 | 刘瑜 | 无独立 D：恢复已有原生图片输入契约，使用当前 SDK 的公开 RunContext 传递本轮资源，不新增配置、协议或独立设计。 |
 | [B_20261203_1908_frozen-python-script-import](jiuwenswarm/channels/desktop/B_20261203_1908_frozen-python-script-import.md) | B | 桌面 EXE 启动 Python 脚本时恢复同目录导入 | kdgmpw | 无独立 D：局部修复使现有冻结脚本执行入口沿用 Python 的脚本目录搜索行为。 |
 | [B_20261213_0006_linggan-desktop-packaging](scripts/B_20261213_0006_linggan-desktop-packaging.md) | B | 灵感版 Windows 长路径与 macOS 内置 Python 打包失败 | EagleZhou | 无独立 D：恢复打包后已有的 Python 执行契约，并在 Windows 发布环境选择支持长路径的编译器。 |
+| [B_20261214_1038_linggan-login-network-timeout](jiuwenswarm/channels/desktop/electron/B_20261214_1038_linggan-login-network-timeout.md) | B | 灵感登录成功后网络受限导致桌面端停留在网页 | EagleZhou | 无独立 D：依据用户确认的登录交互方案和 S_01_linggan-sso 修复现有启动流程。 |
 
 <a id="module-tests-fixtures-ttse_plugin"></a>
 

@@ -276,9 +276,9 @@ def test_installer_blocks_running_app_and_preserves_user_data(exe_entry):
     ]
     assert tuple(standard) == mainline
     assert exe_entry._LEGACY_WINDOWS_APP_MUTEX_NAMES == mainline[:2]
-    assert "#ifdef LINGGAN_DESKTOP\nAppMutex={#DesktopDisplayName}.App" in electron
-    assert branded == ["{#DesktopDisplayName}.App", r"Global\{#DesktopDisplayName}.App"]
-    expected = tuple(name.replace("{#DesktopDisplayName}", "WorkSwarm 灵感版") for name in branded)
+    assert "#ifdef LINGGAN_DESKTOP\nAppMutex={#DesktopProductName}.App" in electron
+    assert branded == ["{#DesktopProductName}.App", r"Global\{#DesktopProductName}.App"]
+    expected = tuple(name.replace("{#DesktopProductName}", "WorkSwarm-Linggan") for name in branded)
     assert exe_entry._WINDOWS_APP_MUTEX_NAMES == (expected if exe_entry.EDITION == "linggan" else mainline)
     assert "CloseApplications=yes" in script
     assert "CloseApplications=force" not in script
