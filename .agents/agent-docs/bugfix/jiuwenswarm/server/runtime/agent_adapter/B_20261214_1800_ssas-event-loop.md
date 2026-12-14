@@ -11,10 +11,12 @@ modules:
 files:
   - jiuwenswarm/server/runtime/agent_adapter/interface_deep.py
   - jiuwenswarm/server/runtime/agent_adapter/ssas_managed.py
+  - jiuwenswarm/server/runtime/agent_adapter/ssas_moss_patch.py
   - jiuwenswarm/server/runtime/agent_adapter/ssas_service.py
   - jiuwenswarm/resources/config.yaml
   - scripts/jiuwenswarm.spec
   - tests/unit_tests/test_ssas_managed.py
+  - tests/unit_tests/test_ssas_moss_patch.py
   - tests/unit_tests/test_ssas_rail_assembly.py
 designs: []
 design_note: 用户确认在平台隔离观察计算和异步上报，保持 SDK 不变，未另建设计文档。
@@ -50,6 +52,16 @@ Windows、Python 3.12.14、openjiuwen-security 0.0.1b2。按原顺序从桌面�
 通过 Electron 开发入口运行源码版，使用 FRC 1.2.2 和本地固定模型回复。历史前 2876 行一致，首轮 159 条历史工具返回的哈希相同，5 组题面、交卷参数和请求配对均已核对。沿用原版已完成的 3 组数据，用户消息至第 3 组外层交卷结果从 208.11 秒降到 26.85 秒，6 次模型结束至内层工具开始的累计耗时从 128.34 秒降到 2.70 秒。原版第 7 次调用已取消，缺少 5 组完整用时。单次回放的初始化和模型区间也有变化，不能把时间差全归于序列化修复。
 
 本轮 5 组业务成功完成用时 38.55 秒。逐项核对 68 条原始事件，含开始和结束各 1 条，模型输入输出各 12 条，工具输入输出各 21 条。原始事件标识无重复，模型和工具聚合记录分别为 12 和 21 条。自用户消息起约 254.47 秒观测到全部入库，约 254.47 秒观测到队列清空。独立轮询间隔约 0.35 秒。待办回调和独立遥测导出仍有与原版相同的报错，本次验证范围为本地 AgentSSAS 事件交付。
+
+## 2026-12-14 AgentMoss 重复扫描优化
+
+首次进程隔离解决了主循环等待，分析进程仍会在每次工具调用时重新构建行为图。历史模型输入可达约 148 万字符，`_content_node` 和 `_decompose_event` 重复调用 `_facts`，每次还会经 `_sensitive_kinds` 搜索资源和敏感模式。观察子进程在策略工厂中安装兼容补丁，复用长文本的派生结果，保留当前调用的依赖计算和检测决策。边界见 S_06_managed-ssas。
+
+在同一台 Windows 主机上使用 Python 3.12.14 和 openjiuwen-security 0.0.1b2。复用原有 43 条事件隔离脚本，事件间等待 10 毫秒，旧值来自既有托管观察记录。补丁版从提交首条到后台排空用时 14.246 秒，原记录 164.607 秒，缩短约 91.3%。两次均为 43 条原始事件、65 条解析事件、35 条告警。核对原始内容、解析事件的类型和关联字段、告警的等级、类别、分数、置信度及证据，顺序和字段值一致。
+
+将上次桌面测试中的 68 条原始事件提交给带补丁的托管服务，在空库集中回放时 27.363 秒排空。另一次按原始事件时间戳投递，最大调度偏差约 18 毫秒，在约第 38.57 秒观察到 62 条入库，第 40.745 秒排空。原桌面任务在第 38.553 秒完成时已入库 15 条，约第 254.47 秒排空。时间戳回放未再次启动桌面或模型，不能推断用户任务本身的耗时变化。两次回放均产生 103 条解析事件和 48 条告警，上述核验字段与原记录一致。
+
+三组定向测试合计 28 项通过，覆盖缓存命中和隔离、输入及规则变化、容量限制、兼容版本、行为图及策略等价、子进程交付和同步拦截。既有性能数据为单次样本，未验证其他 SDK 版本及长期并发负载。
 
 ## 遗留
 

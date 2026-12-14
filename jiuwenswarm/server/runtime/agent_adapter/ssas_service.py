@@ -11,6 +11,8 @@ import uvicorn
 from agent_ssas.core.framework.access_adapter.http_server import create_app, initialize_app
 from agent_ssas.core.framework.config.settings import AgentSSASConfig, AgentSSASMode
 
+from jiuwenswarm.server.runtime.agent_adapter.ssas_moss_patch import apply_ssas_moss_patch
+
 
 async def serve() -> None:
     """Bind before advertising the port and exit when the parent closes its pipe."""
@@ -20,6 +22,7 @@ async def serve() -> None:
         config.mode = AgentSSASMode.INPROCESS
         if not config.http_token or config.decision_policy != "observe_only":
             raise ValueError("Invalid managed observation configuration")
+        apply_ssas_moss_patch()
         app = create_app(config)
 
         @app.post("/drain")
