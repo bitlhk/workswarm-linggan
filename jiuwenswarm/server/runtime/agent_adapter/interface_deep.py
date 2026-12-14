@@ -2712,8 +2712,10 @@ class JiuWenSwarmDeepAdapter:
         apply_task_tool_event_patch(self._persist_cua_cancelled_roster_history)
         apply_mcp_dynamic_token_patch()
         from jiuwenswarm.common.uag_identity import apply_uag_mcp_patch
+        from jiuwenswarm.extensions.linggan.bocha import apply_uag_bocha_patch
 
         apply_uag_mcp_patch()
+        apply_uag_bocha_patch()
         self._instance: DeepAgent | None = None
         self._process_cli_run_options = None
         self._external_harness_binding: dict[str, Any] | None = None

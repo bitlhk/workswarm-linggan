@@ -11,6 +11,7 @@ import pytest
 
 from jiuwenswarm.agents.harness.common.tools import mcp_toolkits, search_tools
 from jiuwenswarm.agents.harness.common.tools.trusted_search_tool_adapter import mcp_paid_search
+from jiuwenswarm.common import _build_config
 from jiuwenswarm.server.runtime.agent_adapter import interface_deep
 from jiuwenswarm.server.runtime.agent_adapter.interface_code import JiuwenSwarmCodeAdapter
 from jiuwenswarm.server.runtime.agent_adapter.interface_deep import JiuWenSwarmDeepAdapter
@@ -114,9 +115,15 @@ def test_mcp_metadata_tracks_provider_configuration(monkeypatch):
     assert mcp_paid_search not in mcp_toolkits.get_mcp_tools()
 
 
+@pytest.fixture
+def direct_providers(monkeypatch):
+    """Exercise the original direct HTTP runners independently of the build edition."""
+    monkeypatch.setattr(_build_config, "EDITION", "", raising=False)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["bocha", "perplexity", "serper", "jina"])
-async def test_registered_mcp_provider_requests_use_rotated_key(monkeypatch, provider):
+async def test_registered_mcp_provider_requests_use_rotated_key(monkeypatch, provider, direct_providers):
     key_name = f"{provider.upper()}_API_KEY"
     monkeypatch.setenv(key_name, "first-test-key")
     tool = next(item for item in mcp_toolkits.get_mcp_tools() if item.card.name == "mcp_paid_search")
@@ -144,7 +151,7 @@ async def test_registered_mcp_provider_requests_use_rotated_key(monkeypatch, pro
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["auto", "serper"])
-async def test_mcp_dispatch_never_enters_unconfigured_runner(monkeypatch, provider):
+async def test_mcp_dispatch_never_enters_unconfigured_runner(monkeypatch, provider, direct_providers):
     monkeypatch.setenv("BOCHA_API_KEY", "test-key")
     available = MagicMock(return_value={"answer": "answer", "urls": []})
     unavailable = MagicMock(side_effect=AssertionError("Unconfigured provider was dispatched"))
@@ -175,7 +182,7 @@ async def test_mcp_call_queued_before_key_change_uses_current_provider(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_mcp_provider_filter_preserves_input_normalization_and_clamping(monkeypatch):
+async def test_mcp_provider_filter_preserves_input_normalization_and_clamping(monkeypatch, direct_providers):
     monkeypatch.setenv("BOCHA_API_KEY", "test-key")
     mcp_toolkits.get_mcp_tools()
     runner = MagicMock(return_value={"answer": "answer", "urls": []})

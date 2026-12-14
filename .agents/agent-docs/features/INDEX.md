@@ -180,6 +180,7 @@ generated: true
 | [F_20261116_0500_office-document-reader-tools](F_20261116_0500_office-document-reader-tools.md) | F | 补齐结构化办公文档只读工具 (read_docx 与 read_spreadsheet) | zhuxiangju | 无独立 D：补齐办公文档 Word 与 Excel/CSV 结构化只读能力的工程落地。 |
 | [F_20261116_2130_safe-archive-tools](F_20261116_2130_safe-archive-tools.md) | F | 补齐安全归档与压缩包工具集 (inspect_archive 与 extract_archive) | zhuxiangju | 无独立 D：安全高效的压缩包预览与解压工具落地，严密防范路径穿越。 |
 | [F_20261116_2200_pptx-reading-tool](F_20261116_2200_pptx-reading-tool.md) | F | read_pptx PowerPoint Presentation Reading Tool | zhuxiangju | 无独立 D：Atomic tool addition for PowerPoint presentation ingestion |
+| [F_20261214_1709_linggan-bocha-uag](F_20261214_1709_linggan-bocha-uag.md) | F | 灵感版博查搜索接入 UAG | EagleZhou | 无独立 D：用户指定在 Swarm 内接入博查网关，保留原始 Key 和自动注册行为，复用桌面 UAG 身份。无独立设计。 |
 
 <a id="module-jiuwenswarm-agents-harness-team"></a>
 
@@ -378,6 +379,7 @@ generated: true
 |---|---|---|---|---|
 | [F_20261208_2156_linggan-builtin-workbench](F_20261208_2156_linggan-builtin-workbench.md) | F | 灵感内置应用扩展首批迁移与时延对照 | EagleZhou | 无独立 D：用户在本次会话确认先归档推送当前版本，再按内置应用扩展方案试改并观察时延；首批范围沿用已说明的账号、审计及宿主装配。 |
 | [F_20261209_1510_equipment-observer-isolation](F_20261209_1510_equipment-observer-isolation.md) | F | 装备版本观测的运行时隔离与快照复用 | EagleZhou | 无独立 D：用户在当前会话确认保留 Trace 与本地 history 的版本能力，并按独立运行时模块、必要生命周期接入、共享快照的方案优化；不合并旧 PR。 |
+| [F_20261214_1709_linggan-bocha-uag](F_20261214_1709_linggan-bocha-uag.md) | F | 灵感版博查搜索接入 UAG | EagleZhou | 无独立 D：用户指定在 Swarm 内接入博查网关，保留原始 Key 和自动注册行为，复用桌面 UAG 身份。无独立设计。 |
 
 <a id="module-jiuwenswarm-extensions-sdk"></a>
 
@@ -555,6 +557,7 @@ generated: true
 | [F_20261201_1200_todo-write-consumer-migration](F_20261201_1200_todo-write-consumer-migration.md) | F | 对齐共享 todo_write 的宿主消费链路 | MengHan18 | 无独立 D：按用户确认，将完整提交版拆为 Todo 接口迁移和提示词精简两批；本记录只描述第一批。 |
 | [F_20261202_1533_managed-chat-chrome](F_20261202_1533_managed-chat-chrome.md) | F | 外部 Chrome 按单 Agent 会话并行 | ShowHsiang | 无独立 D：用户明确选择每个会话独立进程和登录态，复用已有 SDK 实例机制，无独立设计文档。 |
 | [F_20261209_1510_equipment-observer-isolation](F_20261209_1510_equipment-observer-isolation.md) | F | 装备版本观测的运行时隔离与快照复用 | EagleZhou | 无独立 D：用户在当前会话确认保留 Trace 与本地 history 的版本能力，并按独立运行时模块、必要生命周期接入、共享快照的方案优化；不合并旧 PR。 |
+| [F_20261214_1709_linggan-bocha-uag](F_20261214_1709_linggan-bocha-uag.md) | F | 灵感版博查搜索接入 UAG | EagleZhou | 无独立 D：用户指定在 Swarm 内接入博查网关，保留原始 Key 和自动注册行为，复用桌面 UAG 身份。无独立设计。 |
 
 <a id="module-jiuwenswarm-server-runtime-marketplace"></a>
 

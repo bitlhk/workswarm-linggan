@@ -166,6 +166,12 @@ Edition defaults live in `jiuwenswarm/resources/editions/linggan.yaml`; the shar
 
 When no paid search key is configured and both DuckDuckGo and Bing are off, Linggan no longer prompts the agent to use the browser as a fallback for general searches. You can still ask the agent to open a page, interact with it, or search a specific site.
 
+Once you enter a Bocha API key in the agent's web search settings, Linggan sends the query and the key to `https://gateway.linggan.top/v1/search/bocha`. Requests keep `Authorization: Bearer <Bocha API key>` and include UAG headers for the signed-in user, tenant and agent. Changing or clearing the key uses the existing settings reload mechanism.
+
+Bocha requires a valid desktop sign-in, a trusted gateway origin and a configured tenant. Linggan ignores `BOCHA_API_URL` and never retries Bocha directly if the gateway request fails. Automatic provider selection may still try other configured search engines. They receive no UAG identity headers from the Bocha request.
+
+If a Bocha request fails, search for `Bocha UAG failed` in `agent/.logs/agent_server.log` under the data directory. The log includes the endpoint, status, elapsed time, a redacted error summary and any available gateway call or trace ID. The chat still shows a short error.
+
 Trace export, runtime plugin/connector versions and tool ownership remain available. Copy feedback also remains enabled by default: it associates identifiers with the original answer trace without sending copied text. With split Gateway configuration, feedback reads the conversation's effective telemetry settings. Set `observability.record_answer_copies: false` in user configuration to disable copy feedback.
 
 The backend vendor catalog supplies Semantic Gateway under Other, retaining `Auto-sr` and the default endpoint; users enter an API key and choose a context window. Desktop declaration and service-readiness retries share a 30-second budget and stop when the connection context changes. Frozen macOS backends initialize native TLS before application startup and fail on invalid certificate settings.

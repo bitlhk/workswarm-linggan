@@ -21,6 +21,7 @@ import urllib3
 
 from jiuwenswarm.agents.harness.common.tools.ssl_config import get_requests_verify
 from jiuwenswarm.common.utils import env_url
+from jiuwenswarm.extensions.linggan import bocha
 
 _USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -590,7 +591,10 @@ async def run_paid_search_structured(
             errors.append(f"{name}: provider runner unavailable")
             continue
         try:
-            result = await asyncio.to_thread(runner)
+            if name == "bocha" and bocha.uses_uag_bocha():
+                result = await bocha.search_bocha(query, max_results, timeout_seconds)
+            else:
+                result = await asyncio.to_thread(runner)
         except Exception as exc:
             errors.append(f"{name}: {exc}")
             continue

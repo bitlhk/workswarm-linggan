@@ -46,6 +46,8 @@ files:
   桌面 Web 服务通过该桥接获取当前登录凭据，仅向身份允许列表中的 HTTPS 审计地址查询
   当前对话的调用回执，不把凭据交给渲染层。身份透传未启用或审计地址不在允许列表时，
   不显示审计入口；可查询但当前对话没有回执时仍返回空列表。
+- 灵感版博查检索也通过共享 UAG 客户端发送。原有博查 API Key 用于 Bearer 认证，
+  三个 UAG 身份头由桌面端提供。请求目标和失败行为见 S_02_web-retrieval 的「灵感版博查搜索」。
 - MCP SSE、Streamable HTTP、预检与显式使用 create_uag_http_client 的自定义
   Python 工具在实际发送前精确匹配 HTTPS 域名及端口。非目标移除保留身份头。
 - X-UAG-USER-IDENTITY 使用原始 Cookie 值，无 Bearer 前缀；其他认证不变。

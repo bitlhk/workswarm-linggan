@@ -5,6 +5,7 @@ type: S
 author: ShowHsiang
 author_email: xiangxiaoneng@h-partners.com
 modules:
+  - jiuwenswarm/extensions/linggan
   - jiuwenswarm/server/runtime/agent_adapter
   - jiuwenswarm/common/config_panel
   - jiuwenswarm/server/control
@@ -15,6 +16,7 @@ modules:
   - jiuwenswarm/agents/harness/common/recommendation
   - scripts
 files:
+  - jiuwenswarm/extensions/linggan/bocha.py
   - jiuwenswarm/server/runtime/agent_adapter/trusted_web_search.py
   - jiuwenswarm/server/runtime/agent_adapter/interface_deep.py
   - jiuwenswarm/server/runtime/agent_adapter/interface_code.py
@@ -87,6 +89,21 @@ files:
   改词要另扣额度，主请求无额度时不能执行备用查询；失败结果不能进入来源台账，不新增前端字段或共享总次数上限。
 - Work/Code 的 invocation 预算不覆盖遗留 `mcp_free_search` / 自定义 MCP、浏览器、付费搜索或自定义 Agent Spec；这些仍遵循各自策略。
   无关结果不会伪装成功，但代码不保证源质量、模型最终答案正确或必然结束推理。
+
+## 灵感版博查搜索
+
+- 灵感版本机运行时在 Work 和默认 Code 共用的适配器初始化期间安装博查请求补丁。
+  SDK 的 `paid_search` 和 Swarm 的 `mcp_paid_search` 共享 `jiuwenswarm/extensions/linggan/bocha.py`。
+  `BOCHA_API_KEY` 继续控制博查是否可选。SDK 的工具注册、热更新、供应商排序和其他搜索来源保持原有行为。
+- 仅向 `https://gateway.linggan.top/v1/search/bocha` 发送 POST。请求保留博查 Bearer 密钥和原查询参数，
+  使用 S_01_linggan-sso 规定的 UAG 用户、租户和 Agent 头及审计回执逻辑。每次调用重新读取密钥和登录身份。
+- 禁止重定向和直接重试博查官网。无可信网关、租户或登录身份时不发出博查请求。
+  失败不向模型暴露网关错误正文。自动选择仍可尝试其他已配置的引擎，后续请求不继承博查身份头。
+  社区版和 AgentOS 保留原有 `BOCHA_API_URL` 行为。
+- 博查的 HTTP 错误、业务错误、无效结果和超时通过 `agent_server.log` 记录地址、状态、耗时及可用的 Call ID、Trace ID。
+  错误摘要最多 1024 个字符，仅取指定错误字段或纯文本并脱敏。超过 64 KiB 的响应省略正文。
+  不记录请求头、凭据或原始请求，诊断失败不能改变工具返回值。
+- 升级 SDK 时用 `tests/unit_tests/agentserver/test_linggan_bocha.py` 检查实际工具调用和私有方法兼容性。
 
 ## 无搜索配置时的浏览器提示
 
