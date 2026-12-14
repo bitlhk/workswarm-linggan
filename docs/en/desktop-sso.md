@@ -209,7 +209,9 @@ Set `JIUWENSWARM_UAG_PARAMETER_AUDIT` before launching the desktop app and resta
 | `details` | Opt in to field actions and available counts for diagnostics |
 | `off` | Gateway outcome only |
 
-Request-only edits count as “Released” (green). In details mode, expand the card to inspect edits. Masking or partial removal shows “Security filter” (amber), even when one list was cleared but another still contains items. “All filtered” (red) requires at least one original candidate and no remaining items across all reported lists. Empty candidate sets show “No matches” (gray). Denials and failures retain their own states. The summary counts each card once.
+Request-only edits count as “Released” (green). In details mode, expand the card to inspect edits. Masking or partial removal shows “Security filter” (amber), even when one list was cleared but another still contains items.
+
+Only list counts determine whether any candidates remain. “All filtered” (red) requires at least one original candidate and no remaining items across all reported lists, even if the gateway also removed a field such as a private note. Lists that were all empty to begin with show “No matches” (gray). Denials and failures retain their own states. The summary counts each card once.
 
 ![Gateway audit badges](../images/uag-parameter-changes.png)
 

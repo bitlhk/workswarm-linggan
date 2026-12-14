@@ -100,11 +100,15 @@ for (const mode of ['status', 'details']) {
     const list = (field, beforeCount, afterCount) => ({
       field, action: beforeCount === afterCount ? 'count' : 'filter', beforeCount, afterCount,
     });
+    const remove = { field: 'privateNotes', action: 'remove' };
     const cases = [
       ['request', [list('articles', 10, 10)], undefined, '已放行'],
       ['mixed', [list('articles', 3, 0), list('images', 2, 2)], 'filtered', '安全过滤'],
       ['empty', [list('articles', 0, 0)], 'empty', '无候选结果'],
       ['removed', [list('articles', 3, 0), list('images', 2, 0)], 'blocked', '全部过滤'],
+      ['clearedWithEdit', [list('articles', 3, 0), remove], 'blocked', '全部过滤'],
+      ['emptyWithEdit', [remove, list('articles', 0, 0)], 'empty', '无候选结果'],
+      ['keptWithEdit', [list('articles', 3, 3), remove], 'modified', '安全过滤'],
       ['mask', [{ field: 'phone', action: 'mask' }], 'modified', '安全过滤'],
     ];
     const rows = cases.map(([id, output, status]) => ({
@@ -122,7 +126,7 @@ for (const mode of ['status', 'details']) {
         assert.equal(Boolean(card.querySelector('details .uag-parameter-changes')), mode === 'details');
       }
       assert.deepEqual(Array.from(document.querySelectorAll('.uag-audit-summary span'), item => item.textContent),
-        ['1 笔放行', '2 笔安全过滤', '1 笔全部过滤', '1 笔无结果']);
+        ['1 笔放行', '3 笔安全过滤', '2 笔全部过滤', '2 笔无结果']);
     });
   });
 }

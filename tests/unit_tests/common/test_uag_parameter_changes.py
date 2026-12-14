@@ -126,3 +126,23 @@ def test_summary_uses_all_result_lists_even_with_modified_input(monkeypatch, cou
     if expected:
         status["output"] = expected
     assert changes.from_response(response) == changes.project(details) == {"parameterStatus": status}
+
+
+@pytest.mark.parametrize("before,after,expected", [
+    (3, 0, "blocked"),
+    (0, 0, "empty"),
+    (3, 1, "filtered"),
+    (3, 3, "modified"),
+])
+def test_field_removal_does_not_count_as_a_result_list(monkeypatch, before, after, expected):
+    data = {"output": [
+        {"field": "articles", "action": "filter" if before > after else "count",
+         "beforeCount": before, "afterCount": after},
+        {"field": "privateNotes", "action": "remove"},
+    ]}
+    response = httpx.Response(200, headers={"X-UAG-Parameter-Changes": json.dumps(data)})
+    monkeypatch.setenv("JIUWENSWARM_UAG_PARAMETER_AUDIT", "details")
+    details = changes.from_response(response)
+    assert details == {"parameterChanges": data}
+    monkeypatch.setenv("JIUWENSWARM_UAG_PARAMETER_AUDIT", "status")
+    assert changes.from_response(response) == changes.project(details) == {"parameterStatus": {"output": expected}}

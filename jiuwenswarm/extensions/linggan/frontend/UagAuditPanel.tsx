@@ -41,10 +41,11 @@ function displayState(row: Receipt) {
   if (status === 'blocked' || status === 'empty') return status;
   if (status === 'filtered' || status === 'modified') return 'securityFilter';
 
-  // Mirror the gateway receipt summary across all result lists, regardless of request edits.
+  // Only list counts indicate whether any candidates remain after filtering.
   const output = row.parameterChanges?.output ?? [];
-  if (output.length && output.every(e => 'afterCount' in e && e.afterCount === 0)) {
-    return output.some(e => 'beforeCount' in e && e.beforeCount > 0) ? 'blocked' : 'empty';
+  const lists = output.filter((e): e is ResultCounts => e.action === 'filter' || e.action === 'count');
+  if (lists.length && lists.every(e => e.afterCount === 0)) {
+    return lists.some(e => e.beforeCount > 0) ? 'blocked' : 'empty';
   }
   return output.some(e => e.action !== 'count') ? 'securityFilter' : 'released';
 }

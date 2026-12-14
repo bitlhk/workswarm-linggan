@@ -63,10 +63,11 @@ def _summarize(data: dict) -> dict:
     if data.get("input"):
         status["input"] = "modified"
     output = data.get("output", [])
-    # A cleared list does not imply that every field in the response was removed.
-    if output and all(e["action"] in ("filter", "count") and e["afterCount"] == 0 for e in output):
-        status["output"] = "blocked" if any(e["beforeCount"] > 0 for e in output) else "empty"
-    elif any(e["action"] == "filter" for e in output):
+    # Field edits do not indicate whether any candidate list still contains results.
+    lists = [e for e in output if e["action"] in ("filter", "count")]
+    if lists and all(e["afterCount"] == 0 for e in lists):
+        status["output"] = "blocked" if any(e["beforeCount"] > 0 for e in lists) else "empty"
+    elif any(e["action"] == "filter" for e in lists):
         status["output"] = "filtered"
     elif any(e["action"] != "count" for e in output):
         status["output"] = "modified"
