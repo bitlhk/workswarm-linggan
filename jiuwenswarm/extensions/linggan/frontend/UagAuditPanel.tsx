@@ -37,23 +37,16 @@ const applicationLabel = (row: Receipt) =>
 
 function displayState(row: Receipt) {
   if (row.outcome !== 'released') return row.outcome;
-  const details = row.parameterChanges;
-  const status = row.parameterStatus;
-  const output = details?.output ?? [];
-  if (status?.output === 'blocked' || output.some(e => e.action === 'filter' && !e.afterCount)) return 'blocked';
-  const inputChanged = Boolean(status?.input || details?.input?.length);
-  const outputChanged = status?.output === 'modified' || status?.output === 'filtered' ||
-    output.some(e => e.action !== 'count');
-  if (outputChanged) return 'outputChanged';
-  if (inputChanged) return 'inputChanged';
-  if (status?.output === 'empty' || (output.length && output.every(e => e.action === 'count' && !e.beforeCount))) {
-    return 'empty';
-  }
-  return 'released';
-}
+  const status = row.parameterStatus?.output;
+  if (status === 'blocked' || status === 'empty') return status;
+  if (status === 'filtered' || status === 'modified') return 'securityFilter';
 
-function badgeKey(state: ReturnType<typeof displayState>) {
-  return state === 'inputChanged' || state === 'outputChanged' ? 'securityFilter' : state;
+  // Mirror the gateway receipt summary across all result lists, regardless of request edits.
+  const output = row.parameterChanges?.output ?? [];
+  if (output.length && output.every(e => 'afterCount' in e && e.afterCount === 0)) {
+    return output.some(e => 'beforeCount' in e && e.beforeCount > 0) ? 'blocked' : 'empty';
+  }
+  return output.some(e => e.action !== 'count') ? 'securityFilter' : 'released';
 }
 
 function validChanges(row: Partial<Receipt>): boolean {
@@ -154,8 +147,8 @@ export function UagAuditCard({ row }: { row: Receipt }) {
   const operation = <span className="uag-audit-operation" title={`${row.resourceName} · ${row.toolName}`}>
     <span>{row.resourceName}</span><strong>{row.toolName}</strong>
   </span>;
-  const Icon = state === 'released' || state === 'inputChanged' ? Check : state === 'denied' || state === 'blocked' ? ShieldAlert : AlertCircle;
-  const badge = <span className="uag-audit-outcome"><Icon size={13} aria-hidden="true" />{t(`uagAudit.outcome.${badgeKey(state)}`)}</span>;
+  const Icon = state === 'released' ? Check : state === 'denied' || state === 'blocked' ? ShieldAlert : AlertCircle;
+  const badge = <span className="uag-audit-outcome"><Icon size={13} aria-hidden="true" />{t(`uagAudit.outcome.${state}`)}</span>;
   const details = <dl>
     {receiptFields.filter(([, value]) => value).map(([name, value]) => (
       <div key={name} className="contents"><dt>{name==='agentId'?'Agent ID':t(`uagAudit.${name}`)}</dt><dd><code>{value}</code></dd></div>
@@ -164,16 +157,14 @@ export function UagAuditCard({ row }: { row: Receipt }) {
   return (
     <article data-testid="tool-panel-uag-audit-receipt" data-call-id={row.callId} data-outcome={state} className="uag-audit-card">
       {released ? (
-        <>
-          <details className="uag-audit-details uag-audit-compact">
-            <summary data-testid="tool-panel-uag-audit-receipt-details"><ChevronRight className="uag-audit-chevron" size={14} aria-hidden="true" />{app}{operation}{badge}</summary>
-            <div className="uag-audit-compact-receipt">
-              <p className="uag-audit-meta">{dateText} · {t('uagAudit.duration', { duration: row.durationMs })}</p>
-              {details}
-            </div>
-          </details>
+        <details className="uag-audit-details uag-audit-compact">
+          <summary data-testid="tool-panel-uag-audit-receipt-details"><ChevronRight className="uag-audit-chevron" size={14} aria-hidden="true" />{app}{operation}{badge}</summary>
+          <div className="uag-audit-compact-receipt">
+            <p className="uag-audit-meta">{dateText} · {t('uagAudit.duration', { duration: row.durationMs })}</p>
+            {details}
+          </div>
           <ParameterSummary row={row} />
-        </>
+        </details>
       ) : (
         <div className="uag-audit-exception">
           <div className="uag-audit-exception-heading">{app}{badge}</div>
@@ -269,7 +260,7 @@ export function UagAuditPanel({ sessionId }: { sessionId: string }) {
   const filter = applications.has(selectedApp) ? selectedApp : '';
   const visible = filter ? rows.filter(row => groupId(row) === filter) : rows;
   const counts = { released: 0, securityFilter: 0, blocked: 0, empty: 0, denied: 0, failed: 0 };
-  for (const row of visible) counts[badgeKey(displayState(row))] += 1;
+  for (const row of visible) counts[displayState(row)] += 1;
 
   return (
     <section className="uag-audit-panel" data-testid="tool-panel-uag-audit" aria-label={t('uagAudit.title')}>

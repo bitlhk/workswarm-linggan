@@ -101,3 +101,28 @@ def test_default_receipt_omits_fields_and_counts(monkeypatch):
     data["output"] = [{"action": "filter", "beforeCount": 10, "afterCount": 9}]
     assert changes.project({"parameterChanges": data}) == {
         "parameterStatus": {"input": "modified", "output": "filtered"}}
+
+
+@pytest.mark.parametrize("counts,expected", [
+    ([(3, 0), (2, 2)], "filtered"),
+    ([(3, 0), (2, 1)], "filtered"),
+    ([(3, 0), (2, 0)], "blocked"),
+    ([(3, 0), (0, 0)], "blocked"),
+    ([(0, 0), (0, 0)], "empty"),
+    ([(0, 0), (2, 2)], None),
+])
+def test_summary_uses_all_result_lists_even_with_modified_input(monkeypatch, counts, expected):
+    data = {"input": [{"field": "scope", "action": "add"}], "output": [
+        {"field": field, "action": "filter" if before > after else "count",
+         "beforeCount": before, "afterCount": after}
+        for field, (before, after) in zip(("articles", "images"), counts)
+    ]}
+    response = httpx.Response(200, headers={"X-UAG-Parameter-Changes": json.dumps(data)})
+    monkeypatch.setenv("JIUWENSWARM_UAG_PARAMETER_AUDIT", "details")
+    details = changes.from_response(response)
+    assert details == {"parameterChanges": data}
+    monkeypatch.setenv("JIUWENSWARM_UAG_PARAMETER_AUDIT", "status")
+    status = {"input": "modified"}
+    if expected:
+        status["output"] = expected
+    assert changes.from_response(response) == changes.project(details) == {"parameterStatus": status}

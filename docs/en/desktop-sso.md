@@ -209,7 +209,7 @@ Set `JIUWENSWARM_UAG_PARAMETER_AUDIT` before launching the desktop app and resta
 | `details` | Opt in to field actions and available counts for diagnostics |
 | `off` | Gateway outcome only |
 
-A green “Security filter” badge indicates a request change. An amber badge indicates a response change, including masking, even if the request also changed. The summary counts each call once. Full removal and denials stay red. Failures stay gray.
+Request-only edits count as “Released” (green). In details mode, expand the card to inspect edits. Masking or partial removal shows “Security filter” (amber), even when one list was cleared but another still contains items. “All filtered” (red) requires at least one original candidate and no remaining items across all reported lists. Empty candidate sets show “No matches” (gray). Denials and failures retain their own states. The summary counts each card once.
 
 ![Gateway audit badges](../images/uag-parameter-changes.png)
 
