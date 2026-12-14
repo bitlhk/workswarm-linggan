@@ -324,6 +324,7 @@ generated: true
 | [F_20261205_0004_session-model-mode](F_20261205_0004_session-model-mode.md) | F | 会话 Auto/Manual 选模模式持久化 | slichengsong | 无独立 D：依据 spec-home 的 specs/2026-12-02/01-auto-model-routing.md 实施，该跨仓设计未分配 D 标识。 |
 | [F_20261208_1907_linggan-0210-migration](F_20261208_1907_linggan-0210-migration.md) | F | 灵感能力迁移到 WorkSwarm 0.2.10 | EagleZhou | 无独立 D：用户在本次会话确认从指定上游提交建立独立分支，逐模块迁移、复用上游能力和测试；不建立额外审批门槛。 |
 | [F_20261209_1424_creator-edit-target](F_20261209_1424_creator-edit-target.md) | F | 插件创建 Skill 的作者归属和编辑目标准备 | EagleZhou | 无独立 D：用户在会话明确确认保留 create/update、由后台对其他作者准备副本，并要求作者 ID 和作者姓名取当前灵感登录信息；按最后确认方案实施。 |
+| [F_20261214_1926_gateway-agent-context](F_20261214_1926_gateway-agent-context.md) | F | Swarm 向语义网关传递调用 Agent 与链路上下文 | EagleZhou | 无独立 D：用户直接确认在 Swarm 的网关模型出口携带 Agent 信息，由 SR 识别和上报。 |
 
 <a id="module-jiuwenswarm-common-config_panel"></a>
 

@@ -725,6 +725,7 @@ generated: true
 | [F_20261205_0004_session-model-mode](features/F_20261205_0004_session-model-mode.md) | F | 会话 Auto/Manual 选模模式持久化 | slichengsong | 无独立 D：依据 spec-home 的 specs/2026-12-02/01-auto-model-routing.md 实施，该跨仓设计未分配 D 标识。 |
 | [F_20261208_1907_linggan-0210-migration](features/F_20261208_1907_linggan-0210-migration.md) | F | 灵感能力迁移到 WorkSwarm 0.2.10 | EagleZhou | 无独立 D：用户在本次会话确认从指定上游提交建立独立分支，逐模块迁移、复用上游能力和测试；不建立额外审批门槛。 |
 | [F_20261209_1424_creator-edit-target](features/F_20261209_1424_creator-edit-target.md) | F | 插件创建 Skill 的作者归属和编辑目标准备 | EagleZhou | 无独立 D：用户在会话明确确认保留 create/update、由后台对其他作者准备副本，并要求作者 ID 和作者姓名取当前灵感登录信息；按最后确认方案实施。 |
+| [F_20261214_1926_gateway-agent-context](features/F_20261214_1926_gateway-agent-context.md) | F | Swarm 向语义网关传递调用 Agent 与链路上下文 | EagleZhou | 无独立 D：用户直接确认在 Swarm 的网关模型出口携带 Agent 信息，由 SR 识别和上报。 |
 | [B_20261103_1636_builtin-catalog-upgrade](bugfix/jiuwenswarm/server/runtime/skill/builtin-catalog-upgrade.md) | B | 旧内置技能未归一与应用市场入口不明显 | kdgmpw | [D-20261103-1123-builtin-skill-catalog](designs/active/D-20261103-1123-builtin-skill-catalog/design.md) |
 | [B_20261112_1716_affinity-status-read](bugfix/jiuwenswarm/server/control/B_20261112_1716_affinity-status-read.md) | B | 控制面遗漏亲和状态导致开关与说明不一致 | MengHan18 | 无独立 D：修复 F_20261110_2026_affinity-settings 的读入口遗漏及用户反馈的开启交互。 |
 | [B_20261112_2025_permission-profile-refresh](bugfix/jiuwenswarm/server/B_20261112_2025_permission-profile-refresh.md) | B | 刷新后智能审批档位错误回显为默认权限 | nypdmax | 无独立 D：补齐既有 config.get/config.set 权限档位回显契约，无独立设计；审批决策与持久化格式不变。 |

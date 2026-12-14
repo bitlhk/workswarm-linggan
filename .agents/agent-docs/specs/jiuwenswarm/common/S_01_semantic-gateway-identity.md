@@ -26,3 +26,11 @@ files:
 在该客户端上发送前先移除既有 X-Employee-Id，网关目标使用当前身份覆盖；缺少有效身份则中止发送并提示登录。目标检查限定 HTTPS、主机、有效端口和路径段，重定向离开该范围后不转发此请求头。API Key Authorization 与其他请求头保留。其他模型客户端不挂载此钩子。
 
 本契约适用于当前 OpenAI Chat Completions 路径；不声明额外的 Responses 或第三方协议适配。真实外部网关是否接受该身份由网关实现决定。
+
+## 调用 Agent 与任务关联
+
+网关请求钩子在认证成功后设置 `X-SR-Client-Type: swarm`。按当前 SDK 上下文读取 `gen_ai.agent.name`、`gen_ai.agent.id` 和 `openjiuwen.turn.id`，分别发送 `X-SR-Agent-Name`、`X-SR-Agent-Id`、`X-SR-Turn-Id`。名称和 ID 为可打印字符，原值最多 128 个 UTF-8 字节，去除首尾空格后按 UTF-8 百分号编码，接收端只解码一次。Turn ID 限 1 至 128 位字母、数字、下划线、点、冒号或短横线。
+
+优先使用当前 Agent，模型调用上下文可以补充缺失字段。仅在已有当前调用 ID 和有效模型 Span 时附加 W3C `traceparent`。不会启动新模型调用或新 Span。各字段可独立缺省，缺失时不得猜测调用者。发送前清除这些头的预设值及重定向携带值，非目标地址不发送。未开启观测且无上下文时只能自报 Swarm 渠道。
+
+上述字段仅为调用方声明，不能作为认证或访问控制依据。SR 需在已鉴权的入口校验并消费，不得转发给下游模型厂商。Agent-Ops 只使用能和 Swarm 模型调用精确匹配的上游链路做 Turn 归属。跨服务接收有待对端联调。

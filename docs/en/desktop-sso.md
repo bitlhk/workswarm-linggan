@@ -176,6 +176,8 @@ Trace export, runtime plugin/connector versions and tool ownership remain availa
 
 The backend vendor catalog supplies Semantic Gateway under Other, retaining `Auto-sr` and the default endpoint; users enter an API key and choose a context window. Desktop declaration and service-readiness retries share a 30-second budget and stop when the connection context changes. Frozen macOS backends initialize native TLS before application startup and fail on invalid certificate settings.
 
+Swarm identifies the calling application on signed-in requests to the fixed Semantic Gateway. When available, it includes the calling agent's name and ID, the Turn ID and the existing model call's trace context. This adds no model calls. Missing telemetry does not block conversations. Redirects outside the gateway remove these fields.
+
 For models using the fixed Semantic Gateway HTTPS endpoint, reading or saving configuration defaults a missing `verify_ssl` to `false`, aligning the connection test with conversations. Explicit values are preserved. This temporary setting retains HTTPS encryption but skips server certificate identity verification. Set `verify_ssl: true` explicitly after fixing certificate trust. Other model endpoints, Linggan sign-in and MCP are unaffected.
 
 ## Bundled workbench integration

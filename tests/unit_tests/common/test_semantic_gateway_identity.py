@@ -1,5 +1,7 @@
+import asyncio
 import json
 import ssl
+from urllib.parse import unquote
 
 import httpx
 import pytest
@@ -38,6 +40,8 @@ async def test_gateway_identity_is_current_preserves_auth_and_strips_on_redirect
     assert received[2]["x-employee-id"] == "43"
     assert "x-employee-id" not in received[1]
     assert "x-employee-id" not in received[3]
+    assert received[0]["x-sr-client-type"] == "swarm"
+    assert all(k.lower() not in received[1] for k in gateway._CONTEXT_HEADERS)
 
 
 @pytest.mark.asyncio
@@ -56,6 +60,90 @@ async def test_other_destinations_do_not_request_identity(monkeypatch, url):
     request = httpx.Request("POST", url, headers={"X-Employee-Id": "stale"})
     await gateway.inject_semantic_gateway_identity(request)
     assert "X-Employee-Id" not in request.headers
+
+
+@pytest.mark.asyncio
+async def test_concurrent_agent_context_and_optional_llm_parent(monkeypatch):
+    from openjiuwen.core.foundation.llm.call_scope import LlmCallScope
+    from openjiuwen.extensions.observability import span_context
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.trace import get_current_span, set_span_in_context
+    from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+    async def identity():
+        await asyncio.sleep(0)
+        return "42"
+
+    monkeypatch.setattr(gateway, "get_linggan_account_id", identity)
+    tracker = span_context.ActiveSpanTracker()
+    monkeypatch.setattr(span_context, "get_active_span_tracker", lambda: tracker)
+    provider = TracerProvider(shutdown_on_exit=False)
+    tracer = provider.get_tracer("test")
+
+    async def send(name, turn, with_model):
+        agent = tracer.start_span("agent", attributes={
+            "gen_ai.agent.name": name, "gen_ai.agent.id": turn + "-agent", "openjiuwen.turn.id": turn,
+        })
+        previous = span_context.get_current_agent_span()
+        span_context.set_current_agent_span(agent)
+        model = None
+        try:
+            with LlmCallScope() as scope:
+                if with_model:
+                    model = tracer.start_span("llm.call", context=set_span_in_context(agent))
+                    tracker.register_llm_span(scope.call_id, model)
+                request = httpx.Request("POST", str(gateway._GATEWAY_BASE) + "/chat/completions",
+                                        headers={key: "stale" for key in gateway._CONTEXT_HEADERS})
+                await gateway.inject_semantic_gateway_identity(request)
+                headers = request.headers
+                assert unquote(headers["X-SR-Agent-Name"]) == name
+                assert headers["X-SR-Agent-Id"] == turn + "-agent"
+                assert headers["X-SR-Turn-Id"] == turn
+                if model:
+                    context = model.get_span_context()
+                    received = get_current_span(TraceContextTextMapPropagator().extract(headers)).get_span_context()
+                    assert received.trace_id == context.trace_id
+                    assert received.span_id == context.span_id
+                    assert received.trace_flags == context.trace_flags
+                else:
+                    assert "traceparent" not in headers
+                request.url = httpx.URL("https://other.example/chat/completions")
+                await gateway.inject_semantic_gateway_identity(request)
+                assert all(key not in headers for key in gateway._CONTEXT_HEADERS)
+        finally:
+            span_context.set_current_agent_span(previous)
+            if model:
+                model.end()
+            agent.end()
+
+    try:
+        await asyncio.gather(send("财务 / 分析+%", "turn-a", True), send("reviewer", "turn-b", False))
+    finally:
+        provider.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_invalid_agent_fields_never_reuse_custom_headers(monkeypatch):
+    from openjiuwen.extensions.observability import span_context
+
+    class Agent:
+        attributes = {"gen_ai.agent.name":"bad\r\nX: 1", "gen_ai.agent.id":"a" * 129,
+                      "openjiuwen.turn.id":"bad value"}
+
+        @staticmethod
+        def is_recording():
+            return True
+
+    async def identity():
+        return "42"
+
+    monkeypatch.setattr(gateway, "get_linggan_account_id", identity)
+    monkeypatch.setattr(span_context, "get_current_agent_span", lambda: Agent())
+    request = httpx.Request("POST", str(gateway._GATEWAY_BASE) + "/chat/completions",
+                            headers={key:"stale" for key in gateway._CONTEXT_HEADERS})
+    await gateway.inject_semantic_gateway_identity(request)
+    assert request.headers["X-SR-Client-Type"] == "swarm"
+    assert all(key not in request.headers for key in gateway._CONTEXT_HEADERS if key != "X-SR-Client-Type")
 
 
 @pytest.mark.asyncio
