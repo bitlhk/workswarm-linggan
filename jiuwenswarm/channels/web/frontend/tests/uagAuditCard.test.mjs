@@ -118,7 +118,7 @@ test('input edits do not depend on output counts or a search resource', () => {
   ] } };
   assert.ok(isReceipt(row));
   const html = render(row);
-  assert.match(html, /data-outcome="modified"/);
+  assert.match(html, /data-outcome="inputChanged".*修改输入/);
   for (const text of ['输入参数', '修改', 'page.limit', '移除', 'customer.email', '新增', 'region', '脱敏']) {
     assert.ok(html.includes(text));
   }
@@ -132,7 +132,8 @@ test('input and output changes stay separate and refusal takes priority', () => 
   };
   const html = render({ outcome: 'released', parameterChanges });
   assert.match(html, /输入参数.*scope.*输出参数.*contacts.*过滤 3 条/);
-  assert.match(html, /部分过滤/);
+  assert.match(html, /修改输入和输出/);
+  assert.doesNotMatch(html, /部分过滤/);
   assert.match(html, /V4/);
   for (const outcome of ['failed', 'denied']) {
     const denied = render({ outcome, parameterChanges });
@@ -143,7 +144,7 @@ test('input and output changes stay separate and refusal takes priority', () => 
 
 test('unchanged counts, filtering, blocked and empty remain distinct', () => {
   for (const [beforeCount, afterCount, state] of [
-    [5, 5, 'released'], [5, 3, 'filtered'], [5, 0, 'blocked'], [0, 0, 'empty'],
+    [5, 5, 'released'], [5, 3, 'outputChanged'], [5, 0, 'blocked'], [0, 0, 'empty'],
   ]) {
     const output = [{ action: beforeCount === afterCount ? 'count' : 'filter', beforeCount, afterCount }];
     const row = { ...base, outcome: 'released', parameterChanges: { output } };
@@ -158,6 +159,28 @@ test('unchanged counts, filtering, blocked and empty remain distinct', () => {
 
 test('status only shows direction without details', () => {
   const html = render({ outcome: 'released', parameterStatus: { input: 'modified', output: 'filtered' } });
-  assert.match(html, /输入参数.*已修改.*输出参数.*部分过滤/);
+  assert.match(html, /修改输入和输出/);
   assert.doesNotMatch(html, /原有|返回|<code>scope/);
+});
+
+test('the badge follows the changed direction even when the response includes counts', () => {
+  const input = [{ action: 'add', field: 'scope' }];
+  const output = [{ action: 'count', beforeCount: 5, afterCount: 5 }];
+  const html = render({ outcome: 'released', parameterChanges: { input, output } });
+  assert.match(html, /修改输入/);
+  assert.doesNotMatch(html, /修改输出|修改输入和输出/);
+  const mask = [{ action: 'mask', field: 'phone' }];
+  assert.match(render({ outcome: 'released', parameterChanges: { output: mask } }), /修改输出.*phone/);
+  for (const [parameterStatus, label] of [
+    [{ input: 'modified' }, '修改输入'],
+    [{ output: 'filtered' }, '修改输出'],
+    [{ output: 'modified' }, '修改输出'],
+    [{ input: 'modified', output: 'modified' }, '修改输入和输出'],
+  ]) {
+    const card = render({ outcome: 'released', parameterStatus });
+    assert.ok(card.includes(label));
+    assert.doesNotMatch(card, /部分过滤|输入参数|输出参数/);
+  }
+  const blocked = render({ outcome: 'released', parameterStatus: { input: 'modified', output: 'blocked' } });
+  assert.match(blocked, /data-outcome="blocked".*全部过滤.*修改输入/);
 });

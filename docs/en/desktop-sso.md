@@ -209,8 +209,8 @@ Set `JIUWENSWARM_UAG_PARAMETER_AUDIT` before launching the desktop app and resta
 | `status` | Direction and status only. New records omit field names, revision and counts |
 | `off` | Gateway outcome only |
 
-For example, adding a scope and changing pageSize produces two input entries. No output change needs to be reported. Partial filtering is amber. Denials and failures take priority.
+For example, adding a scope and changing pageSize produces two input entries. Amber badges identify changes to the input, output, or both. Each call counts once. Output details show how many items were removed. Removing all items remains red. Denials and failures take priority.
 
-![Example receipts for two resources](../images/uag-parameter-changes.png)
+![Examples of input, output and combined changes](../images/uag-parameter-changes.png)
 
 Trusted gateways provide `X-UAG-Parameter-Changes`. The client correlates conversation and call IDs and retains only validated field names, actions and optional numeric metadata, never parameter values. A legacy `X-UAG-Source-Filter` header describes output counts only. Legacy `JIUWENSWARM_UAG_FILTER_AUDIT=counts` maps to details. Reducing visibility does not delete historical records.

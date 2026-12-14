@@ -8428,19 +8428,21 @@
       "released": "{{count}} 笔放行",
       "denied": "{{count}} 笔拦截",
       "failed": "{{count}} 笔失败",
-      "filtered": "{{count}} 笔部分过滤",
       "blocked": "{{count}} 笔全部过滤",
       "empty": "{{count}} 笔无结果",
-      "modified": "{{count}} 笔修改"
+      "inputChanged": "修改输入 {{count}} 笔",
+      "outputChanged": "修改输出 {{count}} 笔",
+      "bothChanged": "修改输入和输出 {{count}} 笔"
     },
     "outcome": {
       "released": "已放行",
       "denied": "已拦截",
       "failed": "调用失败",
-      "filtered": "部分过滤",
       "blocked": "全部过滤",
       "empty": "无候选结果",
-      "modified": "已修改"
+      "inputChanged": "修改输入",
+      "outputChanged": "修改输出",
+      "bothChanged": "修改输入和输出"
     },
     "duration": "{{duration}} 毫秒",
     "details": "调用详情",

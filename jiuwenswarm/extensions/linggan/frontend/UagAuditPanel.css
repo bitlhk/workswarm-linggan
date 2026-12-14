@@ -19,7 +19,7 @@
 
 .uag-audit-panel [data-outcome='released'] { --audit-state: var(--color-feedback-success); --audit-tint: var(--color-feedback-success-subtle); }
 .uag-audit-panel :is([data-outcome='blocked'], [data-outcome='denied']) { --audit-state: var(--color-feedback-danger); --audit-tint: var(--color-feedback-danger-subtle); --audit-border: var(--color-border-danger); }
-.uag-audit-panel :is([data-outcome='modified'], [data-outcome='filtered']) { --audit-state: var(--color-feedback-warning); --audit-tint: var(--color-feedback-warning-subtle); --audit-border: var(--color-border-warning); }
+.uag-audit-panel :is([data-outcome='inputChanged'], [data-outcome='outputChanged'], [data-outcome='bothChanged']) { --audit-state: var(--color-feedback-warning); --audit-tint: var(--color-feedback-warning-subtle); --audit-border: var(--color-border-warning); }
 .uag-audit-summary span { color: var(--audit-state); }
 .uag-audit-summary span[data-outcome='released'] { color: var(--color-text-secondary); }
 .uag-audit-summary span:not([data-outcome='released']) { font-weight: 650; }

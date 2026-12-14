@@ -8429,19 +8429,21 @@
       "released": "{{count}} released",
       "denied": "{{count}} denied",
       "failed": "{{count}} failed",
-      "filtered": "{{count}} partially filtered",
       "blocked": "{{count}} all filtered",
       "empty": "{{count}} empty",
-      "modified": "{{count}} modified"
+      "inputChanged": "{{count}} input modified",
+      "outputChanged": "{{count}} output modified",
+      "bothChanged": "{{count}} input and output modified"
     },
     "outcome": {
       "released": "Released",
       "denied": "Denied",
       "failed": "Failed",
-      "filtered": "Partially filtered",
       "blocked": "All filtered",
       "empty": "No matches",
-      "modified": "Modified"
+      "inputChanged": "Input modified",
+      "outputChanged": "Output modified",
+      "bothChanged": "Input and output modified"
     },
     "duration": "{{duration}} ms",
     "details": "Call details",
