@@ -199,16 +199,18 @@ Loaded plugin and bound connector names and package versions are recorded in Tra
 
 Versions are pinned at load/binding time; disk updates do not rewrite running instances or old history. Unchanged equipment reuses its snapshot. This internal runtime capability ships with the application and requires no additional user plugin; it is not listed under My Extensions and does not include centralized RSI.
 
-## Gateway filter indicators
+## Gateway parameter changes
 
-Set `JIUWENSWARM_UAG_FILTER_AUDIT` before starting the desktop app and restart after changing it. This setting affects local presentation only. Gateway enforcement and mandatory audit remain active.
+Set `JIUWENSWARM_UAG_PARAMETER_AUDIT` before launching the desktop app and restart after changes. This setting affects local receipt display only. Gateway permissions, policy enforcement and mandatory audit remain active.
 
-| Value | Conversation audit panel |
+| Setting | Conversation audit panel |
 |---|---|
-| `counts` (default) | Revision, candidates, removed and returned counts |
-| `status` | Badge only, with no counts stored for new receipts |
-| `off` | Original gateway outcome only |
+| `details` (default) | Added, changed, removed or masked fields by direction and optional result counts |
+| `status` | Direction and status only. New records omit field names, revision and counts |
+| `off` | Gateway outcome only |
 
-Trusted gateway responses may provide revision, enabled, candidates and returned via `X-UAG-Source-Filter`. Metadata is matched by conversation and call ID. Partial filtering is amber, full filtering red. Empty results and failures have distinct labels. Missing or invalid metadata leaves the original receipt intact. Reducing visibility does not delete historical records.
+For example, adding a scope and changing pageSize produces two input entries. No output change needs to be reported. Partial filtering is amber. Denials and failures take priority.
 
-![Partial filtering example](../images/uag-filter-3.png)
+![Example receipts for two resources](../images/uag-parameter-changes.png)
+
+Trusted gateways provide `X-UAG-Parameter-Changes`. The client correlates conversation and call IDs and retains only validated field names, actions and optional numeric metadata, never parameter values. A legacy `X-UAG-Source-Filter` header describes output counts only. Legacy `JIUWENSWARM_UAG_FILTER_AUDIT=counts` maps to details. Reducing visibility does not delete historical records.

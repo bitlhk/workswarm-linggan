@@ -8431,7 +8431,8 @@
       "failed": "{{count}} failed",
       "filtered": "{{count}} partially filtered",
       "blocked": "{{count}} all filtered",
-      "empty": "{{count}} empty"
+      "empty": "{{count}} empty",
+      "modified": "{{count}} modified"
     },
     "outcome": {
       "released": "Released",
@@ -8439,7 +8440,8 @@
       "failed": "Failed",
       "filtered": "Partially filtered",
       "blocked": "All filtered",
-      "empty": "No matches"
+      "empty": "No matches",
+      "modified": "Modified"
     },
     "duration": "{{duration}} ms",
     "details": "Call details",
@@ -8460,7 +8462,15 @@
     "appId": "Application ID",
     "phase": "Phase",
     "reason": "Reason code",
-    "sourceOn": "V{{revision}} · Filter on · {{candidates}} candidates, {{removed}} removed, {{returned}} returned",
-    "sourceOff": "V{{revision}} · Filter off · {{candidates}} candidates, {{removed}} removed, {{returned}} returned"
+    "parameters": {
+      "input": "Input",
+      "output": "Output",
+      "add": "Added",
+      "replace": "Changed",
+      "remove": "Removed",
+      "mask": "Masked",
+      "filter": "{{before}} original, {{removed}} filtered out, {{after}} returned",
+      "count": "{{after}} returned, none filtered out"
+    }
   }
 }

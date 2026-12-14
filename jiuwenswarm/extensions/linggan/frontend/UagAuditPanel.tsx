@@ -4,6 +4,11 @@ import { AlertCircle, Check, ChevronRight, ShieldAlert } from 'lucide-react';
 import './UagAuditPanel.css';
 
 type Outcome = 'released' | 'denied' | 'failed';
+type ParameterEdit = { field: string; action: 'add' | 'replace' | 'remove' | 'mask' };
+type ResultCounts = { field?: string; action: 'filter' | 'count'; beforeCount: number; afterCount: number };
+type ParameterChanges = { revision?: number; input?: ParameterEdit[]; output?: (ParameterEdit | ResultCounts)[] };
+type ParameterStatus = { input?: 'modified'; output?: 'modified' | 'filtered' | 'blocked' | 'empty' };
+
 export type Receipt = {
   callId: string;
   traceId: string;
@@ -18,8 +23,8 @@ export type Receipt = {
   reasonCode?: string | null;
   occurredAt: string;
   durationMs: number;
-  filterStatus?: 'filtered' | 'blocked' | 'empty';
-  sourceFilter?: { revision: number; enabled: boolean; candidates: number; returned: number };
+  parameterChanges?: ParameterChanges;
+  parameterStatus?: ParameterStatus;
 };
 
 type PanelData = { sessionId: string; rows: Receipt[]; status: 'loading' | 'empty' | 'unavailable' };
@@ -31,26 +36,91 @@ const applicationLabel = (row: Receipt) =>
     : row.agentName?.trim() ? `${row.appName} / ${row.agentName}` : (row.appName ?? '');
 
 function displayState(row: Receipt) {
-  const filter = row.sourceFilter;
   if (row.outcome !== 'released') return row.outcome;
-  if (!filter) return row.filterStatus ?? row.outcome;
-  if (!filter.candidates) return 'empty';
-  if (!filter.returned) return 'blocked';
-  return filter.returned < filter.candidates ? 'filtered' : 'released';
+  const details = row.parameterChanges;
+  const status = row.parameterStatus;
+  const output = details?.output ?? [];
+  if (status?.output === 'blocked' || output.some(e => e.action === 'filter' && !e.afterCount)) return 'blocked';
+  if (status?.output === 'filtered' || output.some(e => e.action === 'filter')) return 'filtered';
+  if (status?.input || status?.output === 'modified' || details?.input?.length || output.some(e => e.action !== 'count')) {
+    return 'modified';
+  }
+  if (status?.output === 'empty' || (output.length && output.every(e => e.action === 'count' && !e.beforeCount))) {
+    return 'empty';
+  }
+  return 'released';
 }
 
-function validSourceFilter(filter: Receipt['sourceFilter']): boolean {
-  if (filter === undefined) return true;
-  if (!filter || typeof filter.enabled !== 'boolean') return false;
-  const { revision, candidates, returned } = filter;
-  return [revision, candidates, returned].every(Number.isSafeInteger) && revision > 0 &&
-    candidates >= returned && returned >= 0 && (filter.enabled || candidates === returned);
+function validChanges(row: Partial<Receipt>): boolean {
+  const status = row.parameterStatus;
+  const changes = row.parameterChanges;
+  if (status !== undefined) {
+    return !!status && typeof status === 'object' && changes === undefined &&
+      (status.input === undefined || status.input === 'modified') &&
+      (status.output === undefined || ['modified', 'filtered', 'blocked', 'empty'].includes(status.output));
+  }
+  if (changes === undefined) return true;
+  if (!changes || typeof changes !== 'object' || Array.isArray(changes)) return false;
+  if (changes.revision !== undefined && (!Number.isSafeInteger(changes.revision) || changes.revision <= 0)) return false;
+  return (['input', 'output'] as const).every(direction => {
+    const edits = changes[direction];
+    if (edits === undefined) return true;
+    return Array.isArray(edits) && edits.length <= 16 && edits.every((edit: ParameterEdit | ResultCounts) => {
+      if (!edit || typeof edit !== 'object') return false;
+      const field = edit.field;
+      if (field !== undefined && (typeof field !== 'string' || field.length > 96 ||
+        !/^[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*$/.test(field))) return false;
+      if (edit.action === 'filter' || edit.action === 'count') {
+        const { beforeCount, afterCount } = edit;
+        return direction === 'output' && Number.isSafeInteger(beforeCount) && Number.isSafeInteger(afterCount) &&
+          afterCount >= 0 && beforeCount >= afterCount && (edit.action === 'filter') === (beforeCount > afterCount);
+      }
+      return !!field && ['add', 'replace', 'remove', 'mask'].includes(edit.action);
+    });
+  });
+}
+
+function ParameterSummary({ row }: { row: Receipt }) {
+  const { t } = useTranslation();
+  const details = row.parameterChanges;
+  const status = row.parameterStatus;
+  if (row.outcome !== 'released' || (!details && !status)) return null;
+  return (
+    <div className="uag-parameter-changes">
+      {details?.revision && <span className="uag-policy-version">V{details.revision}</span>}
+      {(['input', 'output'] as const).map(direction => {
+        const edits = details?.[direction];
+        if (!edits?.length && !status?.[direction]) return null;
+        return (
+          <div key={direction} data-direction={direction}>
+            <strong>{t('uagAudit.parameters.' + direction)}</strong>
+            <div>
+              {edits?.map((edit, index) => (
+                <div key={index}>
+                  {edit.action === 'filter' || edit.action === 'count' ? (
+                    <>
+                      {edit.field && <code>{edit.field} </code>}
+                      {t('uagAudit.parameters.' + edit.action, {
+                        before: edit.beforeCount, after: edit.afterCount, removed: edit.beforeCount - edit.afterCount,
+                      })}
+                    </>
+                  ) : (
+                    <>{t('uagAudit.parameters.' + edit.action)} <code>{edit.field}</code></>
+                  )}
+                </div>
+              ))}
+              {status?.[direction] && t('uagAudit.outcome.' + status[direction])}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 export function UagAuditCard({ row }: { row: Receipt }) {
   const { t, i18n } = useTranslation();
   const state = displayState(row);
-  const filter = row.outcome === 'released' ? row.sourceFilter : undefined;
   const released = row.outcome === 'released';
   const time = new Date(row.occurredAt);
   const dateText = Number.isFinite(time.getTime())
@@ -90,20 +160,17 @@ export function UagAuditCard({ row }: { row: Receipt }) {
   </dl>;
   return (
     <article data-testid="tool-panel-uag-audit-receipt" data-call-id={row.callId} data-outcome={state} className="uag-audit-card">
-      {filter && <p data-testid="tool-panel-uag-audit-source-counts" className="uag-audit-meta">
-        {t(filter.enabled ? 'uagAudit.sourceOn' : 'uagAudit.sourceOff', {
-          revision: filter.revision, candidates: filter.candidates,
-          removed: filter.candidates - filter.returned, returned: filter.returned,
-        })}
-      </p>}
       {released ? (
-        <details className="uag-audit-details uag-audit-compact">
-          <summary data-testid="tool-panel-uag-audit-receipt-details"><ChevronRight className="uag-audit-chevron" size={14} aria-hidden="true" />{app}{operation}{badge}</summary>
-          <div className="uag-audit-compact-receipt">
-            <p className="uag-audit-meta">{dateText} · {t('uagAudit.duration', { duration: row.durationMs })}</p>
-            {details}
-          </div>
-        </details>
+        <>
+          <details className="uag-audit-details uag-audit-compact">
+            <summary data-testid="tool-panel-uag-audit-receipt-details"><ChevronRight className="uag-audit-chevron" size={14} aria-hidden="true" />{app}{operation}{badge}</summary>
+            <div className="uag-audit-compact-receipt">
+              <p className="uag-audit-meta">{dateText} · {t('uagAudit.duration', { duration: row.durationMs })}</p>
+              {details}
+            </div>
+          </details>
+          <ParameterSummary row={row} />
+        </>
       ) : (
         <div className="uag-audit-exception">
           <div className="uag-audit-exception-heading">{app}{badge}</div>
@@ -143,8 +210,7 @@ export function isReceipt(value: unknown): value is Receipt {
   const workbench = typeof row.agentId === 'string' && row.agentId.length <= 32
     && /^[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*$/.test(row.agentId) && row.appId == null && row.appName == null;
   const application = row.agentId == null && typeof row.appId === 'string' && row.appId && typeof row.appName === 'string';
-  return Boolean((row.filterStatus === undefined || ['filtered', 'blocked', 'empty'].includes(row.filterStatus)) &&
-    validSourceFilter(row.sourceFilter) && typeof row.callId === 'string' && row.callId && (workbench || application) &&
+  return Boolean(validChanges(row) && typeof row.callId === 'string' && row.callId && (workbench || application) &&
     typeof row.resourceName === 'string' && typeof row.toolName === 'string' &&
     typeof row.traceId === 'string' && typeof row.occurredAt === 'string' && typeof row.durationMs === 'number' &&
     (row.agentName == null || typeof row.agentName === 'string') &&
@@ -199,7 +265,7 @@ export function UagAuditPanel({ sessionId }: { sessionId: string }) {
   }
   const filter = applications.has(selectedApp) ? selectedApp : '';
   const visible = filter ? rows.filter(row => groupId(row) === filter) : rows;
-  const counts = { released: 0, filtered: 0, blocked: 0, empty: 0, denied: 0, failed: 0 };
+  const counts = { released: 0, modified: 0, filtered: 0, blocked: 0, empty: 0, denied: 0, failed: 0 };
   for (const row of visible) counts[displayState(row)] += 1;
 
   return (
@@ -219,7 +285,7 @@ export function UagAuditPanel({ sessionId }: { sessionId: string }) {
         )}
         {visible.length > 0 && (
           <div className="uag-audit-summary">
-            {(['released', 'filtered', 'blocked', 'empty', 'denied', 'failed'] as const).filter(outcome => counts[outcome] > 0).map(outcome => (
+            {(['released', 'modified', 'filtered', 'blocked', 'empty', 'denied', 'failed'] as const).filter(outcome => counts[outcome] > 0).map(outcome => (
               <span key={outcome} data-outcome={outcome}>{t(`uagAudit.count.${outcome}`, { count: counts[outcome] })}</span>
             ))}
           </div>

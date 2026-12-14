@@ -8430,7 +8430,8 @@
       "failed": "{{count}} 笔失败",
       "filtered": "{{count}} 笔部分过滤",
       "blocked": "{{count}} 笔全部过滤",
-      "empty": "{{count}} 笔无结果"
+      "empty": "{{count}} 笔无结果",
+      "modified": "{{count}} 笔修改"
     },
     "outcome": {
       "released": "已放行",
@@ -8438,7 +8439,8 @@
       "failed": "调用失败",
       "filtered": "部分过滤",
       "blocked": "全部过滤",
-      "empty": "无候选结果"
+      "empty": "无候选结果",
+      "modified": "已修改"
     },
     "duration": "{{duration}} 毫秒",
     "details": "调用详情",
@@ -8459,7 +8461,15 @@
     "appId": "应用 ID",
     "phase": "处理阶段",
     "reason": "原因代码",
-    "sourceOn": "V{{revision}} · 已开启过滤 · 候选 {{candidates}} 条，过滤 {{removed}} 条，返回 {{returned}} 条",
-    "sourceOff": "V{{revision}} · 未开启过滤 · 候选 {{candidates}} 条，过滤 {{removed}} 条，返回 {{returned}} 条"
+    "parameters": {
+      "input": "输入参数",
+      "output": "输出参数",
+      "add": "新增",
+      "replace": "修改",
+      "remove": "移除",
+      "mask": "脱敏",
+      "filter": "原有 {{before}} 条，过滤 {{removed}} 条，返回 {{after}} 条",
+      "count": "返回 {{after}} 条，未过滤"
+    }
   }
 }

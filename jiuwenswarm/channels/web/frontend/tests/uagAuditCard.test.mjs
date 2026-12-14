@@ -111,26 +111,53 @@ test('exception details retain duration and known reasons use distinct localized
 });
 process.on('exit', () => { unlinkSync(outfile); rmdirSync(temp); });
 
-test('source filter is distinct from upstream errors and zero candidates', () => {
-  for (const [candidates, returned, status, text] of [
-    [5, 5, 'released', '已放行'], [5, 3, 'filtered', '部分过滤'],
-    [5, 0, 'blocked', '全部过滤'], [0, 0, 'empty', '无候选结果'],
-  ]) {
-    const row = { ...base, outcome: 'released', sourceFilter: { revision: 7, enabled: true, candidates, returned } };
-    assert.ok(isReceipt(row));
-    const html = render(row);
-    assert.ok(html.includes('data-outcome="' + status + '"'));
-    assert.ok(html.includes(text) && html.includes('V7') && html.includes('过滤 ' + (candidates - returned) + ' 条'));
+test('input edits do not depend on output counts or a search resource', () => {
+  const row = { ...base, outcome: 'released', parameterChanges: { input: [
+    { action: 'replace', field: 'page.limit' }, { action: 'remove', field: 'customer.email' },
+    { action: 'add', field: 'region' }, { action: 'mask', field: 'owner' },
+  ] } };
+  assert.ok(isReceipt(row));
+  const html = render(row);
+  assert.match(html, /data-outcome="modified"/);
+  for (const text of ['输入参数', '修改', 'page.limit', '移除', 'customer.email', '新增', 'region', '脱敏']) {
+    assert.ok(html.includes(text));
   }
-  const invalid = {revision:1,enabled:true,candidates:1,returned:2};
-  assert.equal(isReceipt({...base,outcome:'released',sourceFilter:invalid}),false);
-  assert.equal(isReceipt({...base,outcome:'released',sourceFilter:{...invalid,enabled:false,returned:0}}),false);
-  assert.match(render({ outcome:'failed' }),/data-outcome="failed"/);
+  assert.doesNotMatch(html, /输出参数|过滤/);
 });
 
-test('status only preserves partial filtering without exposing counts', () => {
-  const html = render({ ...base, outcome: 'released', filterStatus: 'filtered' });
+test('input and output changes stay separate and refusal takes priority', () => {
+  const parameterChanges = {
+    revision: 4, input: [{ field: 'scope', action: 'add' }],
+    output: [{ field: 'contacts', action: 'filter', beforeCount: 8, afterCount: 5 }],
+  };
+  const html = render({ outcome: 'released', parameterChanges });
+  assert.match(html, /输入参数.*scope.*输出参数.*contacts.*过滤 3 条/);
   assert.match(html, /部分过滤/);
-  assert.doesNotMatch(html, /source-counts/);
-  assert.match(render({ ...base, outcome: 'denied', filterStatus: 'filtered' }), /data-outcome="denied"/);
+  assert.match(html, /V4/);
+  for (const outcome of ['failed', 'denied']) {
+    const denied = render({ outcome, parameterChanges });
+    assert.ok(denied.includes('data-outcome="' + outcome + '"'));
+    assert.doesNotMatch(denied, /输入参数|输出参数|scope/);
+  }
+});
+
+test('unchanged counts, filtering, blocked and empty remain distinct', () => {
+  for (const [beforeCount, afterCount, state] of [
+    [5, 5, 'released'], [5, 3, 'filtered'], [5, 0, 'blocked'], [0, 0, 'empty'],
+  ]) {
+    const output = [{ action: beforeCount === afterCount ? 'count' : 'filter', beforeCount, afterCount }];
+    const row = { ...base, outcome: 'released', parameterChanges: { output } };
+    assert.ok(isReceipt(row));
+    const html = render(row);
+    assert.ok(html.includes('data-outcome="' + state + '"'));
+    assert.doesNotMatch(html, /输入参数/);
+  }
+  const invalid = { output: [{ action: 'filter', beforeCount: 1, afterCount: 2 }] };
+  assert.equal(isReceipt({ ...base, outcome: 'released', parameterChanges: invalid }), false);
+});
+
+test('status only shows direction without details', () => {
+  const html = render({ outcome: 'released', parameterStatus: { input: 'modified', output: 'filtered' } });
+  assert.match(html, /输入参数.*已修改.*输出参数.*部分过滤/);
+  assert.doesNotMatch(html, /原有|返回|<code>scope/);
 });
