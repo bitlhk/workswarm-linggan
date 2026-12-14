@@ -4,6 +4,7 @@ from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from hashlib import sha256
+import json
 import logging
 import os
 from pathlib import Path
@@ -91,6 +92,60 @@ def _database(binding: AuditBinding):
     return sqlite3.connect(profile / f"uag-audit-{scope}.sqlite3", timeout=1)
 
 
+def _filter_mode() -> str:
+    """Apply the local receipt display policy to all trusted UAG operations."""
+    mode = os.getenv("JIUWENSWARM_UAG_FILTER_AUDIT", "counts").strip().lower()
+    return mode if mode in {"counts", "status"} else "off"
+
+
+def _filter_receipt(response: httpx.Response) -> dict | None:
+    """Read only bounded numeric metadata. Never persist raw headers or result data."""
+    mode = _filter_mode()
+    if mode == "off" or not response.is_success:
+        return None
+    header = response.headers.get("X-UAG-Source-Filter", "")
+    if not header or len(header) > 1024:
+        return None
+    try:
+        data = json.loads(header)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict) or type(data.get("enabled")) is not bool:
+        return None
+    revision, total, kept = (data.get(k) for k in ("revision", "candidates", "returned"))
+    if any(type(n) is not int or not 0 <= n < 2**53 for n in (revision, total, kept)):
+        return None
+    if not revision or kept > total or (not data["enabled"] and total != kept):
+        return None
+    if mode == "status":
+        if not total:
+            return {"filterStatus": "empty"}
+        if kept < total:
+            return {"filterStatus": "filtered" if kept else "blocked"}
+        return None
+    return {"sourceFilter": {"revision": revision, "enabled": data["enabled"],
+                            "candidates": total, "returned": kept}}
+
+
+def _merge_filter(row: dict, metadata: dict) -> None:
+    """Never change the gateway decision, including denials and upstream errors."""
+    row.pop("filterStatus", None)
+    row.pop("sourceFilter", None)
+    mode = _filter_mode()
+    if row.get("outcome") != "released" or mode == "off":
+        return
+    if "filterStatus" in metadata:
+        row["filterStatus"] = metadata["filterStatus"]
+    elif "sourceFilter" in metadata:
+        info = metadata["sourceFilter"]
+        if mode == "counts":
+            row["sourceFilter"] = info
+        elif not info["candidates"]:
+            row["filterStatus"] = "empty"
+        elif info["returned"] < info["candidates"]:
+            row["filterStatus"] = "filtered" if info["returned"] else "blocked"
+
+
 async def observe(response: httpx.Response) -> None:
     request = response.request
     call_id = response.headers.get("x-uag-call-id", "")
@@ -113,6 +168,12 @@ async def observe(response: httpx.Response) -> None:
         with closing(_database(binding)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS receipts (session TEXT, call TEXT, seen INTEGER, PRIMARY KEY(session,call))")
             db.execute("INSERT OR IGNORE INTO receipts VALUES (?,?,?)", (session, call_id, int(time.time())))
+            metadata = _filter_receipt(response)
+            if metadata:
+                db.execute("CREATE TABLE IF NOT EXISTS filter_receipts "
+                           "(session TEXT, call TEXT, metadata TEXT, PRIMARY KEY(session,call))")
+                db.execute("INSERT OR IGNORE INTO filter_receipts VALUES (?,?,?)",
+                           (session, call_id, json.dumps(metadata)))
     except sqlite3.Error:
         # Read-side display is independent of delivery of the business response.
         return
@@ -130,6 +191,19 @@ async def read_conversation(session_id: str) -> list[dict]:
             calls = [row[0] for row in db.execute(
                 "SELECT call FROM receipts WHERE session=? ORDER BY seen DESC LIMIT 32",
                 (session_id,))]
+            filters = {}
+            if _filter_mode() != "off" and db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='filter_receipts'"
+            ).fetchone():
+                for cid, metadata in db.execute(
+                    "SELECT call,metadata FROM filter_receipts WHERE session=? AND call IN "
+                    "(SELECT call FROM receipts WHERE session=? ORDER BY seen DESC LIMIT 32)",
+                    (session_id, session_id),
+                ):
+                    try:
+                        filters[cid] = json.loads(metadata)
+                    except (ValueError, RecursionError):
+                        continue
     except sqlite3.OperationalError as error:
         if "no such table" in str(error):
             return []
@@ -162,5 +236,6 @@ async def read_conversation(session_id: str) -> list[dict]:
             call_id = row.get("callId")
             if isinstance(call_id, str) and call_id in requested:
                 requested.remove(call_id)
+                _merge_filter(row, filters.get(call_id, {}))
                 matched.append(row)
         return matched

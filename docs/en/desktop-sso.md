@@ -198,3 +198,17 @@ Use the same `--label` arguments for preview and publication, such as `--label c
 Loaded plugin and bound connector names and package versions are recorded in Trace, local `history.jsonl` `runtime.equipment` events, and the single agent's `metadata.json.session_equipment`. Local capture does not require remote Trace export. Team members keep separate inventories without replacing the parent session's equipment selection. Custom MCP connections without package versions are explicitly `unknown`.
 
 Versions are pinned at load/binding time; disk updates do not rewrite running instances or old history. Unchanged equipment reuses its snapshot. This internal runtime capability ships with the application and requires no additional user plugin; it is not listed under My Extensions and does not include centralized RSI.
+
+## Gateway filter indicators
+
+Set `JIUWENSWARM_UAG_FILTER_AUDIT` before starting the desktop app and restart after changing it. This setting affects local presentation only. Gateway enforcement and mandatory audit remain active.
+
+| Value | Conversation audit panel |
+|---|---|
+| `counts` (default) | Revision, candidates, removed and returned counts |
+| `status` | Badge only, with no counts stored for new receipts |
+| `off` | Original gateway outcome only |
+
+Trusted gateway responses may provide revision, enabled, candidates and returned via `X-UAG-Source-Filter`. Metadata is matched by conversation and call ID. Partial filtering is amber, full filtering red. Empty results and failures have distinct labels. Missing or invalid metadata leaves the original receipt intact. Reducing visibility does not delete historical records.
+
+![Partial filtering example](../images/uag-filter-3.png)

@@ -18,6 +18,8 @@ export type Receipt = {
   reasonCode?: string | null;
   occurredAt: string;
   durationMs: number;
+  filterStatus?: 'filtered' | 'blocked' | 'empty';
+  sourceFilter?: { revision: number; enabled: boolean; candidates: number; returned: number };
 };
 
 type PanelData = { sessionId: string; rows: Receipt[]; status: 'loading' | 'empty' | 'unavailable' };
@@ -28,8 +30,27 @@ const applicationLabel = (row: Receipt) =>
   row.agentId ? (row.agentName?.trim() || row.agentId)
     : row.agentName?.trim() ? `${row.appName} / ${row.agentName}` : (row.appName ?? '');
 
+function displayState(row: Receipt) {
+  const filter = row.sourceFilter;
+  if (row.outcome !== 'released') return row.outcome;
+  if (!filter) return row.filterStatus ?? row.outcome;
+  if (!filter.candidates) return 'empty';
+  if (!filter.returned) return 'blocked';
+  return filter.returned < filter.candidates ? 'filtered' : 'released';
+}
+
+function validSourceFilter(filter: Receipt['sourceFilter']): boolean {
+  if (filter === undefined) return true;
+  if (!filter || typeof filter.enabled !== 'boolean') return false;
+  const { revision, candidates, returned } = filter;
+  return [revision, candidates, returned].every(Number.isSafeInteger) && revision > 0 &&
+    candidates >= returned && returned >= 0 && (filter.enabled || candidates === returned);
+}
+
 export function UagAuditCard({ row }: { row: Receipt }) {
   const { t, i18n } = useTranslation();
+  const state = displayState(row);
+  const filter = row.outcome === 'released' ? row.sourceFilter : undefined;
   const released = row.outcome === 'released';
   const time = new Date(row.occurredAt);
   const dateText = Number.isFinite(time.getTime())
@@ -60,15 +81,21 @@ export function UagAuditCard({ row }: { row: Receipt }) {
   const operation = <span className="uag-audit-operation" title={`${row.resourceName} · ${row.toolName}`}>
     <span>{row.resourceName}</span><strong>{row.toolName}</strong>
   </span>;
-  const Icon = released ? Check : row.outcome === 'denied' ? ShieldAlert : AlertCircle;
-  const badge = <span className="uag-audit-outcome"><Icon size={13} aria-hidden="true" />{t(`uagAudit.outcome.${row.outcome}`)}</span>;
+  const Icon = state === 'released' ? Check : state === 'denied' || state === 'blocked' ? ShieldAlert : AlertCircle;
+  const badge = <span className="uag-audit-outcome"><Icon size={13} aria-hidden="true" />{t(`uagAudit.outcome.${state}`)}</span>;
   const details = <dl>
     {receiptFields.filter(([, value]) => value).map(([name, value]) => (
       <div key={name} className="contents"><dt>{name==='agentId'?'Agent ID':t(`uagAudit.${name}`)}</dt><dd><code>{value}</code></dd></div>
     ))}
   </dl>;
   return (
-    <article data-testid="tool-panel-uag-audit-receipt" data-call-id={row.callId} data-outcome={row.outcome} className="uag-audit-card">
+    <article data-testid="tool-panel-uag-audit-receipt" data-call-id={row.callId} data-outcome={state} className="uag-audit-card">
+      {filter && <p data-testid="tool-panel-uag-audit-source-counts" className="uag-audit-meta">
+        {t(filter.enabled ? 'uagAudit.sourceOn' : 'uagAudit.sourceOff', {
+          revision: filter.revision, candidates: filter.candidates,
+          removed: filter.candidates - filter.returned, returned: filter.returned,
+        })}
+      </p>}
       {released ? (
         <details className="uag-audit-details uag-audit-compact">
           <summary data-testid="tool-panel-uag-audit-receipt-details"><ChevronRight className="uag-audit-chevron" size={14} aria-hidden="true" />{app}{operation}{badge}</summary>
@@ -116,7 +143,8 @@ export function isReceipt(value: unknown): value is Receipt {
   const workbench = typeof row.agentId === 'string' && row.agentId.length <= 32
     && /^[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*$/.test(row.agentId) && row.appId == null && row.appName == null;
   const application = row.agentId == null && typeof row.appId === 'string' && row.appId && typeof row.appName === 'string';
-  return Boolean(typeof row.callId === 'string' && row.callId && (workbench || application) &&
+  return Boolean((row.filterStatus === undefined || ['filtered', 'blocked', 'empty'].includes(row.filterStatus)) &&
+    validSourceFilter(row.sourceFilter) && typeof row.callId === 'string' && row.callId && (workbench || application) &&
     typeof row.resourceName === 'string' && typeof row.toolName === 'string' &&
     typeof row.traceId === 'string' && typeof row.occurredAt === 'string' && typeof row.durationMs === 'number' &&
     (row.agentName == null || typeof row.agentName === 'string') &&
@@ -171,8 +199,8 @@ export function UagAuditPanel({ sessionId }: { sessionId: string }) {
   }
   const filter = applications.has(selectedApp) ? selectedApp : '';
   const visible = filter ? rows.filter(row => groupId(row) === filter) : rows;
-  const counts = { released: 0, denied: 0, failed: 0 };
-  for (const row of visible) counts[row.outcome] += 1;
+  const counts = { released: 0, filtered: 0, blocked: 0, empty: 0, denied: 0, failed: 0 };
+  for (const row of visible) counts[displayState(row)] += 1;
 
   return (
     <section className="uag-audit-panel" data-testid="tool-panel-uag-audit" aria-label={t('uagAudit.title')}>
@@ -191,7 +219,7 @@ export function UagAuditPanel({ sessionId }: { sessionId: string }) {
         )}
         {visible.length > 0 && (
           <div className="uag-audit-summary">
-            {(['released', 'denied', 'failed'] as const).filter(outcome => counts[outcome] > 0).map(outcome => (
+            {(['released', 'filtered', 'blocked', 'empty', 'denied', 'failed'] as const).filter(outcome => counts[outcome] > 0).map(outcome => (
               <span key={outcome} data-outcome={outcome}>{t(`uagAudit.count.${outcome}`, { count: counts[outcome] })}</span>
             ))}
           </div>

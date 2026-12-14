@@ -110,3 +110,27 @@ test('exception details retain duration and known reasons use distinct localized
   } finally { await i18n.changeLanguage('zh'); }
 });
 process.on('exit', () => { unlinkSync(outfile); rmdirSync(temp); });
+
+test('source filter is distinct from upstream errors and zero candidates', () => {
+  for (const [candidates, returned, status, text] of [
+    [5, 5, 'released', '已放行'], [5, 3, 'filtered', '部分过滤'],
+    [5, 0, 'blocked', '全部过滤'], [0, 0, 'empty', '无候选结果'],
+  ]) {
+    const row = { ...base, outcome: 'released', sourceFilter: { revision: 7, enabled: true, candidates, returned } };
+    assert.ok(isReceipt(row));
+    const html = render(row);
+    assert.ok(html.includes('data-outcome="' + status + '"'));
+    assert.ok(html.includes(text) && html.includes('V7') && html.includes('过滤 ' + (candidates - returned) + ' 条'));
+  }
+  const invalid = {revision:1,enabled:true,candidates:1,returned:2};
+  assert.equal(isReceipt({...base,outcome:'released',sourceFilter:invalid}),false);
+  assert.equal(isReceipt({...base,outcome:'released',sourceFilter:{...invalid,enabled:false,returned:0}}),false);
+  assert.match(render({ outcome:'failed' }),/data-outcome="failed"/);
+});
+
+test('status only preserves partial filtering without exposing counts', () => {
+  const html = render({ ...base, outcome: 'released', filterStatus: 'filtered' });
+  assert.match(html, /部分过滤/);
+  assert.doesNotMatch(html, /source-counts/);
+  assert.match(render({ ...base, outcome: 'denied', filterStatus: 'filtered' }), /data-outcome="denied"/);
+});

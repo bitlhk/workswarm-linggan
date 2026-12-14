@@ -8428,12 +8428,18 @@
     "count": {
       "released": "{{count}} released",
       "denied": "{{count}} denied",
-      "failed": "{{count}} failed"
+      "failed": "{{count}} failed",
+      "filtered": "{{count}} partially filtered",
+      "blocked": "{{count}} all filtered",
+      "empty": "{{count}} empty"
     },
     "outcome": {
       "released": "Released",
       "denied": "Denied",
-      "failed": "Failed"
+      "failed": "Failed",
+      "filtered": "Partially filtered",
+      "blocked": "All filtered",
+      "empty": "No matches"
     },
     "duration": "{{duration}} ms",
     "details": "Call details",
@@ -8453,6 +8459,8 @@
     "traceId": "Trace ID",
     "appId": "Application ID",
     "phase": "Phase",
-    "reason": "Reason code"
+    "reason": "Reason code",
+    "sourceOn": "V{{revision}} · Filter on · {{candidates}} candidates, {{removed}} removed, {{returned}} returned",
+    "sourceOff": "V{{revision}} · Filter off · {{candidates}} candidates, {{removed}} removed, {{returned}} returned"
   }
 }

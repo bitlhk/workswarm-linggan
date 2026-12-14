@@ -8427,12 +8427,18 @@
     "count": {
       "released": "{{count}} 笔放行",
       "denied": "{{count}} 笔拦截",
-      "failed": "{{count}} 笔失败"
+      "failed": "{{count}} 笔失败",
+      "filtered": "{{count}} 笔部分过滤",
+      "blocked": "{{count}} 笔全部过滤",
+      "empty": "{{count}} 笔无结果"
     },
     "outcome": {
       "released": "已放行",
       "denied": "已拦截",
-      "failed": "调用失败"
+      "failed": "调用失败",
+      "filtered": "部分过滤",
+      "blocked": "全部过滤",
+      "empty": "无候选结果"
     },
     "duration": "{{duration}} 毫秒",
     "details": "调用详情",
@@ -8452,6 +8458,8 @@
     "traceId": "追踪号",
     "appId": "应用 ID",
     "phase": "处理阶段",
-    "reason": "原因代码"
+    "reason": "原因代码",
+    "sourceOn": "V{{revision}} · 已开启过滤 · 候选 {{candidates}} 条，过滤 {{removed}} 条，返回 {{returned}} 条",
+    "sourceOff": "V{{revision}} · 未开启过滤 · 候选 {{candidates}} 条，过滤 {{removed}} 条，返回 {{returned}} 条"
   }
 }
