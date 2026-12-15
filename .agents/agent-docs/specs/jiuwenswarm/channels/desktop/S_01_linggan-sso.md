@@ -20,6 +20,8 @@ files:
   - jiuwenswarm/channels/web/frontend/src/App.tsx
   - jiuwenswarm/extensions/linggan/frontend/LingganAccount.tsx
   - jiuwenswarm/common/config.py
+  - jiuwenswarm/common/linggan_config.py
+  - jiuwenswarm/resources/editions/linggan.yaml
   - jiuwenswarm/common/linggan_model_vendor.py
   - jiuwenswarm/common/uag_audit.py
   - jiuwenswarm/common/uag_identity.py
@@ -70,7 +72,7 @@ files:
 - 冻结 macOS 后端在真实入口的业务/HTTP 初始化前执行 TLS 配置；无效显式 CA 或损坏 CA 包会中止启动，不绕过验证。源代码运行和非 macOS 平台不注入系统 TLS。
 
 - 桌面组合入口针对 `openjiuwen-agent-gateway==0.1.1` 应用启动适配：文件定时任务库中没有旧模型引用时，跳过仅供旧任务迁移使用的远端模型目录查询；存在旧引用、存储不可读、非文件存储及正常模型查询保持原生路径。不修改或缓存用户模型目录。
-- 灵感版独立默认值 `resources/editions/linggan.yaml` 将 `rsi.enabled` 与 `rea.enabled` 设为 false，只控制实验功能入口；用户可手动开启，已有明确配置在自动迁移时保留。Trace 上报、插件/连接器版本记录及复制反馈开关不随此变更关闭。
+- 灵感版新配置从通用模板继承 `rsi.enabled: true`，从 `resources/editions/linggan.yaml` 的 `defaults` 取得 `trajectory_ui.enabled` 与 `trajectory_ui.diagnosis_enabled` 的开启值。升级保留已有的 RSI 和轨迹开关。旧配置只要存在任一轨迹开关，另一项就按通用模板补齐，避免无意开启采集。逆向工程与远程 Trace 继续使用发行版强制配置。
 - 未启用的外部消息渠道不进入 SDK 初始化：飞书、钉钉、小艺、WeLink、Telegram、WhatsApp、Discord、Slack、企业微信、微信均按关闭或空配置跳过。多应用以各应用开关为准；以后主动开启才按需进入原生加载流程。已启用到关闭的转换仍执行原生清理，用户配置保持原样，SSH/Web Proxy、插件、连接器和 MCP 不受影响。已删除此前飞书 SDK 的后台预加载。其他 Gateway 版本及缺少发行元数据时不安装该适配，升级依赖时应重新核对此兼容层。
 
 ## 语义网关 TLS 配置

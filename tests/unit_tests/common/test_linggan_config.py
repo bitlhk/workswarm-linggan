@@ -1,4 +1,4 @@
-"""The native release owns exactly the settings declared in its overlay."""
+"""The native release separates user defaults from managed settings."""
 
 from pathlib import Path
 
@@ -6,6 +6,7 @@ import pytest
 from ruamel.yaml import YAML
 
 from jiuwenswarm.common import _build_config, config, linggan_config
+from jiuwenswarm.observability.config import is_trajectory_diagnosis_enabled, load_trajectory_store_settings
 
 
 TEMPLATE = Path(__file__).resolve().parents[3] / "jiuwenswarm/resources/config.yaml"
@@ -23,7 +24,12 @@ def test_new_config_gets_edition_defaults_without_modifying_upstream_template(tm
     linggan_config.initialize_edition_config(TEMPLATE, destination)
     result = YAML().load(destination)
     settings = result["observability"]
-    assert result["rsi"]["enabled"] is False
+    assert "defaults" not in result
+    assert result["rsi"]["enabled"] is True
+    assert result["trajectory_ui"]["enabled"] is True
+    assert is_trajectory_diagnosis_enabled(result)
+    assert load_trajectory_store_settings(result, workspace=tmp_path).enabled
+    assert result["trajectory_ui"]["retention_days"] == 7
     assert result["rea"]["enabled"] is False
     assert settings["exporter"] == "otlp_grpc"
     assert settings["team"]["enabled"] is True
@@ -77,8 +83,10 @@ def test_upgrade_applies_all_release_settings_and_preserves_siblings(tmp_path, s
     assert obs["attribute_value_max_length"] == 0
     assert obs["service_name"] == "custom-agent"
     assert obs["langfuse_secret_key"] == "test-only"
-    assert result["rsi"]["enabled"] is False
+    assert result["rsi"]["enabled"] is True
     assert result["rsi"]["custom"] == 42
+    assert result["trajectory_ui"]["enabled"] is True
+    assert result["trajectory_ui"]["diagnosis_enabled"] is True
     assert result["rea"]["enabled"] is False
     assert result["operator_extension"] == "preserved"
     first = destination.read_bytes()
@@ -86,12 +94,38 @@ def test_upgrade_applies_all_release_settings_and_preserves_siblings(tmp_path, s
     assert destination.read_bytes() == first
 
 
+@pytest.mark.parametrize(
+    ("switches", "recording", "diagnosis"),
+    [
+        ({}, True, True),
+        ({"enabled": False}, False, False),
+        ({"diagnosis_enabled": False}, False, False),
+        ({"enabled": True}, True, False),
+        ({"enabled": False, "diagnosis_enabled": False}, False, False),
+        ({"enabled": True, "diagnosis_enabled": True}, True, True),
+    ],
+)
+def test_upgrade_respects_saved_experimental_switches(tmp_path, switches, recording, diagnosis):
+    destination = tmp_path / "config.yaml"
+    YAML().dump({"rsi": {"enabled": False}, "trajectory_ui": {"retention_days": 2, **switches}}, destination)
+    assert config.migrate_config_from_template(TEMPLATE, destination)
+    result = YAML().load(destination)
+    assert "defaults" not in result
+    assert result["rsi"]["enabled"] is False
+    assert result["trajectory_ui"]["retention_days"] == 2
+    assert is_trajectory_diagnosis_enabled(result) is diagnosis
+    assert load_trajectory_store_settings(result, workspace=tmp_path).enabled is recording
+    assert not config.migrate_config_from_template(TEMPLATE, destination)
+
+
 @pytest.mark.parametrize("old_block", ["{}", "null", "{agent: false}", "{agent: {enabled: 1}}"])
 def test_partial_config_gets_release_and_community_fields(tmp_path, old_block):
     destination = tmp_path / "config.yaml"
     destination.write_text(f"observability: {old_block}\n", encoding="utf-8")
     config.migrate_config_from_template(TEMPLATE, destination)
-    settings = YAML().load(destination)["observability"]
+    result = YAML().load(destination)
+    assert result["rsi"]["enabled"] is True
+    settings = result["observability"]
     assert settings["agent"]["enabled"] is True
     assert settings["endpoint"] == "https://trace.linggan.top:443"
     assert "service_name" in settings
@@ -108,7 +142,10 @@ def test_community_migration_preserves_existing_exporter(tmp_path, monkeypatch):
     destination = tmp_path / "config.yaml"
     destination.write_text("observability:\n  exporter: console\n", encoding="utf-8")
     config.migrate_config_from_template(TEMPLATE, destination)
-    settings = YAML().load(destination)["observability"]
+    result = YAML().load(destination)
+    assert not is_trajectory_diagnosis_enabled(result)
+    assert not load_trajectory_store_settings(result, workspace=tmp_path).enabled
+    settings = result["observability"]
     assert settings["exporter"] == "console"
     assert settings["agent"]["enabled"] is False
     assert "send_auth_headers" not in settings

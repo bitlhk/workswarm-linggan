@@ -27,6 +27,19 @@ def apply_edition_settings(config: dict, settings: dict) -> bool:
     return changed
 
 
+def apply_edition_template(template: dict, settings: dict, existing: dict | None = None) -> dict:
+    """Prepare template defaults and return only the settings enforced on every startup."""
+    managed = {key: value for key, value in settings.items() if key != "defaults"}
+    defaults = dict(settings.get("defaults", {}))
+    # Legacy configs may have only one switch. Either one can enable recording.
+    trajectory = (existing or {}).get("trajectory_ui")
+    if isinstance(trajectory, dict) and ("enabled" in trajectory or "diagnosis_enabled" in trajectory):
+        defaults.pop("trajectory_ui", None)
+    apply_edition_settings(template, defaults)
+    apply_edition_settings(template, managed)
+    return managed
+
+
 def load_edition_settings(source: Path) -> dict:
     """Return the release-owned settings for the native product template."""
     from jiuwenswarm.common.agentos_runtime import is_agentos_runtime
@@ -48,6 +61,6 @@ def initialize_edition_config(source: Path, destination: Path) -> None:
         return
     yaml = YAML()
     template = yaml.load(source)
-    apply_edition_settings(template, settings)
+    apply_edition_template(template, settings)
     with destination.open("w", encoding="utf-8") as stream:
         yaml.dump(template, stream)

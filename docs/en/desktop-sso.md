@@ -144,7 +144,7 @@ While startup configuration is loading, the navigation and a workspace skeleton 
 
 Disabled external messaging channels, including Feishu, DingTalk and WeCom, do not load or prefetch their SDKs. Their SDKs load only when the corresponding channel is enabled. Plugins, connectors and MCP remain available.
 
-New Linggan configurations disable the RSI and reverse-engineering experimental entries by default. Users can enable them in Settings; upgrades preserve saved choices.
+New Linggan configurations enable trajectory diagnosis and RSI by default. Reverse engineering stays off. Trajectory diagnosis records sessions locally with a default retention period of seven days. You can turn off diagnosis and RSI independently in the experimental settings. Upgrades keep both saved switches, including off values written by earlier releases.
 
 ## MCP session expiry
 
@@ -168,7 +168,7 @@ existing per-call deadlines and verified-expiry recovery rules.
 
 ## Linggan configuration and telemetry on 0.2.10
 
-Edition defaults live in `jiuwenswarm/resources/editions/linggan.yaml`; the shared template remains unchanged from upstream. New installations use the edition defaults. Migration fills missing settings while preserving saved endpoints, switches, content policies and length limits. Non-Linggan builds and AgentOS deployments do not apply this overlay.
+Linggan settings live in `jiuwenswarm/resources/editions/linggan.yaml`. The shared upstream template stays unchanged. The `defaults` section supplies values for new configurations and missing settings. Other fields, including remote trace export settings, follow the release configuration on every startup. Non-Linggan builds and AgentOS deployments skip this file.
 
 When no paid search key is configured and both DuckDuckGo and Bing are off, Linggan no longer prompts the agent to use the browser as a fallback for general searches. You can still ask the agent to open a page, interact with it, or search a specific site.
 

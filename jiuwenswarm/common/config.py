@@ -4294,10 +4294,9 @@ def migrate_config_from_template(
     template_data = load_yaml_round_trip(template_path)
     if not isinstance(template_data, dict):
         return False
-    from jiuwenswarm.common.linggan_config import apply_edition_settings, load_edition_settings
+    from jiuwenswarm.common.linggan_config import apply_edition_settings, apply_edition_template, load_edition_settings
 
     edition_settings = load_edition_settings(template_path)
-    apply_edition_settings(template_data, edition_settings)
 
     with config_write_lock(config_path=user_config_path):
         if not user_config_path.exists():
@@ -4305,6 +4304,7 @@ def migrate_config_from_template(
         user_data = load_yaml_round_trip(user_config_path)
         if user_data is None:
             user_data = {}
+        managed_settings = apply_edition_template(template_data, edition_settings, user_data)
         previous_version = user_data.get("config_version")
         previous_symphony = user_data.get("symphony")
 
@@ -4338,7 +4338,7 @@ def migrate_config_from_template(
             ):
                 extensions["extension_dirs"] = local_extension_dirs
                 changes += 1
-        changes += int(apply_edition_settings(user_data, edition_settings))
+        changes += int(apply_edition_settings(user_data, managed_settings))
         changes += _deep_merge(template_data, user_data, prune=prune)
         if legacy_observability_migrated:
             changes += 1

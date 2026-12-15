@@ -1,6 +1,10 @@
+# RSI inherits the shared default. Trajectory switches are defaults, not managed settings.
+defaults:
+  trajectory_ui:
+    enabled: true
+    diagnosis_enabled: true
+
 # Release settings applied on native initialization and every startup migration.
-rsi:
-  enabled: false
 rea:
   enabled: false
 observability:
