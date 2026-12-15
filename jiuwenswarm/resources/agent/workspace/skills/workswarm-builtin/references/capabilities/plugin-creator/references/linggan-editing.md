@@ -10,13 +10,22 @@ create 在原 init 完成后执行，update 在任何文件修改前执行。普
 | 情况 | 准备结果 |
 | --- | --- |
 | create：刚初始化的 local 包 | 返回原目录，填入当前登录作者，`registrationMode=create` |
+| update：显式指定 `--new-id`（优先于下列归属规则） | 创建独立副本，即使作者是本人也保留原包，`registrationMode=create` |
 | update：已关联灵感广场且作者账号等于当前账号 | 返回原目录，保留包身份，`registrationMode=update` |
 | update：来源作者不同 | 复制到新 local 目录，`registrationMode=create`，原包不变 |
 | update：内置只读包 | 复制到新 local 目录，`registrationMode=create` |
 | update：本地作者 ID 与当前账号不同 | 复制后修改，`registrationMode=create` |
 | update：没有广场来源及其他作者标识的本地包 | 沿用本地更新，`registrationMode=update`；尚未发布的包仍保留新建发布意图 |
 
-当前登录身份不可用，或广场来源存在但作者无法可靠确认时，脚本失败且不改原文件；不得用空作者、用户手填 ID、包名前缀推断归属。明确需要独立副本时可传 `--new-id <新ID>`，现有 ID 不覆盖。
+当前登录身份不可用，或广场来源存在但作者无法可靠确认时，脚本失败且不改原文件。不得用空作者、用户手填 ID、包名前缀推断归属。
+
+## 独立复制示例
+
+用户要把 `course-v0-frc-report` 复制为 `frc-report`，按主 Skill 的脚本执行方式调用：
+
+`prepare_plugin_edit.py course-v0-frc-report --mode update --new-id frc-report`
+
+第一个参数是来源 ID，`--new-id` 指定尚未占用的目标 ID。不要先初始化目标目录，也不要在失败后去掉 `--new-id` 重试。副本默认展示名带“（副本）”后缀，用户指定展示名时只在副本中调整。保留内部组件名和引用，若校验报告冲突，再针对冲突项处理。
 
 ## 返回值与后续操作
 

@@ -55,10 +55,13 @@ def decode_plugin_text(data: bytes, relative: str) -> tuple[str, str]:
                 text, encoding = data.decode("utf-8"), "UTF-8"
             except UnicodeDecodeError:
                 text, encoding = _decode_gbk(data), "GBK"
-        if re.search(r"[\x00-\x08\x0e-\x1f]", text) or text.startswith("\ufeff"):
+        if text.startswith("\ufeff"):
             raise ValueError
     except ValueError:
         raise ValueError(f"{relative}: 无法可靠识别文本编码，请核对原文件并保存为 UTF-8（无 BOM）") from None
+    # Bundled scripts can contain literal control characters as parser tokens.
+    if "\x00" in text:
+        raise ValueError(f"{relative}: 插件文本含有空字符（NUL），请检查文件内容或编码")
     if encoding == "GBK" and Path(relative).suffix.lower() in {".py", ".pyi"}:
         # Python honors an encoding declaration on either of the first two lines.
         lines = text.splitlines(keepends=True)

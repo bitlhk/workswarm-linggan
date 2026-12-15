@@ -62,6 +62,7 @@ def test_creator_cli_normalizes_gbk_before_real_hot_load(tmp_path):
 def test_prepare_gbk_package_and_revalidate_without_modifying_utf8_or_binary_files(tmp_path):
     package, texts = _gbk_plugin(tmp_path)
     untouched = {
+        "engine/bridge.mjs": b'const tokens = ["\x02", "\x18", "\x1f"];\r\n',
         "icon.png": b"\x89PNG\r\n\x1a\n\x00\xff",
         "notes.txt": "已经是 UTF-8 🚀".encode(),
         "plain.txt": b"ASCII\n",
@@ -116,8 +117,18 @@ def test_normalization_preserves_character_content_and_line_endings(tmp_path, pr
     assert file.read_bytes() == content.encode()
 
 
+@pytest.mark.parametrize("normalize", [False, True])
+@pytest.mark.parametrize("content", [b"u\x00s\x00", "中文\x00".encode("utf-16")])
+def test_rejects_decoded_nul_without_rewriting_text(tmp_path, normalize, content):
+    file = tmp_path / "bridge.mjs"
+    file.write_bytes(content)
+    with pytest.raises(ValueError, match="bridge.mjs.*NUL"):
+        check_plugin_encoding(tmp_path, normalize=normalize)
+    assert file.read_bytes() == content
+
+
 @pytest.mark.parametrize("unknown", [
-    b"\xff\xff", b"u\x00s\x00", b"\xe4\xb8", b"\xff\xfe\x00", b"\xef\xbb\xbf\xff",
+    b"\xff\xff", b"\xe4\xb8", b"\xff\xfe\x00", b"\xef\xbb\xbf\xff",
     codecs.BOM_UTF32_LE + "文本".encode("utf-32-le"),
     "こんにちは".encode("shift_jis"),
     "灵感".encode() + b"\n" + "测试".encode("gbk"),

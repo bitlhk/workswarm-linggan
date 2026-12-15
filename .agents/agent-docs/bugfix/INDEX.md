@@ -463,6 +463,7 @@ generated: true
 | [B_20261211_2307_linggan-migration-host-boundaries](jiuwenswarm/common/B_20261211_2307_linggan-migration-host-boundaries.md) | B | 灵感配置迁移持久化与宿主边界收敛 | EagleZhou | 无独立 D：用户明确要求修复并全局审查新旧混合，沿用已确认的灵感独立适配与最小宿主接入方案，无独立 D。 |
 | [B_20261214_1144_plugin-text-encoding](jiuwenswarm/server/runtime/B_20261214_1144_plugin-text-encoding.md) | B | 插件文本编码不一致导致校验和上传失败 | EagleZhou | 无独立 D：按用户确认的准备阶段自动转码、上传预览只检查方案修复现有插件流程。 |
 | [B_20261214_1636_semantic-gateway-tls-default](jiuwenswarm/common/B_20261214_1636_semantic-gateway-tls-default.md) | B | 语义网关测试连接与对话的 TLS 默认值不一致 | EagleZhou | 无独立 D：用户确认先对语义网关采用关闭 verify_ssl 的临时配置方案，保留显式设置。 |
+| [B_20261215_1311_plugin-control-characters](jiuwenswarm/server/runtime/B_20261215_1311_plugin-control-characters.md) | B | 插件编码校验误拒脚本中的控制字符 | EagleZhou | 无独立 D：修正现有插件编码校验误判，沿用原有准备、预览与发布流程。 |
 
 <a id="module-jiuwenswarm-common-config_panel"></a>
 
@@ -774,6 +775,8 @@ generated: true
 | [B_20261209_1748_creator-windows-directory-identity](jiuwenswarm/server/runtime/marketplace/B_20261209_1748_creator-windows-directory-identity.md) | B | Windows 原生解析路径误判插件本地归属 | EagleZhou | 无独立 D：用户要求真实测试插件创建和上传时发现的 Windows 路径身份缺陷；修复以符合既有创建/更新归属约定，无独立设计。 |
 | [B_20261209_1946_bundled-plugin-workflows](jiuwenswarm/server/runtime/marketplace/B_20261209_1946_bundled-plugin-workflows.md) | B | 插件创建与上传流程中的 EXE 依赖缺失和工作区路径问题 | yansuqing | 无独立 D：修复已发布插件脚本在桌面运行时的依赖和路径解析。 |
 | [B_20261211_2307_linggan-migration-host-boundaries](jiuwenswarm/common/B_20261211_2307_linggan-migration-host-boundaries.md) | B | 灵感配置迁移持久化与宿主边界收敛 | EagleZhou | 无独立 D：用户明确要求修复并全局审查新旧混合，沿用已确认的灵感独立适配与最小宿主接入方案，无独立 D。 |
+| [B_20261215_1304_managed-npm-publish](jiuwenswarm/server/runtime/marketplace/B_20261215_1304_managed-npm-publish.md) | B | Windows 桌面版插件上传找不到内置 npm CLI | EagleZhou | 无独立 D：沿用 Windows 安装脚本与现有发布契约，修正托管入口的路径解析。 |
+| [B_20261215_1311_plugin-control-characters](jiuwenswarm/server/runtime/B_20261215_1311_plugin-control-characters.md) | B | 插件编码校验误拒脚本中的控制字符 | EagleZhou | 无独立 D：修正现有插件编码校验误判，沿用原有准备、预览与发布流程。 |
 
 <a id="module-jiuwenswarm-server-runtime-mcp"></a>
 

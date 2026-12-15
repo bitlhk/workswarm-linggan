@@ -26,6 +26,7 @@ from jiuwenswarm.common.safe_archive import (
     pack_directory_single_root,
 )
 from jiuwenswarm.common.uag_identity import get_linggan_account_profile
+from jiuwenswarm.common.windows_cli_paths import windows_npm_root
 from jiuwenswarm.server.runtime import extension_package_manager as packages
 from .linggan_publish_auth import publishing_credentials
 from .npm_plugin_source import _LINGGAN_REGISTRY, list_linggan_plugins, parse_npm_reference, _read_response
@@ -43,9 +44,17 @@ async def _npm(arguments: list[str], *, userconfig: Path) -> str:
     # Arguments contain no credential, command string, or user-provided registry.
     command = [executable]
     if Path(executable).suffix.lower() == ".cmd":
-        node = shutil.which("node")
-        cli = Path(executable).parent / "node_modules/npm/bin/npm-cli.js"
-        if not node or not cli.is_file():
+        launcher = Path(executable)
+        root = windows_npm_root()
+        if launcher == root / "bin" / "npm.cmd":
+            # The managed launcher pins both Node and npm to the same prefix.
+            prefix = root / "global"
+            node = str(prefix / "node.exe")
+        else:
+            prefix = launcher.parent
+            node = shutil.which("node")
+        cli = prefix / "node_modules/npm/bin/npm-cli.js"
+        if not node or not Path(node).is_file() or not cli.is_file():
             raise ValueError("Could not locate the Node.js npm CLI")
         command = [node, str(cli)]
     process = await asyncio.create_subprocess_exec(

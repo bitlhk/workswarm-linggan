@@ -2,7 +2,7 @@
 
 name: plugin-creator
 description: |
-  Plugin 插件包的创建与更新器：从自然语言创建可被 JiuwenSwarm 加载的 plugin 插件包，或在同一流程的 update mode 下修改已有自定义插件。
+  创建、复制或修改可被 JiuwenSwarm 加载的插件包。灵感版支持“复制插件”“做一个和某插件一样的新插件”“复制后再修改”。
   触发词：创建插件、创建 plugin、做一个插件、plugin 脚手架、修改插件、编辑插件、更新插件、调整插件、create plugin package、插件包、帮我做一个 XX 插件、给 agent 加 XX 能力包。当用户说「帮我做一个 XX 插件」「创建一个能力扩展包」「改一下 XX 插件」时，务必使用本 skill。
 ---
 
@@ -51,8 +51,8 @@ description: |
 ## 二、工作流程
 
 ```
-1. 明确意图与信息（保留 create / update）
-2. create 初始化；灵感版由 scripts/prepare_plugin_edit.py 准备最终编辑目标
+1. 区分独立复制、修改已有插件和从零创建
+2. 仅 create 初始化；灵感版复制走 update + --new-id
 3. 填充/更新内容 → references/fill-package.md
 4. 校验 → scripts/validate_plugin.py <plugin-name>
 5. 注册 → scripts/register_plugin.py <plugin-name>
@@ -66,10 +66,11 @@ description: |
 
 #### 1.1 判定 mode
 
-在提问或动手前，先根据用户意图判定 `mode`：
+在提问或动手前，按以下顺序选择一条路径：
 
-- 用户明确「修改 / 编辑 / 更新 / 调整已有插件」→ `update`
-- 其他创建类需求 → `create`
+- **灵感版独立复制**：「复制 A」「创建一个和 A 一样的插件」「基于 A 做一个新插件并调整功能」→ 按下方「独立复制」执行，即使 A 属于当前用户也要指定 `--new-id`。
+- 修改、编辑、更新已有插件 → `update`，按 1.3 执行。
+- 其他创建类需求 → `create`，按 1.2 执行。仅参考某插件的风格或个别功能，不默认整包复制。
 
 保护规则：
 
@@ -77,7 +78,13 @@ description: |
 - `update` 最终只修改可写的 local 目标；找不到来源则提示用户确认插件名，或改走 `create`。
 - `built_in` 永远只读；灵感版由准备脚本创建 local 副本，其他版本继续按原流程创建派生包。
 
-措辞含糊且无法从上下文判断时，先问：新建还是改已有的？确认前不要进入第二步。
+意图不明确时，只澄清有歧义的部分，例如要修改原插件还是另建副本。
+
+#### 独立复制（灵感版）
+
+1. 确定来源插件 ID 和独立的新 ID（kebab-case）。来源不唯一、新 ID 缺失或已占用时，只询问缺少的信息。默认沿用原能力和推荐提问，无需重新收集创建需求。
+2. 阅读[编辑目标准备](references/linggan-editing.md)，按上方「执行脚本」运行一次 `prepare_plugin_edit.py <来源ID> --mode update --new-id <新ID>`。跳过 1.2、1.3 和初始化，不自行编写复制脚本。
+3. 确认 `cloned=true`、返回的 `id` 与新 ID 一致且 `registrationMode=create`。失败或不符时停止，绝不改写原包。只在返回的 `path` 下按第三步处理用户指定的差异。无需修改时直接进入第四步校验，通过后注册副本，不加 `--bump`。
 
 #### 1.2 create — 收集创建信息
 
@@ -100,7 +107,7 @@ description: |
 3. 向用户确认要改什么（展示字段、quick_inputs、增删 skill/tool/rail 等）
 4. 包不存在 → 提示在插件中心确认「我的插件」，或改走 `create`
 
-唯一标识、展示字段和 manifest 细则见「关键规则」与 `references/manifest-spec.md`。用户要求改名 → 告知需换新名字走 `create`，不支持原地改名。
+唯一标识、展示字段和 manifest 细则见「关键规则」与 `references/manifest-spec.md`。展示名可局部修改，插件 ID 不支持原地改名。灵感版需要保留原有能力并使用新 ID 时走「独立复制」。
 
 ### 第二步：初始化包目录
 
@@ -151,7 +158,7 @@ description: |
 注册成功后，用下面结构告知用户：
 
 1. **插件概览**：插件包名、分类、核心能力（或本次变更摘要）、标签
-2. **产物位置**：包路径（`create` 用 init 脚本输出；`update` 用已定位的 `local/<plugin-name>/`）
+2. **产物位置**：灵感版使用准备脚本返回的最终 `path`，其他版本使用实际创建或修改的包路径。
 3. **推荐提问**：直接引用 manifest 的 `quick_inputs`（3 条），强调是**能力触发语**而非人设介绍
 4. **如何启用**：
   - `create`：打开扩展能看到该插件已安装；新对话输入区勾选插件 chip

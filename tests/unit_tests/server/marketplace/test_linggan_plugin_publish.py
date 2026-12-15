@@ -8,7 +8,6 @@ import json
 from pathlib import Path
 import runpy
 import shutil
-import subprocess
 import sys
 import tarfile
 from unittest.mock import AsyncMock
@@ -148,6 +147,8 @@ async def test_converted_gbk_package_roundtrips_in_fake_registry(setup):
         (source / name).write_bytes(content.encode("gbk"))
     image = b"\x89PNG\r\n\x1a\n\xff\x00"
     (source / "logo.png").write_bytes(image)
+    bridge = b'const tokens = ["\x02", "\x18", "\x1f"];\r\n'
+    (source / "tools/bridge.mjs").write_bytes(bridge)
     assert check_plugin_encoding(source, normalize=True) == {name: "GBK" for name in files}
     preview = await publishing.upload_plugin(source.name)
     assert preview["status"] == "preview" and not state["calls"]
@@ -157,6 +158,7 @@ async def test_converted_gbk_package_roundtrips_in_fake_registry(setup):
     assert published["status"] == "published" and published["sha256"] == preview["sha256"]
     with zipfile.ZipFile(io.BytesIO(_extract_zip(state["blob"]))) as archive:
         assert archive.read("wealth-test/logo.png") == image
+        assert archive.read("wealth-test/tools/bridge.mjs") == bridge
         for name, content in files.items():
             raw = archive.read(f"wealth-test/{name}")
             if name == "manifest.json":
@@ -511,26 +513,49 @@ async def test_local_write_failure_does_not_hide_verified_publish(setup, monkeyp
     assert result["status"] == "published" and not result["localMetadataUpdated"]
 
 
-def test_real_npm_accepts_tarball_in_offline_dry_run(tmp_path):
-    executable = shutil.which("npm")
-    if not executable:
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing", [None, "node.exe", "node_modules/npm/bin/npm-cli.js"])
+async def test_managed_npm_uses_its_own_node_and_cli(tmp_path, monkeypatch, missing):
+    monkeypatch.setattr("jiuwenswarm.common.utils.get_user_workspace_dir", lambda: tmp_path)
+    root = tmp_path / "runtime" / "npm"
+    launcher = root / "bin" / "npm.cmd"
+    node = root / "global" / "node.exe"
+    cli = root / "global" / "node_modules/npm/bin/npm-cli.js"
+    config = tmp_path / "npmrc"
+    for path in (launcher, node, cli, config):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    if missing:
+        (root / "global" / missing).unlink()
+    monkeypatch.setattr(shutil, "which", {"npm": str(launcher)}.get)
+    spawn = AsyncMock()
+    spawn.return_value.returncode = 0
+    spawn.return_value.communicate.return_value = (b"studio_724", b"")
+    monkeypatch.setattr(publishing.asyncio, "create_subprocess_exec", spawn)
+    if missing:
+        with pytest.raises(ValueError, match="Could not locate"):
+            await publishing._npm(["whoami"], userconfig=config)
+        spawn.assert_not_awaited()
+        return
+    assert await publishing._npm(["whoami"], userconfig=config) == "studio_724"
+    assert spawn.await_args.args[:3] == (str(node), str(cli), "whoami")
+
+
+@pytest.mark.asyncio
+async def test_real_npm_accepts_tarball_in_offline_dry_run(tmp_path):
+    if not shutil.which("npm"):
         pytest.skip("npm unavailable")
-    command = [executable]
-    if Path(executable).suffix.lower() == ".cmd":
-        command = [shutil.which("node"), str(Path(executable).parent / "node_modules/npm/bin/npm-cli.js")]
     metadata = {"name": "@lg-724/wealth-test", "version": "1.0.0", "description": "Test"}
     blob = publishing._tarball(metadata, b"zip-probe", b"# Test\n")
     target = tmp_path / "plugin.tgz"
     target.write_bytes(blob)
     config = tmp_path / "npmrc"
     config.write_text("registry=https://registry.linggan.top/\n", encoding="utf-8")
-    result = subprocess.run(
-        [*command, "publish", str(target), "--dry-run", "--offline", "--ignore-scripts", "--json",
-         "--userconfig", str(config), "--cache", str(tmp_path / "cache")],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+    result = await publishing._npm(
+        ["publish", str(target), "--dry-run", "--offline", "--ignore-scripts", "--json"],
+        userconfig=config,
     )
-    assert result.returncode == 0, result.stderr
-    payload = json.loads(result.stdout)
+    payload = json.loads(result)
     if metadata["name"] in payload:
         payload = payload[metadata["name"]]
     assert payload["name"] == metadata["name"] and payload["version"] == "1.0.0"

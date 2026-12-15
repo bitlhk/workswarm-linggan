@@ -194,6 +194,8 @@ When you create or upload a plugin in chat, a source installation uses the Pytho
 
 Use UTF-8 without a byte order mark (BOM) for the plugin manifest, README, Skills, scripts and common text configuration files. During preparation and editing, the creator converts recognized GBK, GB2312, BOM-marked UTF-8 and BOM-marked UTF-16 text to UTF-8 without a BOM and lists the converted files. When editing someone else's plugin, it only converts the copy. Binary assets such as images stay unchanged.
 
+The encoding check preserves control characters in scripts except for null characters (NUL). If the check reports a NUL, verify the encoding and contents of the named file.
+
 Preview and publication check the encoding without converting source files. If the check fails, ask in chat to repair the plugin's encoding and validate it again. When the encoding is unclear, consult the author or a backup. Conversion cannot recover characters already replaced with question marks.
 
 Plugin creation and upload are sibling capabilities under `workswarm-builtin`: use `plugin-creator` to create/edit and `plugin-uploader` to publish to Linggan Square. An explicit upload request needs no second confirmation. The current desktop credential is automatically exchanged at `/registry-access/exchange` for a temporary grant scoped to the target package, then an npm token after validating account, scope and expiry. No extra login or authorization link is required. New packages use `@lg-accountID/plugin-ID`; versions are neither overwritten nor automatically bumped. Each upload owns a temporary npm configuration deleted on completion, failure or cancellation, without changing the user's existing npmrc. Only an expired desktop Linggan sign-in requires logging in again.
