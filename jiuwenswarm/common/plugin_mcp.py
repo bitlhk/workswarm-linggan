@@ -1,7 +1,7 @@
 # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
 """Shared offline validation of native plugin MCP declarations."""
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 import json
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -33,11 +33,43 @@ def _reference_path(root: Path, entry: dict, key: str, field: str) -> Path:
         raise ValueError(f"{field}.{key} 无法读取包内引用") from None
 
 
+class _DuplicateKey(ValueError):
+    """Keep duplicate field names separate from parser errors containing raw data."""
+
+
+def _unique_mapping(pairs: Iterable[tuple[object, object]]) -> dict:
+    mapping = {}
+    for key, value in pairs:
+        if key in mapping:
+            raise _DuplicateKey(key)
+        mapping[key] = value
+    return mapping
+
+
+class _ReferenceLoader(yaml.SafeLoader):
+    """Check explicit YAML keys before SafeLoader expands merge defaults."""
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict:
+        if isinstance(node, yaml.MappingNode):
+            _unique_mapping(
+                (self.construct_object(key, deep=deep), None)
+                for key, _ in node.value if key.tag != "tag:yaml.org,2002:merge"
+            )
+        return super().construct_mapping(node, deep=deep)
+
+
 def _reference_entries(path: Path, field: str) -> Iterator[tuple[str, dict]]:
     try:
         text = path.read_text(encoding="utf-8")
-        data = json.loads(text) if path.suffix.lower() == ".json" else yaml.safe_load(text)
-    except (ValueError, OSError, yaml.YAMLError):
+        if path.suffix.lower() == ".json":
+            data = json.loads(text, object_pairs_hook=_unique_mapping)
+        else:
+            data = yaml.load(text, Loader=_ReferenceLoader)
+    except _DuplicateKey as exc:
+        key = exc.args[0]
+        label = repr(key[:100]) if isinstance(key, str) else type(key).__name__
+        raise ValueError(f"{field} 配置键重复: {label}") from None
+    except (ValueError, TypeError, OSError, yaml.YAMLError):
         raise ValueError(f"{field} 无法读取配置，请检查格式和编码") from None
     if isinstance(data, dict):
         keys = [key for key in ("mcpServers", "servers", "mcps") if key in data]
@@ -63,6 +95,11 @@ def _reference_entries(path: Path, field: str) -> Iterator[tuple[str, dict]]:
         yield f"{field}[{index}]", item
 
 
+def _check_args(args: object, field: str) -> None:
+    if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
+        raise ValueError(f"{field} 必须是字符串数组")
+
+
 def _server_name(item: dict, field: str) -> str:
     if not isinstance(item, dict) or {"connector", "file", "dir"}.intersection(item):
         raise ValueError(f"{field} 必须是服务配置对象")
@@ -74,9 +111,7 @@ def _server_name(item: dict, field: str) -> str:
     protocol = item.get("transport", item.get("type", "stdio")).strip().lower()
     if protocol not in _TRANSPORTS:
         raise ValueError(f"{field}.transport / type 不受支持")
-    args = item.get("args", [])
-    if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
-        raise ValueError(f"{field}.args 必须是字符串数组")
+    _check_args(item.get("args", []), f"{field}.args")
     for key in ("env", "headers", "auth_headers", "auth_query_params", "params"):
         mapping = item.get(key, {})
         if not isinstance(mapping, dict) or not all(isinstance(k, str) for k in mapping):
@@ -86,6 +121,10 @@ def _server_name(item: dict, field: str) -> str:
     if "timeout_s" in item and (type(item["timeout_s"]) is not int or item["timeout_s"] <= 0):
         raise ValueError(f"{field}.timeout_s 必须是正整数")
     if protocol == "stdio":
+        # Harness uses setdefault, so params.args takes precedence even when empty.
+        params = item.get("params", {})
+        if "args" in params:
+            _check_args(params["args"], f"{field}.params.args")
         if not item.get("command"):
             raise ValueError(f"{field}.command 缺少启动命令")
     else:
