@@ -934,6 +934,7 @@ generated: true
 | [F_20261209_1510_equipment-observer-isolation](features/F_20261209_1510_equipment-observer-isolation.md) | F | 装备版本观测的运行时隔离与快照复用 | EagleZhou | 无独立 D：用户在当前会话确认保留 Trace 与本地 history 的版本能力，并按独立运行时模块、必要生命周期接入、共享快照的方案优化；不合并旧 PR。 |
 | [F_20261214_1926_gateway-agent-context](features/F_20261214_1926_gateway-agent-context.md) | F | Swarm 向语义网关传递调用 Agent 与链路上下文 | EagleZhou | 无独立 D：用户直接确认在 Swarm 的网关模型出口携带 Agent 信息，由 SR 识别和上报。 |
 | [B_20261211_2006_linggan-observability-default-recovery](bugfix/jiuwenswarm/common/B_20261211_2006_linggan-observability-default-recovery.md) | B | 灵感升级保留旧观测上报配置并恢复丢失的默认值 | EagleZhou | 无独立 D：用户明确要求默认开启并推送，沿用现有灵感配置覆盖层，修复兼容迁移，无独立设计。 |
+| [B_20261215_1937_swarmflow_trace](bugfix/jiuwenswarm/observability/B_20261215_1937_swarmflow_trace.md) | B | Swarmflow 后台模型串入后续前台轮次 | EagleZhou | 无独立 D：依据现有 Trace 身份契约与已确认的项目内运行时补丁范围修复，无独立设计文档。 |
 | [S_01_goal-assessment-trajectory](specs/jiuwenswarm/observability/S_01_goal-assessment-trajectory.md) | S | Goal 评估轨迹的宿主投影契约 | alan_cheng | — |
 | [S_01_linggan-sso](specs/jiuwenswarm/channels/desktop/S_01_linggan-sso.md) | S | 桌面灵感 SSO 与 UAG 身份透传 | EagleZhou | — |
 | [S_01_trace-source-identity](specs/jiuwenswarm/observability/S_01_trace-source-identity.md) | S | Swarm Trace 来源、版本与请求根名称 | EagleZhou | — |

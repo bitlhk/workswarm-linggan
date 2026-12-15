@@ -12,6 +12,7 @@ from opentelemetry.trace import SpanKind
 
 from jiuwenswarm.common.uag_identity import business_agent_name, get_linggan_account_id
 from jiuwenswarm.common.version import get_runtime_version
+from jiuwenswarm.observability.swarmflow_trace_patch import WORKFLOW_SCOPE, install_swarmflow_trace_patch
 
 _trace_user: ContextVar[str | None] = ContextVar("linggan_trace_user", default=None)
 _RUN_TRACE_SCOPES = frozenset({"openjiuwen.harness.observability", "openjiuwen.agent_teams.observability"})
@@ -31,9 +32,17 @@ class _LingganRootProcessor(SpanProcessor):
         span.set_attribute("agentops.source.schema_version", _SOURCE_SCHEMA_VERSION)
         span.set_attribute("service.version", self._service_version)
         scope = span.instrumentation_scope
-        if (
+        if scope is None:
+            return
+        workflow_root = (
+            scope.name == WORKFLOW_SCOPE
+            and span.parent is None
+            and span.attributes.get("openjiuwen.trace.type") == "workflow"
+            and span.attributes.get("openjiuwen.trace.root") is True
+        )
+        if workflow_root or (
             span.kind is SpanKind.SERVER
-            and scope is not None and scope.name in _RUN_TRACE_SCOPES
+            and scope.name in _RUN_TRACE_SCOPES
             and (span.parent is None or span.attributes.get("openjiuwen.trace.root") is True)
         ):
             name = business_agent_name()
@@ -54,6 +63,7 @@ def install_linggan_root_processor() -> None:
     runtime = get_observability_runtime()
     if runtime.is_initialized():
         runtime.add_span_processors((_ROOT_PROCESSOR,))
+        install_swarmflow_trace_patch()
 
 
 @asynccontextmanager

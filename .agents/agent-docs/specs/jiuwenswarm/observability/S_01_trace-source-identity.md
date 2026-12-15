@@ -12,6 +12,7 @@ files:
   - jiuwenswarm/common/observability_config.py
   - jiuwenswarm/common/uag_identity.py
   - jiuwenswarm/observability/linggan_trace.py
+  - jiuwenswarm/observability/swarmflow_trace_patch.py
   - jiuwenswarm/common/linggan_config.py
   - jiuwenswarm/resources/editions/linggan.yaml
   - jiuwenswarm/extensions/answer_copy/extension.py
@@ -43,8 +44,24 @@ scope 内，SERVER Span 满足无父节点或显式 `openjiuwen.trace.root=true`
 领导、专家、模型、工具和复制事件等非请求根保留各自的 Agent 名称。
 
 来源、版本及请求根名称不依赖登录状态，CLI、定时任务同样上报。
-`user.id` 继续仅从已验证的灵感账号上下文写入请求根，不由来源或工作台名称推导。
+`user.id` 继续仅从已验证的灵感账号上下文写入请求根与独立工作流根，不由来源或工作台名称推导。
 本改动不改变团队根 Span 生命周期，也不回写旧 Trace。
+
+## Swarmflow 执行与原始 Turn
+
+启用观测时，Swarm 在当前进程挂接 Agent Core 的工作流入口和观测回调。带 Session 的顶层 `TeamWorkerBackend` 执行一律独立，包括原生 Swarmflow 和复用该入口的 RSI。预演、无 Session 调用及嵌套执行不额外开根。插件提前导入 `run_swarmflow` 仍生效。
+
+每次执行或恢复创建独立 INTERNAL 根 `swarmflow.<工作流名>`，scope 为 `jiuwenswarm.observability.swarmflow`，`openjiuwen.trace.type=workflow`。工作流根沿用业务名称与当前已验证账号规则，不产生额外的用户请求根。模型回调取当前任务绑定的工作流根，允许沙箱切换临时 Session，显式请求其他 Session 时不借用该根。任务不覆盖会话级前台注册表，退出仅清理自身 Trace，恢复外层上下文。
+
+| 字段 | 语义 |
+|---|---|
+| `openjiuwen.workflow.run.id` | 工作流逻辑运行标识，恢复沿用。调用方未提供时只在本次执行有效 |
+| `openjiuwen.run.id` | 每次执行重新生成，恢复后也使用新值 |
+| `openjiuwen.turn.id`、`openjiuwen.turn.number` | 沿用发起轮的可用信息，不取控制指令的轮次 |
+| `openjiuwen.origin.trace.id`、`openjiuwen.origin.span.id`、`openjiuwen.origin.run.id` | 指向发起 Trace，Span Link 优先指向同 Trace 的工具，其次是 Agent 和请求根 |
+| `openjiuwen.workflow.status` | 执行引擎退出状态，取 completed、paused、stopped、cancelled 或 failed，独立于任务质量判断 |
+
+提供运行标识时，在该次运行日志旁独占创建 `journal-<run>.trace.json`，仅保存 Session 与运行标识的组合摘要和关联字段，随运行目录保留或清理。旧运行已有独立 journal 或 WAL 但缺少来源、关联文件损坏或标识不匹配时，保留独立 Trace，省略不可信关联。无持久运行标识时仅传递本次上下文。语义网关对正常采集的模型请求继续使用模型 Span 的 `traceparent` 与发起 Turn，Core 主动抑制观测的调用不补造模型 Span。
 
 ## 灵感默认配置与复制反馈
 

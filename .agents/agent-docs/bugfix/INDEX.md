@@ -553,6 +553,7 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [B_20261211_2006_linggan-observability-default-recovery](jiuwenswarm/common/B_20261211_2006_linggan-observability-default-recovery.md) | B | 灵感升级保留旧观测上报配置并恢复丢失的默认值 | EagleZhou | 无独立 D：用户明确要求默认开启并推送，沿用现有灵感配置覆盖层，修复兼容迁移，无独立设计。 |
+| [B_20261215_1937_swarmflow_trace](jiuwenswarm/observability/B_20261215_1937_swarmflow_trace.md) | B | Swarmflow 后台模型串入后续前台轮次 | EagleZhou | 无独立 D：依据现有 Trace 身份契约与已确认的项目内运行时补丁范围修复，无独立设计文档。 |
 
 <a id="module-jiuwenswarm-office-word"></a>
 
