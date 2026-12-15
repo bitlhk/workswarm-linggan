@@ -709,7 +709,14 @@ async def test_invalid_service_in_reference_blocks_preview_and_publish(setup, re
                       '"report":{"command":"second"}}}', "services.json"),
     ("mcps.yaml", "mcpServers:\n  report: {command: private-sentinel}\n  report: {command: second}\n",
      "mcps.yaml"),
-    (None, None, "params.args"),
+    ("mcps.yaml", "mcpServers:\n  <<:\n    report: {command: private-sentinel}\n    report: {command: second}\n",
+     "mcps.yaml"),
+    ("mcps.yaml", "mcpServers:\n  <<: [{report: {command: private-sentinel}, report: {command: second}}]\n",
+     "mcps.yaml"),
+    (None, {"args": "private-sentinel"}, "params.args"),
+    (None, {"command": None}, "params.command"),
+    (None, {"env": ["private-sentinel"]}, "params.env"),
+    (None, {"cwd": 123}, "params.cwd"),
 ])
 async def test_ambiguous_mcp_stops_validation_and_upload(setup, tmp_path, filename, payload, location):
     source, manifest, state, _, _ = setup
@@ -717,7 +724,7 @@ async def test_ambiguous_mcp_stops_validation_and_upload(setup, tmp_path, filena
         (source / filename).write_text(payload, encoding="utf-8")
         service = {"file": filename} if filename.endswith(".json") else {"dir": "."}
     else:
-        service = {"command": "python", "args": ["main.py"], "params": {"args": "private-sentinel"}}
+        service = {"command": "python", "args": ["main.py"], "params": payload}
     _complete_manifest(source, manifest, [service])
     output = _validate_plugin(source, tmp_path, "--no-hot-load")
     assert "RESULT: FAIL" in output
@@ -730,43 +737,60 @@ async def test_ambiguous_mcp_stops_validation_and_upload(setup, tmp_path, filena
         assert location in message and "private-sentinel" not in message
         if filename:
             assert "report" in message and "重复" in message
-    assert not state["calls"]
+    assert not state["calls"] and not state["authorizations"]
 
 
-@pytest.mark.parametrize("args", [None, [3], {"arg": "x"}])
-def test_invalid_nested_stdio_args_in_reference(tmp_path, args):
+@pytest.mark.parametrize("key, value", [
+    ("args", None), ("args", [3]), ("args", {"arg": "x"}),
+    ("command", "  "), ("command", 123), ("env", {"MODE": 1}), ("cwd", " "),
+])
+def test_invalid_nested_stdio_fields_in_reference(tmp_path, key, value):
     from jiuwenswarm.common.plugin_mcp import check_mcp_declarations
 
-    item = {"command": "report", "args": ["main.py"], "params": {"args": args}}
+    item = {"command": "report", "args": ["main.py"], "params": {key: value}}
     (tmp_path / "mcp.json").write_text(json.dumps({"servers": [item]}), encoding="utf-8")
-    with pytest.raises(ValueError, match=r"mcp\.json.*servers\[0\]\.params\.args"):
+    with pytest.raises(ValueError, match=rf"mcp\.json.*servers\[0\]\.params\.{key}"):
         check_mcp_declarations(tmp_path, {"mcps": [{"dir": "."}]})
 
 
-def test_valid_stdio_args_preserve_runtime_precedence(tmp_path):
+@pytest.mark.parametrize("overrides", [
+    {"command": "python3", "args": ["actual.py"], "env": {"MODE": "test"}, "cwd": "tools"},
+    {"command": "python3", "args": [], "env": None, "cwd": None},
+])
+def test_valid_stdio_overrides_preserve_runtime_precedence(tmp_path, overrides):
     from mcp import StdioServerParameters
     from openjiuwen.harness.resources.extension_resolver import _build_mcp_server_config
     from openjiuwen.harness.resources import load_plugin_package
     from jiuwenswarm.common.plugin_mcp import check_mcp_declarations
 
-    service = {"command": "python", "args": ["default.py"], "params": {"args": ["actual.py"]}}
+    service = {"command": "python", "args": ["default.py"], "env": {"MODE": "default"}, "params": overrides}
     manifest = {"id": "demo", "version": "1.0.0", "name": "demo", "package_type": "plugin", "mcps": [service]}
     assert check_mcp_declarations(tmp_path, manifest) == {"python"}
     path = tmp_path / "manifest.json"
     path.write_text(json.dumps(manifest), encoding="utf-8")
     config = _build_mcp_server_config(load_plugin_package(path).mcps[0])
-    params = StdioServerParameters(command=config.params["command"], args=config.params["args"])
-    assert params.args == ["actual.py"]
+    params = StdioServerParameters(
+        command=config.params["command"], args=config.params["args"],
+        env=config.params["env"], cwd=config.params["cwd"],
+    )
+    assert params.model_dump(include=set(overrides)) == overrides
 
 
-def test_yaml_merge_defaults_are_not_duplicate_declarations(tmp_path):
-    from jiuwenswarm.common.plugin_mcp import check_mcp_declarations
+@pytest.mark.parametrize("merge", ["*defaults", "[*defaults, *fallback]"])
+def test_yaml_merge_defaults_are_not_duplicate_declarations(tmp_path, merge):
+    from openjiuwen.harness.resources import load_plugin_package
+    from jiuwenswarm.common.plugin_mcp import validate_plugin_mcps
 
     (tmp_path / "mcps.yaml").write_text(
         "defaults: &defaults {command: python, args: [base.py]}\n"
-        "mcpServers:\n  report: {<<: *defaults, args: [report.py]}\n", encoding="utf-8",
+        "fallback: &fallback {args: [fallback.py]}\n"
+        f"mcpServers:\n  report: {{<<: {merge}, args: [report.py]}}\n", encoding="utf-8",
     )
-    assert check_mcp_declarations(tmp_path, {"mcps": [{"file": "mcps.yaml"}]}) == {"report"}
+    manifest = {"id": "demo", "package_type": "plugin", "mcps": [{"file": "mcps.yaml"}]}
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    assert validate_plugin_mcps(tmp_path, manifest) == {"report"}
+    assert load_plugin_package(path).mcps[0].args == ["report.py"]
 
 
 @pytest.mark.asyncio

@@ -10,6 +10,7 @@ modules:
   - jiuwenswarm/channels/web/frontend
 files:
   - jiuwenswarm/common/plugin_encoding.py
+  - jiuwenswarm/common/plugin_mcp.py
   - jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/plugin-creator/scripts/validate_plugin.py
   - jiuwenswarm/server/runtime/extension_package_manager.py
   - jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket/MarketplacePage.tsx
@@ -105,7 +106,8 @@ files:
 
 - `workswarm-builtin` 的 `plugin-uploader` 与 `plugin-creator` 并列；CLI 调用 `marketplace/linggan_plugin_publish.py`，默认仅预览，`--publish` 才远端发布。用户明确上传即授权，无需重复确认。
 - 创建、复制、编辑、上传共用 L0 编码及质量、L1 原始配置和包内引用、L2 Harness 离线解析及热加载校验。MCP 与 Skill、Tool、Rail 均可独立声明。临时副本加载其他组件时核对实际绑定名，校验不启动 MCP 命令、不连接服务。FAIL 或 PARTIAL 时保留原包并停止。通过后按 registrationMode 注册，只有原地更新才升版。上传的 `--for-upload` 仅改变后续提示，直接预览。预览和发布复查归档内的 MCP 配置及工具重名冲突。
-- stdio 的 `args` 和 `params.args` 如有声明，都必须是字符串数组。Harness 优先采用 `params.args`。允许省略参数或显式传空数组。JSON 和 YAML 引用文件在构建映射前检查同一层级的显式重复键，保留 YAML 合并默认值的显式覆盖。重复服务名报错包含引用路径和重复键名，不输出配置值。校验失败时预览与发布均在调用 npm 之前停止。
+- stdio 必须在顶层声明 `command`。顶层和 `params` 中的启动字段分别校验，Harness 优先采用 `params` 中显式声明的值。`command` 和 `cwd` 必须是非空白字符串，`args` 必须是字符串数组（可省略或传空数组），`env` 的键和值都必须是字符串。`params.env` 和 `params.cwd` 也允许显式传 `null`。错误信息标明字段路径，预览和发布在申请临时发布权限及调用 npm 前停止。
+- JSON 和 YAML 引用文件的同一个映射内禁止显式重复键。YAML 在展开 `<<` 前检查每个源映射，包括合并列表中的各项。允许显式字段覆盖合并的默认值。重复服务名报错包含引用路径和重复键名，不输出配置值。
 - 作者必须与当前桌面登录 ID 一致，npm `whoami` 必须为 `studio_<ID>`。上传经 `linggan_publish_auth.py` 自动兑换临时发布权限：POST 固定 `https://registry.linggan.top/registry-access/exchange`，JSON 为 purpose=npm-publish、package=本次完整包名，X-UAG-USER-IDENTITY 为桌面凭据原值。
 - 兑换响应必须为当前账号、目标包唯一范围、固定 registry/loginUrl、npm-login 类型及不超过 900 秒的有效期，再向固定 npm 登录地址 PUT 临时账号密码换 Token；不向登录地址或 npm 子进程传原始灵感凭据，授权网络请求不跟随重定向。独立临时 npmrc 在上传结束、失败或取消后删除，不读写用户全局 npmrc，不要求额外 device 授权；失败不回退其他账号的凭据。预览不发起兑换。
 - create 使用 `@lg-<ID>/<plugin-id>`，存在则停止；update 使用元数据中的完整包名并从实时目录复核作者。准确版本存在则停止，不自动 bump 或覆盖。

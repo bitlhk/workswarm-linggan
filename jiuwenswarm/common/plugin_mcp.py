@@ -49,13 +49,14 @@ def _unique_mapping(pairs: Iterable[tuple[object, object]]) -> dict:
 class _ReferenceLoader(yaml.SafeLoader):
     """Check explicit YAML keys before SafeLoader expands merge defaults."""
 
-    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict:
-        if isinstance(node, yaml.MappingNode):
-            _unique_mapping(
-                (self.construct_object(key, deep=deep), None)
-                for key, _ in node.value if key.tag != "tag:yaml.org,2002:merge"
-            )
-        return super().construct_mapping(node, deep=deep)
+    def compose_mapping_node(self, anchor: str | None) -> yaml.MappingNode:
+        # Merge sources can be flattened without ever reaching construct_mapping.
+        node = super().compose_mapping_node(anchor)
+        _unique_mapping(
+            (self.construct_object(key), None)
+            for key, _ in node.value if key.tag != "tag:yaml.org,2002:merge"
+        )
+        return node
 
 
 def _reference_entries(path: Path, field: str) -> Iterator[tuple[str, dict]]:
@@ -100,10 +101,33 @@ def _check_args(args: object, field: str) -> None:
         raise ValueError(f"{field} 必须是字符串数组")
 
 
+def _check_string_mapping(mapping: object, field: str) -> None:
+    if not isinstance(mapping, dict) or not all(isinstance(k, str) for k in mapping):
+        raise ValueError(f"{field} 必须是对象")
+    if not all(isinstance(value, str) for value in mapping.values()):
+        raise ValueError(f"{field} 的值必须为字符串")
+
+
+def _check_stdio_params(config: dict, field: str, *, overrides: bool = False) -> None:
+    """Validate declared launch fields before Harness applies overrides."""
+    for key in ("command", "cwd"):
+        if key not in config:
+            continue
+        value = config[key]
+        if overrides and key == "cwd" and value is None:
+            continue
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{field}.{key} 必须是非空字符串")
+    if "args" in config:
+        _check_args(config["args"], f"{field}.args")
+    if "env" in config and not (overrides and config["env"] is None):
+        _check_string_mapping(config["env"], f"{field}.env")
+
+
 def _server_name(item: dict, field: str) -> str:
     if not isinstance(item, dict) or {"connector", "file", "dir"}.intersection(item):
         raise ValueError(f"{field} 必须是服务配置对象")
-    for key in ("transport", "type", "name", "server_name", "server_id", "command", "url", "cwd"):
+    for key in ("transport", "type", "name", "server_name", "server_id", "url"):
         if key in item and (not isinstance(item[key], str) or not item[key].strip()):
             raise ValueError(f"{field}.{key} 必须是非空字符串")
     if "enabled" in item and item["enabled"] is not True:
@@ -111,20 +135,17 @@ def _server_name(item: dict, field: str) -> str:
     protocol = item.get("transport", item.get("type", "stdio")).strip().lower()
     if protocol not in _TRANSPORTS:
         raise ValueError(f"{field}.transport / type 不受支持")
-    _check_args(item.get("args", []), f"{field}.args")
-    for key in ("env", "headers", "auth_headers", "auth_query_params", "params"):
-        mapping = item.get(key, {})
-        if not isinstance(mapping, dict) or not all(isinstance(k, str) for k in mapping):
-            raise ValueError(f"{field}.{key} 必须是对象")
-        if key != "params" and not all(isinstance(value, str) for value in mapping.values()):
-            raise ValueError(f"{field}.{key} 的值必须为字符串")
+    _check_stdio_params(item, field)
+    for key in ("headers", "auth_headers", "auth_query_params"):
+        if key in item:
+            _check_string_mapping(item[key], f"{field}.{key}")
+    params = item.get("params", {})
+    if not isinstance(params, dict) or not all(isinstance(k, str) for k in params):
+        raise ValueError(f"{field}.params 必须是对象")
     if "timeout_s" in item and (type(item["timeout_s"]) is not int or item["timeout_s"] <= 0):
         raise ValueError(f"{field}.timeout_s 必须是正整数")
     if protocol == "stdio":
-        # Harness uses setdefault, so params.args takes precedence even when empty.
-        params = item.get("params", {})
-        if "args" in params:
-            _check_args(params["args"], f"{field}.params.args")
+        _check_stdio_params(params, f"{field}.params", overrides=True)
         if not item.get("command"):
             raise ValueError(f"{field}.command 缺少启动命令")
     else:
