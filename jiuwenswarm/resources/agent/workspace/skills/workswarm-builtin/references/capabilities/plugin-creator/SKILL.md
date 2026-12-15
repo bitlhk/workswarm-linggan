@@ -99,7 +99,7 @@ description: |
 #### 1.3 update — 定位与确认范围
 
 1. 确定 `<plugin-name>`（kebab-case）
-2. 灵感登录版先读取 [编辑目标准备](references/linggan-editing.md)，执行下面命令，再读取返回 `path` 下的 `manifest.json`、`skills/`、`tools/`、`rails/`：
+2. 灵感登录版先读取 [编辑目标准备](references/linggan-editing.md)，执行下面命令，再读取返回 `path` 下的 `manifest.json`、`skills/`、`tools/`、`rails/` 和 `mcps` 引用的配置文件：
 
    `prepare_plugin_edit.py <plugin-name> --mode update`
 
@@ -133,12 +133,14 @@ description: |
 
 `create` 与 `update` 均必须执行：
 
-创建流程不生成 MCP。遇到已有 MCP 时保留原配置，不要为通过校验删除能力。用户只要求上传已有插件时，按 [上传插件](../plugin-uploader/SKILL.md) 使用上传校验。
+用户需要 MCP 时，可以引用宿主 Connector、声明远程 MCP 或引用包内配置。复制和编辑默认保留已有能力及引用文件。缺少地址、启动命令或鉴权方式时先问用户，不要猜测或将个人凭据写入插件。
+
+创建、复制、编辑和上传使用相同的校验规则。只上传已有插件时按[上传插件](../plugin-uploader/SKILL.md)操作，跳过本地注册和升版。
 
 插件文本统一写成无 BOM 的 UTF-8。写完后按上方「执行脚本」运行 `validate_plugin.py <最终目标绝对路径> --normalize-encoding`。
 仅对本次可编辑的目标使用转换参数。脚本会列出从 GBK、带 BOM 的 UTF-8 或 UTF-16 转换的文件。遇到无法识别的编码时，核对原文后再处理，不用问号或替代字符覆盖内容。
 
-脚本依次跑 L0 规范质量、L1 静态结构、L2 真实热加载。仅 `RESULT: PASS` 代表通过；L2 失败或未执行均不能 register。
+脚本依次检查 L0 编码和展示信息、L1 原始声明与文件、L2 能力加载。L2 离线解析 MCP，在临时副本中加载其他组件，检查服务名与实际工具名是否冲突。校验期间不连接 MCP 或启动 MCP 命令。只有 `RESULT: PASS` 才能注册。遇到 FAIL 或 PARTIAL 时停止并说明原因，不得擅自删除、替换或停用已有能力来通过校验。
 
 ### 第五步：注册
 
@@ -175,7 +177,7 @@ description: |
 
 1. **update 只做局部修改**：Skill 禁止 init 或重写原包；允许后台准备副本后局部修改。只修改最终 local 目标，`built_in/` 只读。
 2. **不改原包唯一标识**：原包目录名、manifest `id`、`source` 保持不变；副本新身份由后台生成，之后只操作该新目标，不手动换回原身份。
-3. **至少一种能力组件**：`skills` / `tools` / `rails` 至少声明一类且路径真实存在。
+3. **至少一种能力组件**：`skills` / `tools` / `rails` / `mcps` 至少声明一类，包内引用必须存在。
 4. **manifest 以 spec 为准**：组件声明、禁用字段、展示字段规则见 `references/manifest-spec.md`；不要复制本 skill 的 `references/` 进用户包。
 5. **顺序不可跳**：必须 `validate_plugin.py` 跑到 `RESULT: PASS` 后再 `register_plugin.py`；`create/update` 都一样。
 

@@ -11,6 +11,8 @@ import json
 from pathlib import Path
 import re
 import shutil
+import subprocess
+import sys
 import tarfile
 import tempfile
 from urllib.parse import quote
@@ -18,7 +20,8 @@ from urllib.parse import quote
 import httpx
 
 from jiuwenswarm.common.plugin_encoding import check_plugin_encoding
-from jiuwenswarm.common.plugin_upload_mcp import validate_upload_mcps
+from jiuwenswarm.common.plugin_mcp import validate_plugin_mcps
+from jiuwenswarm.common.utils import get_builtin_skills_dir
 from jiuwenswarm.common.safe_archive import (
     ArchiveLimits,
     collect_archive_files,
@@ -117,6 +120,26 @@ def _existing_catalog_labels(record: dict | None, account_id: str) -> list[str]:
     return list(record.get("catalogLabels", []))
 
 
+def _verify_mixed_bindings(snapshot: Path) -> None:
+    """Check actual ToolCard names in the worker without invoking tools during publication."""
+    worker = get_builtin_skills_dir() / (
+        "workswarm-builtin/references/capabilities/plugin-creator/scripts/validate_plugin_hot_load_worker.py"
+    )
+    try:
+        completed = subprocess.run(
+            [sys.executable, str(worker), str(snapshot), "--bindings-only"],
+            capture_output=True, timeout=120, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise ValueError("mcps 和工具的名称冲突检查未能完成，停止上传") from None
+    try:
+        report = json.loads(completed.stdout.splitlines()[-1])
+    except (IndexError, ValueError):
+        report = None
+    if completed.returncode or not isinstance(report, dict) or report.get("status") != "pass":
+        raise ValueError("mcps 与本地工具绑定检查失败，请运行 validate_plugin.py 查看冲突或加载错误")
+
+
 async def upload_plugin(
     package_id: str,
     *,
@@ -183,7 +206,9 @@ async def upload_plugin(
         snapshot_manifest, _ = packages.validate_staged_plugin(snapshot_root)
         if snapshot_manifest != manifest:
             raise ValueError("Plugin changed during packing; retry after editing finishes")
-        validate_upload_mcps(snapshot_root, snapshot_manifest)
+        names = validate_plugin_mcps(snapshot_root, snapshot_manifest)
+        if names and snapshot_manifest.get("tools"):
+            await asyncio.to_thread(_verify_mixed_bindings, snapshot_root)
         source_digest = _source_digest(snapshot_root)
         snapshot_manifest["authorName"] = profile["name"]
         (snapshot_root / "manifest.json").write_text(

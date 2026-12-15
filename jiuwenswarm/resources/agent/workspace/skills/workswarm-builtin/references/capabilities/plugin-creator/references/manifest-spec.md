@@ -22,16 +22,23 @@ manifest 是整个 plugin 插件包的总清单，声明包的元信息、组件
 | `quick_inputs`        | `[{en,zh}]` | 是   | 推荐提示词，固定 3 个；写**能力触发场景**                                                          |
 | `skills`             | array       | 否   | 每项 `{"dir": "./skills/<name>", "mode": "all"}`。无则**整段省略**                         |
 | `tools`              | array       | 否   | 每项见下方「tools / rails 条目」。无则**整段省略**                                                |
+| `mcps` | array | 否 | 见下方 MCP 条目。未使用时省略。 |
 | `rails`              | array       | 否   | 每项见下方「tools / rails 条目」。无则**整段省略**                                                |
 
 
-> **至少声明一类能力**：`skills` / `tools` / `rails` 中至少有一类非空且路径真实存在。
+> **至少声明一类能力**：`skills` / `tools` / `rails` / `mcps` 中至少有一类非空且路径真实存在。
 
 灵感版可另含后台生成的 `authorAccountId`、`authorName` 和 `linggan` 发布元数据，规则见 [编辑目标准备](linggan-editing.md)。这些字段不由用户填写，也不替代原有 id/version/source 或组件声明。
 
 > 没生成对应文件就**整段省略**，不要留空数组 `[]`，也不要声明指向不存在的路径。
 
 
+
+## MCP 条目
+
+每项选择一种声明方式。宿主连接器只写 `connector`，远程服务填写真实的 `name`、`transport` 和 `url`。本地 stdio 使用用户确认的 `command`，`args` 为字符串数组。未指定服务名的 stdio 使用命令名。
+
+引用配置使用包内相对路径 `file` 或 `dir`，可附带 `description`。目录按 `mcp.json`、`mcps.json`、`mcps.yaml` 的顺序读取首个匹配文件。逐项检查 `mcpServers` 对象或服务列表，服务名和显式 `server_id` 不得重复，服务名不得与本地工具名冲突。个人密钥和登录凭据不入包。
 
 ## tools / rails 条目
 
