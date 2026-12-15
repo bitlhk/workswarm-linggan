@@ -18,6 +18,7 @@ generated: true
 | [agent-core/openjiuwen/agent_teams](#module-agent-core-openjiuwen-agent_teams) |
 | [agent-core/openjiuwen/symphony](#module-agent-core-openjiuwen-symphony) |
 | [agent-gateway/agent_gateway/channel_manager/web](#module-agent-gateway-agent_gateway-channel_manager-web) |
+| [agent-solution_ops/common/agent-ops](#module-agent-solution_ops-common-agent-ops) |
 | [agent_gateway/channel_manager/im_platforms/xiaoyi](#module-agent_gateway-channel_manager-im_platforms-xiaoyi) |
 | [agent_gateway/message_handler](#module-agent_gateway-message_handler) |
 | [agent_teams](#module-agent_teams) |
@@ -154,6 +155,16 @@ generated: true
 |---|---|---|---|---|
 | [F_20261125_1245_memory-portal-team-migration](features/F_20261125_1245_memory-portal-team-migration.md) | F | 共享文档 Runtime 下的记忆 Portal 接入迁移 | Wang Tao | 无独立 D：无独立设计文档；本文记录 Portal 接入、页面开关及共享 Runtime 的设计取舍。 |
 | [S_03_memory-portal](specs/jiuwenswarm/server/runtime/S_03_memory-portal.md) | S | 记忆 Portal 页面开关契约 | Wang Tao | — |
+
+<a id="module-agent-solution_ops-common-agent-ops"></a>
+
+## agent-solution_ops/common/agent-ops
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [D-20261215-1002-gateway-turn-correlation](designs/active/D-20261215-1002-gateway-turn-correlation/design.md) | D | 语义网关按业务 Agent 汇总与 Turn 任务关联 | EagleZhou | — |
+| [F_20261215_1020_gateway-turn-correlation](features/F_20261215_1020_gateway-turn-correlation.md) | F | 语义网关按业务名称核验 Swarm 任务归属 | EagleZhou | [D-20261215-1002-gateway-turn-correlation](designs/active/D-20261215-1002-gateway-turn-correlation/design.md) |
+| [F_20261215_1205_judge-input-budget](features/F_20261215_1205_judge-input-budget.md) | F | AgentOps 评判服务按字符估算 64K 输入与分批读取 | EagleZhou | 无独立 D：需求方在对话中确认采用 64K 预算与本地字符估算，独立于任务归属设计。 |
 
 <a id="module-agent_gateway-channel_manager-im_platforms-xiaoyi"></a>
 
@@ -714,6 +725,7 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [D-20261103-1123-builtin-skill-catalog](designs/active/D-20261103-1123-builtin-skill-catalog/design.md) | D | 内置 Skill 总目录与按需加载设计方案 | kdgmpw | — |
+| [D-20261215-1002-gateway-turn-correlation](designs/active/D-20261215-1002-gateway-turn-correlation/design.md) | D | 语义网关按业务 Agent 汇总与 Turn 任务关联 | EagleZhou | — |
 | [F_20261103_1149_builtin-skill-catalog](features/builtin-skill-catalog.md) | F | 内置能力总目录实施记录 | kdgmpw | [D-20261103-1123-builtin-skill-catalog](designs/active/D-20261103-1123-builtin-skill-catalog/design.md) |
 | [F_20261110_1438_opencode-go-provider](features/F_20261110_1438_opencode-go-provider.md) | F | 新增 opencode-go 模型供应商 | wang_njust_608 | 无独立 D：需求与方案由本地 Spec Kit 资产 specs/001-opencode-go-provider/ 承载（spec/plan/tasks，仅本地保留、不入库），未另建 .agents/agent-docs 下的 D 编号；上游供应商预设归 agent-gateway 仓。 |
 | [F_20261110_2026_affinity-settings](features/F_20261110_2026_affinity-settings.md) | F | 实验功能算力亲和开关与自定义模型能力接入 | MengHan18 | 无独立 D：外部初始方案为 docs_HM_kvc/E前端开关打开/01 和 02；全局准入和交互按用户确认的 04 小白版文档替代，无仓库内 D 标识。 |
@@ -914,10 +926,12 @@ generated: true
 
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
+| [D-20261215-1002-gateway-turn-correlation](designs/active/D-20261215-1002-gateway-turn-correlation/design.md) | D | 语义网关按业务 Agent 汇总与 Turn 任务关联 | EagleZhou | — |
 | [SDD-0025](designs/proposals/SDD-0025-trajectory-session-store-and-serving/design.md) | D | 轨迹数据面：会话级 SQLite 存储、实时变更提示与读取 API | @alan_cheng | — |
 | [F_20261112_1120_goal-assessment-view](features/F_20261112_1120_goal-assessment-view.md) | F | Goal 评估轨迹独立展示与回放隔离 | alan_cheng | agent-core:D-20261112-1120-goal-assessment-isolation（非本仓或待定位） |
 | [F_20261208_1907_linggan-0210-migration](features/F_20261208_1907_linggan-0210-migration.md) | F | 灵感能力迁移到 WorkSwarm 0.2.10 | EagleZhou | 无独立 D：用户在本次会话确认从指定上游提交建立独立分支，逐模块迁移、复用上游能力和测试；不建立额外审批门槛。 |
 | [F_20261209_1510_equipment-observer-isolation](features/F_20261209_1510_equipment-observer-isolation.md) | F | 装备版本观测的运行时隔离与快照复用 | EagleZhou | 无独立 D：用户在当前会话确认保留 Trace 与本地 history 的版本能力，并按独立运行时模块、必要生命周期接入、共享快照的方案优化；不合并旧 PR。 |
+| [F_20261214_1926_gateway-agent-context](features/F_20261214_1926_gateway-agent-context.md) | F | Swarm 向语义网关传递调用 Agent 与链路上下文 | EagleZhou | 无独立 D：用户直接确认在 Swarm 的网关模型出口携带 Agent 信息，由 SR 识别和上报。 |
 | [B_20261211_2006_linggan-observability-default-recovery](bugfix/jiuwenswarm/common/B_20261211_2006_linggan-observability-default-recovery.md) | B | 灵感升级保留旧观测上报配置并恢复丢失的默认值 | EagleZhou | 无独立 D：用户明确要求默认开启并推送，沿用现有灵感配置覆盖层，修复兼容迁移，无独立设计。 |
 | [S_01_goal-assessment-trajectory](specs/jiuwenswarm/observability/S_01_goal-assessment-trajectory.md) | S | Goal 评估轨迹的宿主投影契约 | alan_cheng | — |
 | [S_01_linggan-sso](specs/jiuwenswarm/channels/desktop/S_01_linggan-sso.md) | S | 桌面灵感 SSO 与 UAG 身份透传 | EagleZhou | — |

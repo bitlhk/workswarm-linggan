@@ -66,6 +66,10 @@ UAG 地址时会携带 `X-UAG-USER-IDENTITY`、`X-UAG-TENANT-ID` 和 `X-UAG-AGEN
 重定向到非允许地址时移除这三个头。审计查询使用同一个租户值，并在 JSON 请求体保留 `tenantId`。
 本地桥接的随机认证密钥仅用于桌面进程间通信，不是新增的 UAG 业务 Token。
 
+语义网关的 `X-SR-Agent-Name` 与 AgentOps 请求根的 `gen_ai.agent.name` 共用上述工作台标识。
+主智能体和子智能体的网关调用按同一名称统计，内部链路仍保留各自的名称。关闭观测后，网关请求仍携带工作台名称。
+自定义标识前，请确认 AgentOps 的任务评判和网关关联规则支持该名称，否则任务完成率可能缺少数据。
+
 自定义 Python 工具必须显式使用受保护客户端，普通 requests、fetch、外部脚本不会自动注入：
 
 ```python

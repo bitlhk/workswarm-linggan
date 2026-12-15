@@ -73,11 +73,20 @@ def configured_uag_tenant() -> str | None:
 
 
 def configured_uag_agent_id() -> str:
-    """Read the caller label for MCP and custom-tool UAG requests."""
+    """Read the case-sensitive business identity used by UAG and telemetry."""
     agent_id = os.environ.get("JIUWENSWARM_UAG_AGENT_ID", "").strip() or _DEFAULT_AGENT_ID
     if len(agent_id) > 128 or any(ord(char) < 32 or ord(char) > 126 for char in agent_id):
         raise ValueError("JIUWENSWARM_UAG_AGENT_ID must contain 1-128 printable ASCII characters")
     return agent_id
+
+
+def business_agent_name() -> str | None:
+    """Return the workbench identity for telemetry without blocking model calls."""
+    try:
+        return configured_uag_agent_id()
+    except ValueError:
+        # Invalid overrides must not attribute traffic to a different workbench.
+        return None
 
 
 def _bridge_target(path: str) -> tuple[str, str]:

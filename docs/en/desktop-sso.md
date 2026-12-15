@@ -86,6 +86,12 @@ overriding stale tool-supplied values. Redirects to other origins lose all three
 same tenant code and retain `tenantId` in the JSON body. The random local bridge secret authenticates
 process-to-process communication; it is not a new UAG business token.
 
+The semantic gateway's `X-SR-Agent-Name` and the AgentOps request root's `gen_ai.agent.name`
+share this workbench ID. Gateway usage from the main agent and its subagents is grouped under
+one name. Internal spans retain their own names. Gateway requests carry the workbench name even
+when tracing is disabled. Before overriding the ID, check that the AgentOps task evaluator and
+gateway correlation rules accept the new name so that completion rates include these tasks.
+
 Custom Python tools must explicitly use
 `jiuwenswarm.common.uag_identity.create_uag_http_client()` as an async context
 manager. Other HTTP libraries and external scripts do not receive automatic

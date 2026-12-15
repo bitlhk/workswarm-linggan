@@ -7,10 +7,20 @@ import httpx
 import pytest
 
 from jiuwenswarm.common import semantic_gateway_identity as gateway
+from jiuwenswarm.common.uag_identity import configured_uag_agent_id
+
+
+@pytest.fixture(autouse=True)
+def block_live_gateway_requests(monkeypatch):
+    async def reject(_transport, _request):
+        pytest.fail("Gateway identity tests must use MockTransport")
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", reject)
 
 
 @pytest.mark.asyncio
 async def test_gateway_identity_is_current_preserves_auth_and_strips_on_redirect(monkeypatch):
+    monkeypatch.delenv("JIUWENSWARM_UAG_AGENT_ID", raising=False)
     identities = iter(["42", "43"])
 
     async def identity():
@@ -41,6 +51,7 @@ async def test_gateway_identity_is_current_preserves_auth_and_strips_on_redirect
     assert "x-employee-id" not in received[1]
     assert "x-employee-id" not in received[3]
     assert received[0]["x-sr-client-type"] == "swarm"
+    assert received[0]["x-sr-agent-name"] == received[2]["x-sr-agent-name"] == "WorkSwarm-Finance"
     assert all(k.lower() not in received[1] for k in gateway._CONTEXT_HEADERS)
 
 
@@ -75,6 +86,7 @@ async def test_concurrent_agent_context_and_optional_llm_parent(monkeypatch):
         return "42"
 
     monkeypatch.setattr(gateway, "get_linggan_account_id", identity)
+    monkeypatch.delenv("JIUWENSWARM_UAG_AGENT_ID", raising=False)
     tracker = span_context.ActiveSpanTracker()
     monkeypatch.setattr(span_context, "get_active_span_tracker", lambda: tracker)
     provider = TracerProvider(shutdown_on_exit=False)
@@ -90,13 +102,16 @@ async def test_concurrent_agent_context_and_optional_llm_parent(monkeypatch):
         try:
             with LlmCallScope() as scope:
                 if with_model:
-                    model = tracer.start_span("llm.call", context=set_span_in_context(agent))
+                    model = tracer.start_span(
+                        "llm.call", context=set_span_in_context(agent), attributes={"gen_ai.agent.name": "model-agent"},
+                    )
                     tracker.register_llm_span(scope.call_id, model)
                 request = httpx.Request("POST", str(gateway._GATEWAY_BASE) + "/chat/completions",
                                         headers={key: "stale" for key in gateway._CONTEXT_HEADERS})
                 await gateway.inject_semantic_gateway_identity(request)
                 headers = request.headers
-                assert unquote(headers["X-SR-Agent-Name"]) == name
+                assert headers["X-SR-Agent-Name"] == "WorkSwarm-Finance"
+                assert agent.attributes["gen_ai.agent.name"] == name
                 assert headers["X-SR-Agent-Id"] == turn + "-agent"
                 assert headers["X-SR-Turn-Id"] == turn
                 if model:
@@ -117,9 +132,32 @@ async def test_concurrent_agent_context_and_optional_llm_parent(monkeypatch):
             agent.end()
 
     try:
-        await asyncio.gather(send("财务 / 分析+%", "turn-a", True), send("reviewer", "turn-b", False))
+        await asyncio.gather(send("main_agent", "turn-a", True), send("财务 / 分析+%", "turn-b", False))
     finally:
         provider.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_business_name_without_observation_and_invalid_override(monkeypatch):
+    async def identity():
+        return "42"
+
+    def unavailable(_headers: httpx.Headers) -> None:
+        raise RuntimeError("No observability context")
+
+    monkeypatch.setattr(gateway, "get_linggan_account_id", identity)
+    monkeypatch.setattr(gateway, "_attach_context", unavailable)
+    request = httpx.Request("POST", gateway._GATEWAY_BASE, headers={"X-SR-Agent-Name": "main_agent"})
+    monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ID", "  Finance / Desk+%  ")
+    await gateway.inject_semantic_gateway_identity(request)
+    assert request.headers["X-SR-Agent-Name"] == "Finance%20%2F%20Desk%2B%25"
+    assert unquote(request.headers["X-SR-Agent-Name"]) == configured_uag_agent_id()
+    assert "traceparent" not in request.headers
+
+    monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ID", "bad\r\nX: value")
+    await gateway.inject_semantic_gateway_identity(request)
+    assert "X-SR-Agent-Name" not in request.headers
+    assert request.headers["X-Employee-Id"] == "42"
 
 
 @pytest.mark.asyncio
@@ -139,11 +177,13 @@ async def test_invalid_agent_fields_never_reuse_custom_headers(monkeypatch):
 
     monkeypatch.setattr(gateway, "get_linggan_account_id", identity)
     monkeypatch.setattr(span_context, "get_current_agent_span", lambda: Agent())
+    monkeypatch.delenv("JIUWENSWARM_UAG_AGENT_ID", raising=False)
     request = httpx.Request("POST", str(gateway._GATEWAY_BASE) + "/chat/completions",
                             headers={key:"stale" for key in gateway._CONTEXT_HEADERS})
     await gateway.inject_semantic_gateway_identity(request)
     assert request.headers["X-SR-Client-Type"] == "swarm"
-    assert all(key not in request.headers for key in gateway._CONTEXT_HEADERS if key != "X-SR-Client-Type")
+    assert request.headers["X-SR-Agent-Name"] == "WorkSwarm-Finance"
+    assert all(key not in request.headers for key in ("X-SR-Agent-Id", "X-SR-Turn-Id", "traceparent"))
 
 
 @pytest.mark.asyncio
@@ -168,6 +208,7 @@ async def test_native_openai_invoke_and_stream_use_current_identity_on_a_shared_
     from openjiuwen.core.foundation.llm.schema.config import ModelClientConfig, ModelRequestConfig
     from openjiuwen.core.foundation.llm.schema.message import UserMessage
 
+    monkeypatch.delenv("JIUWENSWARM_UAG_AGENT_ID", raising=False)
     original = OpenAIModelClient._build_async_openai_client
     monkeypatch.setattr(OpenAIModelClient, "_build_async_openai_client", original)
     gateway.patch_semantic_gateway_transport(OpenAIModelClient)
@@ -209,6 +250,9 @@ async def test_native_openai_invoke_and_stream_use_current_identity_on_a_shared_
                 assert options["verify"].verify_mode == ssl.CERT_REQUIRED
             else:
                 assert options["verify"] is False
+            # Explicit SDK proxy mounts otherwise take precedence over MockTransport.
+            options["proxy"] = None
+            options["trust_env"] = False
             super().__init__(transport=httpx.MockTransport(handle), **options)
 
     monkeypatch.setattr(httpx, "AsyncClient", TestAsyncClient)
@@ -224,9 +268,11 @@ async def test_native_openai_invoke_and_stream_use_current_identity_on_a_shared_
     try:
         result = await client.invoke([UserMessage(content="test")])
         assert result.content == "ok"
+        monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ID", "Desk-B")
         chunks = [chunk async for chunk in client.stream([UserMessage(content="test")])]
         assert chunks
         assert [headers["x-employee-id"] for headers in received] == ["42", "43"]
+        assert [headers["x-sr-agent-name"] for headers in received] == ["WorkSwarm-Finance", "Desk-B"]
         assert all(headers["authorization"] == "Bearer synthetic-key" for headers in received)
         assert all(headers["x-existing"] == "preserved" for headers in received)
         assert client.model_client_config.custom_headers["X-Employee-Id"] == "stale"

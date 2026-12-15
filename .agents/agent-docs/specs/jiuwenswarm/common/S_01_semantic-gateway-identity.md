@@ -29,8 +29,10 @@ files:
 
 ## 调用 Agent 与任务关联
 
-网关请求钩子在认证成功后设置 `X-SR-Client-Type: swarm`。按当前 SDK 上下文读取 `gen_ai.agent.name`、`gen_ai.agent.id` 和 `openjiuwen.turn.id`，分别发送 `X-SR-Agent-Name`、`X-SR-Agent-Id`、`X-SR-Turn-Id`。名称和 ID 为可打印字符，原值最多 128 个 UTF-8 字节，去除首尾空格后按 UTF-8 百分号编码，接收端只解码一次。Turn ID 限 1 至 128 位字母、数字、下划线、点、冒号或短横线。
+网关请求钩子在取得登录身份后设置 `X-SR-Client-Type: swarm`。每次发送独立读取工作台标识，写入 `X-SR-Agent-Name`。它与 UAG 和 [应用请求根](../observability/S_01_trace-source-identity.md) 共用 `JIUWENSWARM_UAG_AGENT_ID`，默认 `WorkSwarm-Finance`，保留大小写。主智能体、子智能体和无观测上下文的请求均使用这个名称。非法配置时略过名称，不阻断模型请求，UAG 自身的严格校验保持不变。
 
-优先使用当前 Agent，模型调用上下文可以补充缺失字段。仅在已有当前调用 ID 和有效模型 Span 时附加 W3C `traceparent`。不会启动新模型调用或新 Span。各字段可独立缺省，缺失时不得猜测调用者。发送前清除这些头的预设值及重定向携带值，非目标地址不发送。未开启观测且无上下文时只能自报 Swarm 渠道。
+从当前 Agent 读取 `gen_ai.agent.id` 和 `openjiuwen.turn.id`，发送 `X-SR-Agent-Id`、`X-SR-Turn-Id`。模型调用上下文只补充缺失的执行实例 ID 和 Turn ID。实例 ID 限可打印字符且原值最多 128 个 UTF-8 字节。业务名称和实例 ID 去除首尾空格后按 UTF-8 百分号编码，接收端只解码一次。Turn ID 限 1 至 128 位字母、数字、下划线、点、冒号或短横线。
+
+仅在已有当前调用 ID 和有效模型 Span 时附加 W3C `traceparent`。不会启动新模型调用或新 Span。上下文字段可独立缺省。发送前清除这些头的预设值及重定向携带值，非目标地址不发送。
 
 上述字段仅为调用方声明，不能作为认证或访问控制依据。SR 需在已鉴权的入口校验并消费，不得转发给下游模型厂商。Agent-Ops 只使用能和 Swarm 模型调用精确匹配的上游链路做 Turn 归属。跨服务接收有待对端联调。

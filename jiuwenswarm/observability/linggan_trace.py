@@ -10,14 +10,13 @@ from opentelemetry.context import Context
 from opentelemetry.sdk.trace import Span, SpanProcessor
 from opentelemetry.trace import SpanKind
 
-from jiuwenswarm.common.uag_identity import get_linggan_account_id
+from jiuwenswarm.common.uag_identity import business_agent_name, get_linggan_account_id
 from jiuwenswarm.common.version import get_runtime_version
 
 _trace_user: ContextVar[str | None] = ContextVar("linggan_trace_user", default=None)
 _RUN_TRACE_SCOPES = frozenset({"openjiuwen.harness.observability", "openjiuwen.agent_teams.observability"})
 _SOURCE_NAME = "workswarm"
 _SOURCE_SCHEMA_VERSION = "1"
-_ROOT_AGENT_NAME = "WorkSwarm-Finance"
 
 
 class _LingganRootProcessor(SpanProcessor):
@@ -37,7 +36,9 @@ class _LingganRootProcessor(SpanProcessor):
             and scope is not None and scope.name in _RUN_TRACE_SCOPES
             and (span.parent is None or span.attributes.get("openjiuwen.trace.root") is True)
         ):
-            span.set_attribute("gen_ai.agent.name", _ROOT_AGENT_NAME)
+            name = business_agent_name()
+            if name is not None:
+                span.set_attribute("gen_ai.agent.name", name)
             user_id = _trace_user.get()
             if user_id:
                 span.set_attribute("user.id", user_id)

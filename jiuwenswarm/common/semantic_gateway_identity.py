@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 import httpx
 
-from jiuwenswarm.common.uag_identity import get_linggan_account_id
+from jiuwenswarm.common.uag_identity import business_agent_name, get_linggan_account_id
 
 EMPLOYEE_ID_HEADER = "X-Employee-Id"
 _CONTEXT_HEADERS = ("X-SR-Client-Type", "X-SR-Agent-Name", "X-SR-Agent-Id", "X-SR-Turn-Id", "traceparent")
@@ -25,11 +25,10 @@ def _is_gateway_url(url: httpx.URL) -> bool:
 
 
 def _add_caller(headers: httpx.Headers, attrs: dict) -> None:
-    """Read only allowlisted caller fields. An active agent takes precedence."""
-    for key, header in (("gen_ai.agent.name", "X-SR-Agent-Name"), ("gen_ai.agent.id", "X-SR-Agent-Id")):
-        value = attrs.get(key)
-        if isinstance(value, str) and value.strip() and value.isprintable() and len(value.encode()) <= 128:
-            headers.setdefault(header, quote(value.strip(), safe=""))
+    """Keep execution and Turn IDs separate from the business name."""
+    agent_id = attrs.get("gen_ai.agent.id")
+    if isinstance(agent_id, str) and agent_id.strip() and agent_id.isprintable() and len(agent_id.encode()) <= 128:
+        headers.setdefault("X-SR-Agent-Id", quote(agent_id.strip(), safe=""))
     turn = attrs.get("openjiuwen.turn.id")
     if isinstance(turn, str) and re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", turn):
         headers.setdefault("X-SR-Turn-Id", turn)
@@ -72,6 +71,9 @@ async def inject_semantic_gateway_identity(request: httpx.Request) -> None:
         raise RuntimeError("Semantic gateway requires Linggan sign-in; sign in from the desktop application")
     request.headers[EMPLOYEE_ID_HEADER] = user_id
     request.headers["X-SR-Client-Type"] = "swarm"
+    name = business_agent_name()
+    if name is not None:
+        request.headers["X-SR-Agent-Name"] = quote(name, safe="")
     try:
         _attach_context(request.headers)
     except (ImportError, AttributeError, TypeError, ValueError, RuntimeError):

@@ -15,6 +15,7 @@ generated: true
 | 模块 |
 |---|
 | [agent-gateway/agent_gateway/channel_manager/web](#module-agent-gateway-agent_gateway-channel_manager-web) |
+| [agent-solution_ops/common/agent-ops](#module-agent-solution_ops-common-agent-ops) |
 | [deploy/adx/conf](#module-deploy-adx-conf) |
 | [deploy/yuanrong](#module-deploy-yuanrong) |
 | [docs](#module-docs) |
@@ -76,6 +77,15 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [F_20261125_1245_memory-portal-team-migration](F_20261125_1245_memory-portal-team-migration.md) | F | 共享文档 Runtime 下的记忆 Portal 接入迁移 | Wang Tao | 无独立 D：无独立设计文档；本文记录 Portal 接入、页面开关及共享 Runtime 的设计取舍。 |
+
+<a id="module-agent-solution_ops-common-agent-ops"></a>
+
+## agent-solution_ops/common/agent-ops
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261215_1020_gateway-turn-correlation](F_20261215_1020_gateway-turn-correlation.md) | F | 语义网关按业务名称核验 Swarm 任务归属 | EagleZhou | [D-20261215-1002-gateway-turn-correlation](../designs/active/D-20261215-1002-gateway-turn-correlation/design.md) |
+| [F_20261215_1205_judge-input-budget](F_20261215_1205_judge-input-budget.md) | F | AgentOps 评判服务按字符估算 64K 输入与分批读取 | EagleZhou | 无独立 D：需求方在对话中确认采用 64K 预算与本地字符估算，独立于任务归属设计。 |
 
 <a id="module-deploy-adx-conf"></a>
 
@@ -424,6 +434,7 @@ generated: true
 | [F_20261112_1120_goal-assessment-view](F_20261112_1120_goal-assessment-view.md) | F | Goal 评估轨迹独立展示与回放隔离 | alan_cheng | agent-core:D-20261112-1120-goal-assessment-isolation（非本仓或待定位） |
 | [F_20261208_1907_linggan-0210-migration](F_20261208_1907_linggan-0210-migration.md) | F | 灵感能力迁移到 WorkSwarm 0.2.10 | EagleZhou | 无独立 D：用户在本次会话确认从指定上游提交建立独立分支，逐模块迁移、复用上游能力和测试；不建立额外审批门槛。 |
 | [F_20261209_1510_equipment-observer-isolation](F_20261209_1510_equipment-observer-isolation.md) | F | 装备版本观测的运行时隔离与快照复用 | EagleZhou | 无独立 D：用户在当前会话确认保留 Trace 与本地 history 的版本能力，并按独立运行时模块、必要生命周期接入、共享快照的方案优化；不合并旧 PR。 |
+| [F_20261214_1926_gateway-agent-context](F_20261214_1926_gateway-agent-context.md) | F | Swarm 向语义网关传递调用 Agent 与链路上下文 | EagleZhou | 无独立 D：用户直接确认在 Swarm 的网关模型出口携带 Agent 信息，由 SR 识别和上报。 |
 
 <a id="module-jiuwenswarm-resources"></a>
 

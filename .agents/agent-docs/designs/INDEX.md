@@ -15,6 +15,7 @@ generated: true
 | 模块 |
 |---|
 | [agent-core/openjiuwen/agent_teams](#module-agent-core-openjiuwen-agent_teams) |
+| [agent-solution_ops/common/agent-ops](#module-agent-solution_ops-common-agent-ops) |
 | [agent_teams](#module-agent_teams) |
 | [agent_teams/workflow](#module-agent_teams-workflow) |
 | [docs](#module-docs) |
@@ -50,6 +51,16 @@ generated: true
 | ID | 标题 | 状态 | 作者 | 领域 | 更新日期 |
 |---|---|---|---|---|---|
 | [D-20261120-1701-swarmchat-auto-reply](proposals/D-20261120-1701-swarmchat-auto-reply/design.md) | SwarmChat 群成员自动判断是否回复设计方案 | draft | weichenhao | messaging | 2026-11-24 |
+
+<a id="module-agent-solution_ops-common-agent-ops"></a>
+
+## agent-solution_ops/common/agent-ops
+
+### 开发中 (active)
+
+| ID | 标题 | 状态 | 作者 | 领域 | 更新日期 |
+|---|---|---|---|---|---|
+| [D-20261215-1002-gateway-turn-correlation](active/D-20261215-1002-gateway-turn-correlation/design.md) | 语义网关按业务 Agent 汇总与 Turn 任务关联 | in-development | EagleZhou | observability | 2026-12-15 |
 
 <a id="module-agent_teams"></a>
 
@@ -156,6 +167,7 @@ generated: true
 | ID | 标题 | 状态 | 作者 | 领域 | 更新日期 |
 |---|---|---|---|---|---|
 | [D-20261103-1123-builtin-skill-catalog](active/D-20261103-1123-builtin-skill-catalog/design.md) | 内置 Skill 总目录与按需加载设计方案 | in-development | kdgmpw | harness | 2026-11-03 |
+| [D-20261215-1002-gateway-turn-correlation](active/D-20261215-1002-gateway-turn-correlation/design.md) | 语义网关按业务 Agent 汇总与 Turn 任务关联 | in-development | EagleZhou | observability | 2026-12-15 |
 
 <a id="module-jiuwenswarm-common-config_panel"></a>
 
@@ -196,6 +208,12 @@ generated: true
 | ID | 标题 | 状态 | 作者 | 领域 | 更新日期 |
 |---|---|---|---|---|---|
 | [SDD-0025](proposals/SDD-0025-trajectory-session-store-and-serving/design.md) | 轨迹数据面：会话级 SQLite 存储、实时变更提示与读取 API | draft | @alan_cheng | observability | 2026-09-15 |
+
+### 开发中 (active)
+
+| ID | 标题 | 状态 | 作者 | 领域 | 更新日期 |
+|---|---|---|---|---|---|
+| [D-20261215-1002-gateway-turn-correlation](active/D-20261215-1002-gateway-turn-correlation/design.md) | 语义网关按业务 Agent 汇总与 Turn 任务关联 | in-development | EagleZhou | observability | 2026-12-15 |
 
 <a id="module-jiuwenswarm-resources-agent-workspace-skills"></a>
 

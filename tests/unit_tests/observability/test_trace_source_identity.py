@@ -22,6 +22,7 @@ def exported_spans(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TracerProv
     from openjiuwen.extensions.observability import setup
     from openjiuwen.extensions.observability.runtime import ObservabilityRuntime
 
+    monkeypatch.delenv("JIUWENSWARM_UAG_AGENT_ID", raising=False)
     provider = TracerProvider(shutdown_on_exit=False)
     exporter = InMemorySpanExporter()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
@@ -66,7 +67,19 @@ def test_request_and_member_identity_survive_otlp_encoding(exported_spans, scope
     assert names == {"request": "WorkSwarm-Finance", "leader": "team-leader", "expert": "finance-expert"}
 
 
-def test_only_application_request_roots_get_the_fixed_agent_name(exported_spans) -> None:
+@pytest.mark.parametrize("override,expected", [(" Desk-B ", "Desk-B"), ("bad\nvalue", None)])
+def test_business_override_only_labels_roots(exported_spans, monkeypatch, override, expected) -> None:
+    monkeypatch.setenv("JIUWENSWARM_UAG_AGENT_ID", override)
+    provider, exporter, _observer = exported_spans
+    tracer = provider.get_tracer("openjiuwen.harness.observability")
+    with tracer.start_as_current_span("request", context=Context(), kind=SpanKind.SERVER):
+        with tracer.start_as_current_span("child", attributes={"gen_ai.agent.name": "main_agent"}):
+            pass
+    names = {span.name: span.attributes.get("gen_ai.agent.name") for span in exporter.get_finished_spans()}
+    assert names == {"request": expected, "child": "main_agent"}
+
+
+def test_only_application_request_roots_get_the_business_agent_name(exported_spans) -> None:
     provider, exporter, _observer = exported_spans
     tracer = provider.get_tracer("openjiuwen.harness.observability")
     root = tracer.start_span("request", context=Context(), kind=SpanKind.SERVER)

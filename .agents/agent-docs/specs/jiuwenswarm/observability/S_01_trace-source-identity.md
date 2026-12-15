@@ -10,6 +10,7 @@ modules:
 files:
   - jiuwenswarm/common/config.py
   - jiuwenswarm/common/observability_config.py
+  - jiuwenswarm/common/uag_identity.py
   - jiuwenswarm/observability/linggan_trace.py
   - jiuwenswarm/common/linggan_config.py
   - jiuwenswarm/resources/editions/linggan.yaml
@@ -18,7 +19,7 @@ files:
 
 # 当前契约
 
-最近修订：2026-12-11。
+最近修订：2026-12-15。
 
 单 Agent 和团队观测初始化后，通过同一个 SDK SpanProcessor 为该进程的观测
 Span 写入以下生产者属性；重复安装在同一个 provider 上保持幂等：
@@ -35,12 +36,14 @@ Span 写入以下生产者属性；重复安装在同一个 provider 上保持�
 
 在 `openjiuwen.harness.observability` 和 `openjiuwen.agent_teams.observability`
 scope 内，SERVER Span 满足无父节点或显式 `openjiuwen.trace.root=true` 时，
-视为应用请求根，其 `gen_ai.agent.name` 固定为 `WorkSwarm-Finance`。
+视为应用请求根，其 `gen_ai.agent.name` 使用 UAG 和语义网关共用的工作台标识。
+`JIUWENSWARM_UAG_AGENT_ID` 去除首尾空白后限 1 至 128 个可打印 ASCII 字符。
+未设置或空白时默认 `WorkSwarm-Finance`，非法时处理器跳过名称覆盖，其他属性照常写入。
 显式根标记允许请求根保留上游父节点；不改写 Trace ID、Span ID、父子键或 Span 名。
 领导、专家、模型、工具和复制事件等非请求根保留各自的 Agent 名称。
 
 来源、版本及请求根名称不依赖登录状态，CLI、定时任务同样上报。
-`user.id` 继续仅从已验证的灵感账号上下文写入请求根，不由来源或固定名称推导。
+`user.id` 继续仅从已验证的灵感账号上下文写入请求根，不由来源或工作台名称推导。
 本改动不改变团队根 Span 生命周期，也不回写旧 Trace。
 
 ## 灵感默认配置与复制反馈
