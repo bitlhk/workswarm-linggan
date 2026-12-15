@@ -5,9 +5,11 @@ from base64 import b64encode
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import runpy
 import shutil
+import subprocess
 import sys
 import tarfile
 from unittest.mock import AsyncMock
@@ -561,3 +563,98 @@ async def test_real_npm_accepts_tarball_in_offline_dry_run(tmp_path):
     assert payload["name"] == metadata["name"] and payload["version"] == "1.0.0"
     assert payload["integrity"] == "sha512-" + b64encode(hashlib.sha512(blob).digest()).decode()
     assert {entry["path"] for entry in payload["files"]} == {"package.json", "workswarm.zip", "README.md"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("publish", [False, True])
+@pytest.mark.parametrize("mcps", [
+    {"connector": "external"}, [None], [{}], [{"connector": " "}],
+    [{"connector": "external", "url": "https://example.org"}],
+    [{"name": "bad", "transport": "unsupported", "url": "https://example.org"}],
+    [{"name": "bad", "transport": "sse", "url": "file:///unexpected"}],
+    [{"name": "bad", "transport": "streamable-http", "url": "https://example.org:wrong"}],
+    [{"name": "bad", "transport": "stdio", "command": " "}],
+    [{"file": "../outside.json"}], [{"dir": "missing"}],
+    [{"name": "same", "type": "stdio", "command": "local"}] * 2,
+    [{"name": "a", "server_id": "dup", "command": "one"},
+     {"name": "b", "server_id": "dup", "command": "two"}],
+])
+async def test_invalid_mcp_stops_before_npm_without_editing_source(setup, publish, mcps):
+    source, manifest, state, _, _ = setup
+    path = source / "manifest.json"
+    path.write_text(json.dumps(dict(manifest, mcps=mcps)), encoding="utf-8")
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="mcps"):
+        await publishing.upload_plugin(source.name, publish=publish)
+    assert path.read_bytes() == before
+    assert not state["calls"]
+
+
+@pytest.mark.asyncio
+async def test_empty_mcp_reference_is_not_hidden_by_multi_server_file(setup):
+    source, manifest, state, _, _ = setup
+    manifest["mcps"] = [{"file": "many.json"}, {"dir": "other"}]
+    (source / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (source / "many.json").write_text(json.dumps({"mcpServers": {
+        name: {"type": "sse", "url": "https://example.invalid"} for name in ("one", "two")
+    }}), encoding="utf-8")
+    (source / "other").mkdir()
+    (source / "other/mcp.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"mcps\[1\]"):
+        await publishing.upload_plugin(source.name, publish=True)
+    assert not state["calls"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["create", "update"])
+async def test_upload_validation_and_published_archive_preserve_existing_mcps(setup, tmp_path, mode):
+    source, manifest, state, _, _ = setup
+    if mode == "update":
+        name = "@lg-724/wealth-test"
+        manifest["linggan"] = {"publishMode": mode, "packageName": name}
+        existing = {"name": name, "authorAccountId": "724", "version": "0.9.0", "catalogLabels": []}
+        state["catalog"].side_effect = lambda: [state["remote"] or existing]
+    fields = manifest["display_name"]
+    manifest.update(
+        category="Engineering", description="Test plugin", default_init_input=fields,
+        quick_inputs=[fields] * 3, tags=[fields] * 3,
+        mcps=[
+            {"name": "one", "transport": "streamable-http", "url": "https://example.invalid/one"},
+            {"connector": "managed"},
+            {"file": "mcps/services.json"},
+        ],
+    )
+    path = source / "manifest.json"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    config = source / "mcps/services.json"
+    config.parent.mkdir()
+    config.write_text(json.dumps({"mcpServers": {
+        "two": {"type": "sse", "url": "https://example.invalid/two"},
+        "three": {"type": "stdio", "command": "must-not-be-launched"},
+    }}), encoding="utf-8")
+    before, services = path.read_bytes(), config.read_bytes()
+    validator = Path(__file__).resolve().parents[4] / (
+        "jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/"
+        "plugin-creator/scripts/validate_plugin.py"
+    )
+    env = dict(os.environ, JIUWENSWARM_DATA_DIR=str(tmp_path / "data"),
+               JIUWENSWARM_SESSION_WORKSPACE=str(tmp_path))
+    for args, expected in [([], "FAIL"), (["--for-upload", "--no-hot-load"], "PARTIAL"),
+                           (["--for-upload"], "PASS")]:
+        proc = subprocess.run(
+            [sys.executable, str(validator), str(source), *args], cwd=tmp_path,
+            env=env, capture_output=True, encoding="utf-8", timeout=150,
+        )
+        assert f"RESULT: {expected}" in proc.stdout, proc.stdout + proc.stderr[-1200:]
+        assert proc.returncode == (0 if expected == "PASS" else 1)
+        assert "移除 mcps" not in proc.stdout
+        if expected == "PASS":
+            assert "已离线校验" in proc.stdout and "register_plugin.py" not in proc.stdout
+
+    assert (await publishing.upload_plugin(source.name))["status"] == "preview"
+    assert path.read_bytes() == before and config.read_bytes() == services
+    assert (await publishing.upload_plugin(source.name, publish=True))["status"] == "published"
+    with zipfile.ZipFile(io.BytesIO(_extract_zip(state["blob"]))) as archive:
+        assert json.loads(archive.read(f"{source.name}/manifest.json"))["mcps"] == manifest["mcps"]
+        assert archive.read(f"{source.name}/mcps/services.json") == services
+    assert json.loads(path.read_bytes())["mcps"] == manifest["mcps"]

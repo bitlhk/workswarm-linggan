@@ -761,6 +761,7 @@ generated: true
 | [B_20261214_1144_plugin-text-encoding](bugfix/jiuwenswarm/server/runtime/B_20261214_1144_plugin-text-encoding.md) | B | 插件文本编码不一致导致校验和上传失败 | EagleZhou | 无独立 D：按用户确认的准备阶段自动转码、上传预览只检查方案修复现有插件流程。 |
 | [B_20261214_1636_semantic-gateway-tls-default](bugfix/jiuwenswarm/common/B_20261214_1636_semantic-gateway-tls-default.md) | B | 语义网关测试连接与对话的 TLS 默认值不一致 | EagleZhou | 无独立 D：用户确认先对语义网关采用关闭 verify_ssl 的临时配置方案，保留显式设置。 |
 | [B_20261215_1311_plugin-control-characters](bugfix/jiuwenswarm/server/runtime/B_20261215_1311_plugin-control-characters.md) | B | 插件编码校验误拒脚本中的控制字符 | EagleZhou | 无独立 D：修正现有插件编码校验误判，沿用原有准备、预览与发布流程。 |
+| [B_20261215_1821_plugin-upload-mcp](bugfix/jiuwenswarm/server/runtime/B_20261215_1821_plugin-upload-mcp.md) | B | 上传已有插件时误报 MCP 声明 | yansuqing | 无独立 D：修正上传流程误用插件创建约束的问题，沿用现有插件格式和发布协议。 |
 | [S_01_affinity-settings](specs/jiuwenswarm/common/kv_cache_affinity_config/S_01_affinity-settings.md) | S | 算力亲和设置与模型能力契约 | MengHan18 | — |
 | [S_01_builtin-catalog](specs/jiuwenswarm/server/runtime/skill/builtin-catalog.md) | S | 内置能力目录规约 | kdgmpw | — |
 | [S_01_linggan-sso](specs/jiuwenswarm/channels/desktop/S_01_linggan-sso.md) | S | 桌面灵感 SSO 与 UAG 身份透传 | EagleZhou | — |
@@ -1266,6 +1267,7 @@ generated: true
 | [B_20261211_2307_linggan-migration-host-boundaries](bugfix/jiuwenswarm/common/B_20261211_2307_linggan-migration-host-boundaries.md) | B | 灵感配置迁移持久化与宿主边界收敛 | EagleZhou | 无独立 D：用户明确要求修复并全局审查新旧混合，沿用已确认的灵感独立适配与最小宿主接入方案，无独立 D。 |
 | [B_20261215_1304_managed-npm-publish](bugfix/jiuwenswarm/server/runtime/marketplace/B_20261215_1304_managed-npm-publish.md) | B | Windows 桌面版插件上传找不到内置 npm CLI | EagleZhou | 无独立 D：沿用 Windows 安装脚本与现有发布契约，修正托管入口的路径解析。 |
 | [B_20261215_1311_plugin-control-characters](bugfix/jiuwenswarm/server/runtime/B_20261215_1311_plugin-control-characters.md) | B | 插件编码校验误拒脚本中的控制字符 | EagleZhou | 无独立 D：修正现有插件编码校验误判，沿用原有准备、预览与发布流程。 |
+| [B_20261215_1821_plugin-upload-mcp](bugfix/jiuwenswarm/server/runtime/B_20261215_1821_plugin-upload-mcp.md) | B | 上传已有插件时误报 MCP 声明 | yansuqing | 无独立 D：修正上传流程误用插件创建约束的问题，沿用现有插件格式和发布协议。 |
 | [S_03_app-hub-distribution](specs/jiuwenswarm/extensions/app_market/S_03_app-hub-distribution.md) | S | Hub 应用分发与本地安装契约 | kdgmpw | — |
 
 <a id="module-jiuwenswarm-server-runtime-mcp"></a>

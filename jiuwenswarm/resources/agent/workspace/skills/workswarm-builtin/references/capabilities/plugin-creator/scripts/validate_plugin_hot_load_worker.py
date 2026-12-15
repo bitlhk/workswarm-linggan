@@ -155,6 +155,35 @@ def _configure_validation_logs() -> None:
     })
 
 
+def _prepare_hot_load(pkg: Path, work_dir: Path, notes: list[str]) -> Path:
+    """Validate MCPs offline and smoke-test other components in an isolated package."""
+    manifest = json.loads((pkg / "manifest.json").read_text(encoding="utf-8"))
+    if not manifest.get("mcps"):
+        return pkg
+
+    from jiuwenswarm.common.plugin_upload_mcp import validate_upload_mcps
+    from jiuwenswarm.common.safe_archive import extract_archive_safely, pack_directory_single_root
+
+    # DeepAgent.load_plugin connects to servers and launches stdio commands.
+    # The validation worker has no host session. Only project the smoke test,
+    # never the source or the archive selected by the uploader.
+    archive = work_dir / "validation.zip"
+    pack_directory_single_root(pkg, archive, root_name=pkg.name)
+    stage = work_dir / "validation"
+    stage.mkdir()
+    extract_archive_safely(archive, stage)
+    target = stage / pkg.name
+    path = target / "manifest.json"
+    snapshot = json.loads(path.read_text(encoding="utf-8"))
+    if snapshot != manifest:
+        raise ValueError("校验期间 manifest.json 发生变化，请重新校验")
+    validate_upload_mcps(target, snapshot)
+    notes.append(f"已离线校验 {len(snapshot['mcps'])} 项 MCP 声明，未连接服务。其余组件在临时副本中热加载")
+    projection = {key: value for key, value in snapshot.items() if key != "mcps"}
+    path.write_text(json.dumps(projection, ensure_ascii=False), encoding="utf-8")
+    return target
+
+
 async def _hot_load(pkg: Path) -> dict[str, Any]:
     try:
         _configure_validation_logs()
@@ -234,7 +263,8 @@ async def _hot_load(pkg: Path) -> dict[str, Any]:
 
         # 第二段：真实加载链。这里失败才是包的问题。
         try:
-            record = await agent.load_plugin(str(pkg))
+            target = _prepare_hot_load(pkg, work_dir, notes)
+            record = await agent.load_plugin(str(target))
         except Exception as exc:
             errors.append([f"load_plugin 失败: {exc}", ""])
             return _result("fail", errors=errors)

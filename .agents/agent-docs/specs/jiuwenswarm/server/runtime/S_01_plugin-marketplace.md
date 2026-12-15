@@ -104,6 +104,7 @@ files:
 ## 灵感广场插件上传
 
 - `workswarm-builtin` 的 `plugin-uploader` 与 `plugin-creator` 并列；CLI 调用 `marketplace/linggan_plugin_publish.py`，默认仅预览，`--publish` 才远端发布。用户明确上传即授权，无需重复确认。
+- 创建流程不生成 MCP。上传已有插件使用 `validate_plugin.py <目录> --for-upload`，校验原包的 MCP 声明与归档中的实际引用，仅在临时副本中热加载其余组件。校验不启动 MCP 命令、不连接服务。失败或 PARTIAL 时停止，禁止擅自删改能力。预览与发布复用同一归档配置检查。
 - 作者必须与当前桌面登录 ID 一致，npm `whoami` 必须为 `studio_<ID>`。上传经 `linggan_publish_auth.py` 自动兑换临时发布权限：POST 固定 `https://registry.linggan.top/registry-access/exchange`，JSON 为 purpose=npm-publish、package=本次完整包名，X-UAG-USER-IDENTITY 为桌面凭据原值。
 - 兑换响应必须为当前账号、目标包唯一范围、固定 registry/loginUrl、npm-login 类型及不超过 900 秒的有效期，再向固定 npm 登录地址 PUT 临时账号密码换 Token；不向登录地址或 npm 子进程传原始灵感凭据，授权网络请求不跟随重定向。独立临时 npmrc 在上传结束、失败或取消后删除，不读写用户全局 npmrc，不要求额外 device 授权；失败不回退其他账号的凭据。预览不发起兑换。
 - create 使用 `@lg-<ID>/<plugin-id>`，存在则停止；update 使用元数据中的完整包名并从实时目录复核作者。准确版本存在则停止，不自动 bump 或覆盖。

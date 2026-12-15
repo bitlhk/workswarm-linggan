@@ -18,6 +18,7 @@ from urllib.parse import quote
 import httpx
 
 from jiuwenswarm.common.plugin_encoding import check_plugin_encoding
+from jiuwenswarm.common.plugin_upload_mcp import validate_upload_mcps
 from jiuwenswarm.common.safe_archive import (
     ArchiveLimits,
     collect_archive_files,
@@ -182,6 +183,7 @@ async def upload_plugin(
         snapshot_manifest, _ = packages.validate_staged_plugin(snapshot_root)
         if snapshot_manifest != manifest:
             raise ValueError("Plugin changed during packing; retry after editing finishes")
+        validate_upload_mcps(snapshot_root, snapshot_manifest)
         source_digest = _source_digest(snapshot_root)
         snapshot_manifest["authorName"] = profile["name"]
         (snapshot_root / "manifest.json").write_text(

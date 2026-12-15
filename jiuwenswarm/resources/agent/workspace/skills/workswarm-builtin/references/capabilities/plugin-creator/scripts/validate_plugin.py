@@ -10,6 +10,7 @@ L0 / L1 都通过才执行 L2 校验。
 Usage:
     validate_plugin.py <path | plugin-name>
     validate_plugin.py <path> --normalize-encoding
+    validate_plugin.py <path> --for-upload
     validate_plugin.py <path> --no-hot-load
 
 Exit code: 0 通过，1 失败。热加载被跳过时结论见 stdout 的 RESULT 行。
@@ -28,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from jiuwenswarm.common.plugin_encoding import check_plugin_encoding, decode_plugin_text
+from jiuwenswarm.common.plugin_upload_mcp import check_mcp_declarations
 
 
 def write_stdout(text: str) -> None:
@@ -333,7 +335,7 @@ def _check_display_fields(manifest: dict[str, Any], layer: Layer) -> None:
         if forbidden in manifest:
             layer.error(
                 f"manifest.json: 插件包禁止声明 {forbidden!r}",
-                f"移除 {forbidden} 字段及相关目录",
+                "停止校验并说明不支持的字段，不要自行删除已有能力",
             )
 
 
@@ -641,16 +643,25 @@ def _check_unsupported_sections(manifest: dict[str, Any], layer: Layer) -> None:
         if manifest.get(key):
             layer.error(
                 f"manifest.json: 插件包禁止声明 {key!r}",
-                f"移除 {key} 字段及相关目录",
+                "停止校验并说明不支持的字段，不要自行删除已有能力",
             )
-    if manifest.get("mcps"):
+
+
+def _check_capabilities(manifest: dict[str, Any], layer: Layer, *, for_upload: bool) -> None:
+    if for_upload:
+        try:
+            check_mcp_declarations(manifest)
+        except ValueError as exc:
+            layer.error(str(exc), "停止上传，保留原有能力并向用户说明问题")
+            return
+        if manifest.get("mcps"):
+            return
+    elif manifest.get("mcps"):
         layer.error(
-            "manifest.json: 本 skill 不生成 mcps，不应声明该字段",
-            "移除 mcps 字段和 mcps/ 目录",
+            "manifest.json: 插件创建不支持生成 mcps",
+            "保留已有配置并停止创建。仅在上传已有插件时使用 --for-upload",
         )
-
-
-def _check_at_least_one_capability(manifest: dict[str, Any], layer: Layer) -> None:
+        return
     has_any = any(
         isinstance(manifest.get(field), list) and len(manifest.get(field) or []) > 0
         for field in CAPABILITY_ARRAY_FIELDS
@@ -763,10 +774,10 @@ def _check_rails(pkg: Path, manifest: dict[str, Any], layer: Layer) -> None:
         )
 
 
-def _check_structure(pkg: Path, manifest: dict[str, Any], layer: Layer) -> None:
+def _check_structure(pkg: Path, manifest: dict[str, Any], layer: Layer, *, for_upload: bool) -> None:
     _check_manifest_basics(pkg, manifest, layer)
     _check_unsupported_sections(manifest, layer)
-    _check_at_least_one_capability(manifest, layer)
+    _check_capabilities(manifest, layer, for_upload=for_upload)
     _check_skills(pkg, manifest, layer)
     _check_tools(pkg, manifest, layer)
     _check_rails(pkg, manifest, layer)
@@ -777,7 +788,7 @@ def _check_structure(pkg: Path, manifest: dict[str, Any], layer: Layer) -> None:
 # ---------------------------------------------------------------------------
 
 
-def validate_static(pkg: Path, *, normalize_encoding: bool = False) -> list[Layer]:
+def validate_static(pkg: Path, *, normalize_encoding: bool = False, for_upload: bool = False) -> list[Layer]:
     """L0 + L1：纯 stdlib，一趟跑完，全量报错。"""
     quality = Layer(LAYER_QUALITY)
     static = Layer(LAYER_STATIC)
@@ -809,7 +820,7 @@ def validate_static(pkg: Path, *, normalize_encoding: bool = False) -> list[Laye
         return [quality, static]
 
     _check_quality(pkg, manifest, quality)
-    _check_structure(pkg, manifest, static)
+    _check_structure(pkg, manifest, static, for_upload=for_upload)
     return [quality, static]
 
 
@@ -911,18 +922,28 @@ def validate_hot_load(pkg: Path) -> Layer:
 # ---------------------------------------------------------------------------
 
 
-def _print_summary(quality: Layer, static: Layer, hot: Layer) -> None:
+def _print_summary(quality: Layer, static: Layer, hot: Layer, *, for_upload: bool = False) -> None:
     parts = []
     for layer in (quality, static, hot):
         state = "跳过" if layer.status == "SKIP" else f"{len(layer.errors)}错误"
         parts.append(f"{layer.tag}={state}")
     summary = "  ".join(parts)
 
+    if for_upload:
+        status = "PARTIAL" if hot.status == "SKIP" else "PASS"
+        if any(layer.errors for layer in (quality, static, hot)):
+            status = "FAIL"
+        write_stdout(f"RESULT: {status}   {summary}\n")
+        if status == "PASS":
+            write_stdout("NEXT:   按上传流程预览，不要重新注册或升版\n")
+        else:
+            write_stdout("NEXT:   停止上传，报告校验问题。未经用户确认不得删改已有能力或配置\n")
+        return
     if static.errors:
         tail = f"，再修 L0 的 {len(quality.errors)} 项" if quality.errors else ""
         write_stdout(f"RESULT: FAIL   {summary}\n")
         write_stdout(
-            f"NEXT:   先修 L1 的 {len(static.errors)} 项（否则包无法加载）{tail}，然后重跑本脚本\n"
+            f"NEXT:   先修 L1 的 {len(static.errors)} 项{tail}，然后重跑本脚本\n"
         )
         return
     if quality.errors:
@@ -960,6 +981,7 @@ def main() -> int:
     parser.add_argument(
         "--no-hot-load", action="store_true", help="只跑 L0 + L1，跳过热加载"
     )
+    parser.add_argument("--for-upload", action="store_true", help="上传已有插件，校验并保留 MCP 配置")
     args = parser.parse_args()
 
     try:
@@ -971,7 +993,9 @@ def main() -> int:
     write_stdout(f"Validating plugin package: {pkg.name}\n")
     write_stdout(f"  Path: {pkg}\n\n")
 
-    quality, static = validate_static(pkg, normalize_encoding=args.normalize_encoding)
+    quality, static = validate_static(
+        pkg, normalize_encoding=args.normalize_encoding, for_upload=args.for_upload,
+    )
     if args.no_hot_load:
         hot = Layer(LAYER_HOT_LOAD)
         hot.skip("已通过 --no-hot-load 显式跳过", "去掉该参数即可执行热加载")
@@ -984,7 +1008,7 @@ def main() -> int:
     for layer in (quality, static, hot):
         write_stdout(layer.render() + "\n")
         write_stdout("\n")
-    _print_summary(quality, static, hot)
+    _print_summary(quality, static, hot, for_upload=args.for_upload)
 
     ok = all(layer.status == "PASS" for layer in (quality, static, hot))
     return 0 if ok else 1

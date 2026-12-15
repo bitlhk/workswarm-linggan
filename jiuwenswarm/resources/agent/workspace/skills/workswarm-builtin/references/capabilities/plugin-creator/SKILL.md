@@ -133,6 +133,8 @@ description: |
 
 `create` 与 `update` 均必须执行：
 
+创建流程不生成 MCP。遇到已有 MCP 时保留原配置，不要为通过校验删除能力。用户只要求上传已有插件时，按 [上传插件](../plugin-uploader/SKILL.md) 使用上传校验。
+
 插件文本统一写成无 BOM 的 UTF-8。写完后按上方「执行脚本」运行 `validate_plugin.py <最终目标绝对路径> --normalize-encoding`。
 仅对本次可编辑的目标使用转换参数。脚本会列出从 GBK、带 BOM 的 UTF-8 或 UTF-16 转换的文件。遇到无法识别的编码时，核对原文后再处理，不用问号或替代字符覆盖内容。
 
