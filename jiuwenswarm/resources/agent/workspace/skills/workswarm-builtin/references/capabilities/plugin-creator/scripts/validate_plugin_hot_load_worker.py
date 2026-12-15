@@ -155,7 +155,36 @@ def _configure_validation_logs() -> None:
     })
 
 
-async def _hot_load(pkg: Path) -> dict[str, Any]:
+def _prepare_hot_load(pkg: Path, work_dir: Path, notes: list[str]) -> tuple[Path, set[str]]:
+    """Validate MCPs offline and smoke-test other components in an isolated package."""
+    manifest = json.loads((pkg / "manifest.json").read_text(encoding="utf-8"))
+    if not manifest.get("mcps"):
+        return pkg, set()
+
+    from jiuwenswarm.common.plugin_mcp import validate_plugin_mcps
+    from jiuwenswarm.common.safe_archive import extract_archive_safely, pack_directory_single_root
+
+    # DeepAgent.load_plugin connects to servers and launches stdio commands.
+    # The validation worker has no host session. Only project the smoke test,
+    # never the source or the archive selected by the uploader.
+    archive = work_dir / "validation.zip"
+    pack_directory_single_root(pkg, archive, root_name=pkg.name)
+    stage = work_dir / "validation"
+    stage.mkdir()
+    extract_archive_safely(archive, stage)
+    target = stage / pkg.name
+    path = target / "manifest.json"
+    snapshot = json.loads(path.read_text(encoding="utf-8"))
+    if snapshot != manifest:
+        raise ValueError("校验期间 manifest.json 发生变化，请重新校验")
+    names = validate_plugin_mcps(target, snapshot)
+    notes.append(f"已离线校验 {len(snapshot['mcps'])} 项 MCP 声明，未连接服务。其余组件在临时副本中热加载")
+    projection = {key: value for key, value in snapshot.items() if key != "mcps"}
+    path.write_text(json.dumps(projection, ensure_ascii=False), encoding="utf-8")
+    return target, names
+
+
+async def _hot_load(pkg: Path, *, bindings_only: bool = False) -> dict[str, Any]:
     try:
         _configure_validation_logs()
         from openjiuwen.core.runner import Runner
@@ -234,7 +263,15 @@ async def _hot_load(pkg: Path) -> dict[str, Any]:
 
         # 第二段：真实加载链。这里失败才是包的问题。
         try:
-            record = await agent.load_plugin(str(pkg))
+            target, names = _prepare_hot_load(pkg, work_dir, notes)
+            record = await agent.load_plugin(str(target))
+            # Match the runtime binder without opening an MCP connection.
+            for name in sorted(names):
+                if agent.ability_manager.get(name) is not None:
+                    errors.append([f"mcps 服务名与已绑定能力重名: {name}", "请确认服务和工具的名称"])
+            if errors or bindings_only:
+                await agent.unload_extension(record)
+                return _result("fail" if errors else "pass", errors=errors, notes=notes)
         except Exception as exc:
             errors.append([f"load_plugin 失败: {exc}", ""])
             return _result("fail", errors=errors)
@@ -352,7 +389,8 @@ def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-    if len(sys.argv) != 2:
+    bindings_only = sys.argv[2:] == ["--bindings-only"]
+    if len(sys.argv) != 2 and not bindings_only:
         write_stdout(
             json.dumps(
                 _result(
@@ -382,7 +420,7 @@ def main() -> int:
         return 2
 
     try:
-        result = asyncio.run(_hot_load(pkg))
+        result = asyncio.run(_hot_load(pkg, bindings_only=bindings_only))
     except Exception as exc:
         result = _result(
             "skip",

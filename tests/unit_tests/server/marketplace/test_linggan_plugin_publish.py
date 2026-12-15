@@ -5,9 +5,11 @@ from base64 import b64encode
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import runpy
 import shutil
+import subprocess
 import sys
 import tarfile
 from unittest.mock import AsyncMock
@@ -23,7 +25,7 @@ from jiuwenswarm.server.runtime.marketplace.npm_plugin_source import _extract_zi
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
-    root = tmp_path / "local"
+    root = tmp_path / "plugin_packages" / "local"
     source = root / "wealth-test"
     source.mkdir(parents=True)
     manifest = {
@@ -561,3 +563,325 @@ async def test_real_npm_accepts_tarball_in_offline_dry_run(tmp_path):
     assert payload["name"] == metadata["name"] and payload["version"] == "1.0.0"
     assert payload["integrity"] == "sha512-" + b64encode(hashlib.sha512(blob).digest()).decode()
     assert {entry["path"] for entry in payload["files"]} == {"package.json", "workswarm.zip", "README.md"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("publish", [False, True])
+@pytest.mark.parametrize("mcps", [
+    {"connector": "external"}, [None], [{}], [{"connector": " "}],
+    [{"connector": "external", "url": "https://example.org"}],
+    [{"name": "bad", "transport": "unsupported", "url": "https://example.org"}],
+    [{"name": "bad", "transport": "sse", "url": "file:///unexpected"}],
+    [{"name": "bad", "transport": "streamable-http", "url": "https://example.org:wrong"}],
+    [{"name": "bad", "transport": "stdio", "command": " "}],
+    [{"name": "test", "command": "test", "args": "server.py"}], [{"name": "test", "command": "test", "env": []}],
+    [{"command": "test"}, {"command": "other", "name": "test"}],
+    [{"file": "../outside.json"}], [{"dir": "missing"}],
+    [{"name": "same", "type": "stdio", "command": "local"}] * 2,
+    [{"name": "a", "server_id": "dup", "command": "one"},
+     {"name": "b", "server_id": "dup", "command": "two"}],
+])
+async def test_invalid_mcp_stops_before_npm_without_editing_source(setup, publish, mcps):
+    source, manifest, state, _, _ = setup
+    path = source / "manifest.json"
+    path.write_text(json.dumps(dict(manifest, mcps=mcps)), encoding="utf-8")
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="mcps"):
+        await publishing.upload_plugin(source.name, publish=publish)
+    assert path.read_bytes() == before
+    assert not state["calls"]
+
+
+@pytest.mark.asyncio
+async def test_empty_mcp_reference_is_not_hidden_by_multi_server_file(setup):
+    source, manifest, state, _, _ = setup
+    manifest["mcps"] = [{"file": "many.json"}, {"dir": "other"}]
+    (source / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (source / "many.json").write_text(json.dumps({"mcpServers": {
+        name: {"type": "sse", "url": "https://example.invalid"} for name in ("one", "two")
+    }}), encoding="utf-8")
+    (source / "other").mkdir()
+    (source / "other/mcp.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"mcps\[1\]"):
+        await publishing.upload_plugin(source.name, publish=True)
+    assert not state["calls"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["create", "update"])
+async def test_upload_validation_and_published_archive_preserve_existing_mcps(setup, tmp_path, mode):
+    source, manifest, state, _, _ = setup
+    if mode == "update":
+        name = "@lg-724/wealth-test"
+        manifest["linggan"] = {"publishMode": mode, "packageName": name}
+        existing = {"name": name, "authorAccountId": "724", "version": "0.9.0", "catalogLabels": []}
+        state["catalog"].side_effect = lambda: [state["remote"] or existing]
+    fields = manifest["display_name"]
+    manifest.update(
+        category="Engineering", description="Test plugin", default_init_input=fields,
+        quick_inputs=[fields] * 3, tags=[fields] * 3,
+        mcps=[
+            {"name": "one", "transport": "streamable-http", "url": "https://example.invalid/one"},
+            {"connector": "managed"},
+            {"file": "mcps/services.json"},
+        ],
+    )
+    path = source / "manifest.json"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    config = source / "mcps/services.json"
+    config.parent.mkdir()
+    config.write_text(json.dumps({"mcpServers": {
+        "two": {"type": "sse", "url": "https://example.invalid/two"},
+        "three": {"type": "stdio", "command": "must-not-be-launched"},
+    }}), encoding="utf-8")
+    before, services = path.read_bytes(), config.read_bytes()
+    validator = _CREATOR / "validate_plugin.py"
+    env = dict(os.environ, JIUWENSWARM_DATA_DIR=str(tmp_path / "data"),
+               JIUWENSWARM_SESSION_WORKSPACE=str(tmp_path))
+    for args, expected in [(["--normalize-encoding"], "PASS"), (["--for-upload", "--no-hot-load"], "PARTIAL"),
+                           (["--for-upload"], "PASS")]:
+        proc = subprocess.run(
+            [sys.executable, str(validator), str(source), *args], cwd=tmp_path,
+            env=env, capture_output=True, encoding="utf-8", timeout=150,
+        )
+        assert f"RESULT: {expected}" in proc.stdout, proc.stdout + proc.stderr[-1200:]
+        assert proc.returncode == (0 if expected == "PASS" else 1)
+        assert "移除 mcps" not in proc.stdout
+        if expected == "PASS":
+            assert "已离线校验" in proc.stdout
+            assert ("register_plugin.py" in proc.stdout) == ("--for-upload" not in args)
+
+    assert (await publishing.upload_plugin(source.name))["status"] == "preview"
+    assert path.read_bytes() == before and config.read_bytes() == services
+    assert (await publishing.upload_plugin(source.name, publish=True))["status"] == "published"
+    with zipfile.ZipFile(io.BytesIO(_extract_zip(state["blob"]))) as archive:
+        assert json.loads(archive.read(f"{source.name}/manifest.json"))["mcps"] == manifest["mcps"]
+        assert archive.read(f"{source.name}/mcps/services.json") == services
+    assert json.loads(path.read_bytes())["mcps"] == manifest["mcps"]
+
+
+_CREATOR = Path(__file__).resolve().parents[4] / (
+    "jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin/references/capabilities/"
+    "plugin-creator/scripts"
+)
+
+
+def _validate_plugin(source, tmp_path, *args):
+    env = dict(os.environ, JIUWENSWARM_DATA_DIR=str(tmp_path / "isolated"),
+               JIUWENSWARM_SESSION_WORKSPACE=str(tmp_path))
+    proc = subprocess.run(
+        [sys.executable, str(_CREATOR / "validate_plugin.py"), str(source), *args],
+        cwd=tmp_path, env=env, capture_output=True, encoding="utf-8", timeout=150,
+    )
+    assert proc.returncode in (0, 1), proc.stderr[-1200:]
+    return proc.stdout
+
+
+def _complete_manifest(source, manifest, mcps):
+    fields = manifest["display_name"]
+    manifest.update(category="Engineering", description="Test plugin", default_init_input=fields,
+                    quick_inputs=[fields] * 3, tags=[fields] * 3, mcps=mcps)
+    (source / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reference", ["file", "dir"])
+async def test_invalid_service_in_reference_blocks_preview_and_publish(setup, reference, tmp_path):
+    source, manifest, state, _, _ = setup
+    config = source / "services/mcp.json"
+    config.parent.mkdir()
+    config.write_text(json.dumps({"mcpServers": {
+        "good": {"command": "noop", "env": {"TEST": "private-sentinel"}}, "bad": None,
+    }}), encoding="utf-8")
+    _complete_manifest(source, manifest, [{reference: "services" if reference == "dir" else "services/mcp.json"}])
+    output = _validate_plugin(source, tmp_path, "--no-hot-load")
+    assert "RESULT: FAIL" in output and "private-sentinel" not in output
+    for publish in (False, True):
+        with pytest.raises(ValueError, match=r"services/mcp\.json.*mcpServers") as error:
+            await publishing.upload_plugin(source.name, publish=publish)
+        assert "private-sentinel" not in str(error.value)
+    assert not state["calls"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("filename, payload, location", [
+    ("services.json", '{"mcpServers":{"report":{"command":"private-sentinel"},'
+                      '"report":{"command":"second"}}}', "services.json"),
+    ("mcps.yaml", "mcpServers:\n  report: {command: private-sentinel}\n  report: {command: second}\n",
+     "mcps.yaml"),
+    (None, None, "params.args"),
+])
+async def test_ambiguous_mcp_stops_validation_and_upload(setup, tmp_path, filename, payload, location):
+    source, manifest, state, _, _ = setup
+    if filename:
+        (source / filename).write_text(payload, encoding="utf-8")
+        service = {"file": filename} if filename.endswith(".json") else {"dir": "."}
+    else:
+        service = {"command": "python", "args": ["main.py"], "params": {"args": "private-sentinel"}}
+    _complete_manifest(source, manifest, [service])
+    output = _validate_plugin(source, tmp_path, "--no-hot-load")
+    assert "RESULT: FAIL" in output
+    errors = [output]
+    for publish in (False, True):
+        with pytest.raises(ValueError) as exc:
+            await publishing.upload_plugin(source.name, publish=publish)
+        errors.append(str(exc.value))
+    for message in errors:
+        assert location in message and "private-sentinel" not in message
+        if filename:
+            assert "report" in message and "重复" in message
+    assert not state["calls"]
+
+
+@pytest.mark.parametrize("args", [None, [3], {"arg": "x"}])
+def test_invalid_nested_stdio_args_in_reference(tmp_path, args):
+    from jiuwenswarm.common.plugin_mcp import check_mcp_declarations
+
+    item = {"command": "report", "args": ["main.py"], "params": {"args": args}}
+    (tmp_path / "mcp.json").write_text(json.dumps({"servers": [item]}), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"mcp\.json.*servers\[0\]\.params\.args"):
+        check_mcp_declarations(tmp_path, {"mcps": [{"dir": "."}]})
+
+
+def test_valid_stdio_args_preserve_runtime_precedence(tmp_path):
+    from mcp import StdioServerParameters
+    from openjiuwen.harness.resources.extension_resolver import _build_mcp_server_config
+    from openjiuwen.harness.resources import load_plugin_package
+    from jiuwenswarm.common.plugin_mcp import check_mcp_declarations
+
+    service = {"command": "python", "args": ["default.py"], "params": {"args": ["actual.py"]}}
+    manifest = {"id": "demo", "version": "1.0.0", "name": "demo", "package_type": "plugin", "mcps": [service]}
+    assert check_mcp_declarations(tmp_path, manifest) == {"python"}
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    config = _build_mcp_server_config(load_plugin_package(path).mcps[0])
+    params = StdioServerParameters(command=config.params["command"], args=config.params["args"])
+    assert params.args == ["actual.py"]
+
+
+def test_yaml_merge_defaults_are_not_duplicate_declarations(tmp_path):
+    from jiuwenswarm.common.plugin_mcp import check_mcp_declarations
+
+    (tmp_path / "mcps.yaml").write_text(
+        "defaults: &defaults {command: python, args: [base.py]}\n"
+        "mcpServers:\n  report: {<<: *defaults, args: [report.py]}\n", encoding="utf-8",
+    )
+    assert check_mcp_declarations(tmp_path, {"mcps": [{"file": "mcps.yaml"}]}) == {"report"}
+
+
+@pytest.mark.asyncio
+async def test_mcp_tool_collision_uses_bound_card_name(setup, tmp_path):
+    source, manifest, state, _, _ = setup
+    tool = source / "tools/example.py"
+    tool.parent.mkdir()
+    tool.write_text("""from openjiuwen.core.foundation.tool import Tool, ToolCard
+
+
+class Example(Tool):
+    def __init__(self):
+        super().__init__(ToolCard(id="other_id", name="my_" + "tool", description="Probe",
+                                  input_params={"type": "object", "properties": {}}))
+
+    async def invoke(self, inputs, **kwargs):
+        return {"success": True}
+
+    async def stream(self, inputs, **kwargs):
+        yield await self.invoke(inputs, **kwargs)
+""", encoding="utf-8")
+    manifest["tools"] = [{"file": "tools/example.py", "class": "Example",
+                          "display_name": manifest["display_name"], "display_description": manifest["display_description"]}]
+    _complete_manifest(source, manifest, [{"name": "my_tool", "command": "never-launch"}])
+    output = _validate_plugin(source, tmp_path, "--for-upload")
+    assert "RESULT: FAIL" in output and "my_tool" in output, output
+    for publish in (False, True):
+        with pytest.raises(ValueError, match="mcps"):
+            await publishing.upload_plugin(source.name, publish=publish)
+    assert not state["calls"]
+    _complete_manifest(source, manifest, [{"name": "unique", "command": "never-launch"}])
+    assert (await publishing.upload_plugin(source.name))["status"] == "preview"
+
+
+@pytest.mark.asyncio
+async def test_copy_validate_register_publish_and_install_mcp_plugin(setup, tmp_path, monkeypatch):
+    from jiuwenswarm.server.runtime.marketplace import plugin_editing as editing
+
+    target, manifest, state, _, profile = setup
+    source = target.with_name("original")
+    target.rename(source)
+    manifest.update(id="original", name="original", authorAccountId="999")
+    services = source / "services.json"
+    services.write_text(json.dumps({"servers": [{"type": "http", "name": "remote",
+                                                  "url": "https://example.invalid/mcp"}]}), encoding="utf-8")
+    _complete_manifest(source, manifest, [{"command": "never-launch"}, {"file": "services.json", "description": "API"}])
+    original = (source / "manifest.json").read_bytes()
+    entries = [{"id": "original", "installed": True, "source": "local"}]
+    with monkeypatch.context() as prepare:
+        prepare.setattr(editing, "get_linggan_account_profile", profile)
+        prepare.setattr(editing.packages, "read_plugin_marketplace_entries", lambda: entries)
+        prepare.setattr(editing.packages, "_built_in_root", lambda kind: tmp_path / "built_in")
+        result = await editing.prepare_plugin_edit("original", mode="update", new_id=target.name)
+    assert Path(result["path"]).samefile(target) and result["registrationMode"] == "create"
+    output = _validate_plugin(target, tmp_path, "--normalize-encoding")
+    assert "RESULT: PASS" in output and "register_plugin.py" in output, output
+    register = runpy.run_path(str(_CREATOR / "register_plugin.py"))
+    assert register["register_package"](target, bump=result["registrationMode"] == "update")["_version"] == "1.0.0"
+    indexed = json.loads((target.parent.parent / "marketplace.json").read_bytes())["plugins"]
+    assert indexed[0]["id"] == target.name and indexed[0]["installed"]
+    assert (await publishing.upload_plugin(target.name))["status"] == "preview"
+    assert (await publishing.upload_plugin(target.name, publish=True))["status"] == "published"
+    assert (source / "manifest.json").read_bytes() == original
+    archive = tmp_path / "workswarm.zip"
+    archive.write_bytes(_extract_zip(state["blob"]))
+    install = """
+import asyncio, json, sys
+from jiuwenswarm.server.runtime import extension_package_manager as packages
+from openjiuwen.harness.resources import load_plugin_package
+result = asyncio.run(packages.import_plugin_package_checked({"path": sys.argv[1]}))
+assert result["id"] == "wealth-test"
+packages.install_plugin_package({"id": result["id"]})
+installed = packages.resolve_plugin_dir(result["id"])
+assert json.loads((installed / "manifest.json").read_text(encoding="utf-8"))["mcps"] == json.loads(sys.argv[2])
+assert (installed / "services.json").read_bytes() == open(sys.argv[3], "rb").read()
+assert len(load_plugin_package(installed / "manifest.json").mcps) == 2
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", install, str(archive), json.dumps(manifest["mcps"]), str(services)],
+        cwd=tmp_path, env=dict(os.environ, JIUWENSWARM_DATA_DIR=str(tmp_path / "recipient")),
+        capture_output=True, encoding="utf-8", timeout=90,
+    )
+    assert proc.returncode == 0, proc.stderr[-1200:]
+
+
+@pytest.mark.asyncio
+async def test_edit_mcp_only_plugin_bumps_version_once(setup, monkeypatch, tmp_path):
+    from jiuwenswarm.server.runtime.marketplace import plugin_editing as editing
+
+    source, manifest, _, _, profile = setup
+    del manifest["skills"]
+    _complete_manifest(source, manifest, [{"command": "never-start"}])
+    monkeypatch.setattr(editing, "get_linggan_account_profile", profile)
+    monkeypatch.setattr(editing.packages, "_built_in_root", lambda kind: tmp_path / "built_in")
+    result = await editing.prepare_plugin_edit(source.name, mode="update")
+    assert result["registrationMode"] == "update" and Path(result["path"]).samefile(source)
+    output = _validate_plugin(source, tmp_path, "--normalize-encoding")
+    assert "RESULT: PASS" in output, output
+    register = runpy.run_path(str(_CREATOR / "register_plugin.py"))
+    assert register["register_package"](source, bump=True)["_version"] == "1.0.1"
+    assert (await publishing.upload_plugin(source.name))["version"] == "1.0.1"
+    assert json.loads((source / "manifest.json").read_bytes())["mcps"] == manifest["mcps"]
+
+
+@pytest.mark.parametrize("item, field", [
+    ({"name": "a", "command": "local", "args": "server.py"}, "args"),
+    ({"name": "a", "command": "local", "args": [None]}, "args"),
+    ({"name": "a", "command": "local", "env": {"HOME": None}}, "env"),
+    ({"name": "a", "type": "http", "url": "https://example.invalid", "headers": []}, "headers"),
+])
+def test_malformed_fields_report_location_without_value(item, field, tmp_path):
+    from jiuwenswarm.common.plugin_mcp import check_mcp_declarations
+
+    with pytest.raises(ValueError, match=rf"manifest.json: mcps\[0\]\.{field}"):
+        check_mcp_declarations(tmp_path, {"mcps": [item]})
+    (tmp_path / "mcps.yaml").write_text(json.dumps({"mcps": [item]}), encoding="utf-8")
+    with pytest.raises(ValueError, match=rf"mcps\.yaml.*mcps\[0\]\.{field}"):
+        check_mcp_declarations(tmp_path, {"mcps": [{"dir": "."}]})

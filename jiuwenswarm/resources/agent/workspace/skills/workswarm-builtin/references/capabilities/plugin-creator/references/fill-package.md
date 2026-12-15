@@ -29,7 +29,7 @@
 
 | 文件              | 参考                             | 要点                                                                                                                                   |
 | --------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `manifest.json` | `@references/manifest-spec.md` | 展示字段填实；`id` = 目录名；`name` / `description` 非空；`default_init_input` ≡ `quick_inputs[0]`；`avatar` 可选（`""` 或 `avatars/avatar.png`）；禁止 `persona` / `agent_card` / `model` / `subagents` / `mcps` |
+| `manifest.json` | `@references/manifest-spec.md` | 展示字段填实；`id` = 目录名；`name` / `description` 非空；`default_init_input` ≡ `quick_inputs[0]`；`avatar` 可选（`""` 或 `avatars/avatar.png`）；禁止 `persona` / `agent_card` / `model` / `subagents`。按用户需求声明 `mcps`，复制或修改时保留已有配置及其引用文件 |
 | `README.md`     | —                              | 描述插件**能力**与使用方式（配合专家装备），不写人设                                                                                                         |
 
 
@@ -45,7 +45,7 @@
 
 收集上下文，对每条核心能力判定组件类型。原则：**用最轻量的组件解决问题**。
 
-包可含 Skill、Tool、Rail；一条能力可组合多种。**至少选一种组件**，纯 manifest 空包无效。
+包可含 Skill、Tool、Rail 和 MCP；一条能力可组合多种。**至少选一种组件**，纯 manifest 空包无效。
 
 ### Skill — 知识注入与流程指导
 
@@ -53,6 +53,10 @@
 
 **适合：** 领域知识、规范、工作流指南、决策框架  
 **不适合：** 需要运行时代码（用 Tool）；需要拦截行为（用 Rail）
+
+### MCP — 接入现有服务
+
+已有工具通过 MCP 提供时，在 `manifest.json` 的 `mcps` 中引用宿主 Connector、声明远程服务或使用包内 `file` / `dir` 配置。按用户提供的信息填写，缺少地址、启动命令或鉴权方式时先确认。个人凭据留在宿主环境。复制和编辑时保留已有声明和相关文件。
 
 ### Tool — 可调用的外部动作
 
@@ -71,7 +75,7 @@
 ### 选型决策树
 
 ```
-需求是否需要运行时代码执行？
+已有 MCP 服务？有则声明 MCP。其余需求是否需要运行时代码执行？
 ├── 是 → 需要拦截/修改 agent 行为流程？
 │   ├── 是 → Rail
 │   └── 否 → 需要 agent 主动调用的离散动作？
@@ -82,7 +86,7 @@
 
 ### 必须遵守
 
-- 生成文件、封装 API/CLI 或执行明确动作 → 至少含 **Tool**（简单 API/CLI 可仅 Tool）
+- 需要插件自行实现文件生成、API/CLI 调用等动作 → 至少含 **Tool**（简单 API/CLI 可仅 Tool）
 - 领域规范、模板原则、工作流指南 → 含 **Skill**（可单独，也可与 Tool 叠加）
 - 生命周期拦截、审计、安全边界 → 才含 **Rail**
 - 按需选择，不要为完整性强行加 Rail
@@ -104,6 +108,7 @@
 | Skill | `skills/<name>/`       | `@references/skill-spec.md` |
 | Tool  | `tools/<name>_tool.py`      | `@references/tool-spec.md`  |
 | Rail  | `rails/<name>_rail.py`      | `@references/rail-spec.md`  |
+| MCP   | `manifest.json` 的 `mcps` 和引用文件 | `@references/manifest-spec.md` |
 | none  | —                      | 跳过                          |
 
 
@@ -120,6 +125,7 @@
 只声明步骤 3 实际存在的路径。`version`：create 固定 `1.0.0`；**update 禁止手改**，由 `register_plugin.py --bump` 递增。
 
 - `skills[]`：`{"dir": "./skills/<name>", "mode": "all"}`
+- `mcps[]`：检查服务配置、包内引用和名称，保留用户已有的连接方式。
 - `tools[]` / `rails[]`：每项必填 `file` / `class` / `display_name` / `display_description`
 
 没有的字段整段省略，不要空数组 `[]`。形状见 `@references/manifest-spec.md`。

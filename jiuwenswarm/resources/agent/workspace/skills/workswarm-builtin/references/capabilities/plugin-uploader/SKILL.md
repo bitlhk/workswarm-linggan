@@ -12,8 +12,9 @@ description: 将已创建的 WorkSwarm 插件上传到灵感广场，核对当�
 1. 确定用户指定的本地插件 ID。不根据当前目录随意选择包。
 2. 读取 `manifest.json` 的 `authorAccountId`、`authorName`、`linggan`，按 [元数据约定](../plugin-creator/references/linggan-editing.md) 使用已有 create/update 发布意图。缺少准备信息时调用创建能力的准备脚本；不手改作者归属，不把更新失败自动变成新建。
 3. 作者 ID 和姓名来自当前桌面灵感登录，不要求用户填写。另一作者的插件应先通过创建能力制作副本，不能冒用来源包。
-4. 使用创建能力的 `scripts/validate_plugin.py <目标绝对路径>` 完成校验及真实加载；失败或 PARTIAL 不能宣称插件已可用。不要为了上传再次运行会 bump 版本的注册命令。
-5. 上传预览和发布只检查编码。遇到编码错误时说明文件路径，回到插件创建流程在可编辑目标上运行 `validate_plugin.py <目标绝对路径> --normalize-encoding` 后重新校验。仅请求预览时不修改文件。
+4. 上传已有插件（首发、更新或副本）时，使用创建能力的 `scripts/validate_plugin.py <目标绝对路径> --for-upload`。创建、编辑和上传共用校验规则，`--for-upload` 只改变通过后的操作提示。MCP 离线解析，其他组件在临时副本中热加载，检查服务名与工具名是否冲突。通过配置检查不能说明远端服务可用。不要为上传重新注册或升版。
+5. 只有 `RESULT: PASS` 才能继续。失败或 PARTIAL 时停止，说明出错的位置和原因。不得为通过校验擅自删除、替换或停用已有能力，包括 `mcps`、引用文件、技能、工具和 Rail。遇到不支持的配置，请用户确认如何处理。
+6. 仅预览时不修改文件。确需转换编码时，在可编辑目标上运行 `validate_plugin.py <目标绝对路径> --for-upload --normalize-encoding`，再按第 4 步复查。发布前核对能力声明与用户指定的原插件一致，发现意外变化立即停止。
 
 ## 选择发布标签
 

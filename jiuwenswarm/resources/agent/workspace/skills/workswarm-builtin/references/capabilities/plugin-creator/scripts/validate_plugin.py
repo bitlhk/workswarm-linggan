@@ -2,14 +2,15 @@
 """Plugin Package Validator — 分层校验 plugin 插件包。
 
 L0 规范与质量：占位符残留、展示字段不全。
-L1 静态校验：加载阻塞项，纯 stdlib（json / ast / 文件系统）。
-L2 热加载：子进程跑 validate_hot_load_worker.py，主脚本只解析结果。
+L1 静态校验：检查声明、引用文件和字段类型。
+L2 热加载：子进程跑 validate_plugin_hot_load_worker.py，主脚本只解析结果。
 
 L0 / L1 都通过才执行 L2 校验。
 
 Usage:
     validate_plugin.py <path | plugin-name>
     validate_plugin.py <path> --normalize-encoding
+    validate_plugin.py <path> --for-upload
     validate_plugin.py <path> --no-hot-load
 
 Exit code: 0 通过，1 失败。热加载被跳过时结论见 stdout 的 RESULT 行。
@@ -28,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from jiuwenswarm.common.plugin_encoding import check_plugin_encoding, decode_plugin_text
+from jiuwenswarm.common.plugin_mcp import check_mcp_declarations
 
 
 def write_stdout(text: str) -> None:
@@ -49,7 +51,7 @@ SKILL_MODES = ("all", "auto_list")
 I18N_FIELDS = ("display_name", "display_description", "default_init_input")
 FIXED_LIST_FIELDS = (("tags", 3), ("quick_inputs", 3))
 OPTIONAL_ARRAY_FIELDS = ("skills", "tools", "rails")
-CAPABILITY_ARRAY_FIELDS = ("skills", "tools", "rails")
+CAPABILITY_ARRAY_FIELDS = (*OPTIONAL_ARRAY_FIELDS, "mcps")
 _LEGACY_CAMEL_KEYS = {
     "packageType": "package_type",
     "agentCard": "agent_card",
@@ -333,7 +335,7 @@ def _check_display_fields(manifest: dict[str, Any], layer: Layer) -> None:
         if forbidden in manifest:
             layer.error(
                 f"manifest.json: 插件包禁止声明 {forbidden!r}",
-                f"移除 {forbidden} 字段及相关目录",
+                "停止校验并说明不支持的字段，不要自行删除已有能力",
             )
 
 
@@ -641,16 +643,16 @@ def _check_unsupported_sections(manifest: dict[str, Any], layer: Layer) -> None:
         if manifest.get(key):
             layer.error(
                 f"manifest.json: 插件包禁止声明 {key!r}",
-                f"移除 {key} 字段及相关目录",
+                "停止校验并说明不支持的字段，不要自行删除已有能力",
             )
-    if manifest.get("mcps"):
-        layer.error(
-            "manifest.json: 本 skill 不生成 mcps，不应声明该字段",
-            "移除 mcps 字段和 mcps/ 目录",
-        )
 
 
-def _check_at_least_one_capability(manifest: dict[str, Any], layer: Layer) -> None:
+def _check_capabilities(pkg: Path, manifest: dict[str, Any], layer: Layer) -> None:
+    try:
+        check_mcp_declarations(pkg, manifest)
+    except ValueError as exc:
+        layer.error(str(exc), "停止操作，保留已有能力并向用户说明问题")
+        return
     has_any = any(
         isinstance(manifest.get(field), list) and len(manifest.get(field) or []) > 0
         for field in CAPABILITY_ARRAY_FIELDS
@@ -658,7 +660,7 @@ def _check_at_least_one_capability(manifest: dict[str, Any], layer: Layer) -> No
     if not has_any:
         layer.error(
             "manifest.json: 插件包至少声明一类能力组件",
-            "添加 skills / tools / rails 中至少一种，且路径真实存在",
+            "请提供至少一种有效的 skills / tools / rails / mcps 声明",
         )
 
 
@@ -766,7 +768,7 @@ def _check_rails(pkg: Path, manifest: dict[str, Any], layer: Layer) -> None:
 def _check_structure(pkg: Path, manifest: dict[str, Any], layer: Layer) -> None:
     _check_manifest_basics(pkg, manifest, layer)
     _check_unsupported_sections(manifest, layer)
-    _check_at_least_one_capability(manifest, layer)
+    _check_capabilities(pkg, manifest, layer)
     _check_skills(pkg, manifest, layer)
     _check_tools(pkg, manifest, layer)
     _check_rails(pkg, manifest, layer)
@@ -778,7 +780,7 @@ def _check_structure(pkg: Path, manifest: dict[str, Any], layer: Layer) -> None:
 
 
 def validate_static(pkg: Path, *, normalize_encoding: bool = False) -> list[Layer]:
-    """L0 + L1：纯 stdlib，一趟跑完，全量报错。"""
+    """L0 + L1: validate metadata and raw declarations before hot loading."""
     quality = Layer(LAYER_QUALITY)
     static = Layer(LAYER_STATIC)
 
@@ -911,18 +913,28 @@ def validate_hot_load(pkg: Path) -> Layer:
 # ---------------------------------------------------------------------------
 
 
-def _print_summary(quality: Layer, static: Layer, hot: Layer) -> None:
+def _print_summary(quality: Layer, static: Layer, hot: Layer, *, for_upload: bool = False) -> None:
     parts = []
     for layer in (quality, static, hot):
         state = "跳过" if layer.status == "SKIP" else f"{len(layer.errors)}错误"
         parts.append(f"{layer.tag}={state}")
     summary = "  ".join(parts)
 
+    if for_upload:
+        status = "PARTIAL" if hot.status == "SKIP" else "PASS"
+        if any(layer.errors for layer in (quality, static, hot)):
+            status = "FAIL"
+        write_stdout(f"RESULT: {status}   {summary}\n")
+        if status == "PASS":
+            write_stdout("NEXT:   按上传流程预览，不要重新注册或升版\n")
+        else:
+            write_stdout("NEXT:   停止上传，报告校验问题。未经用户确认不得删改已有能力或配置\n")
+        return
     if static.errors:
         tail = f"，再修 L0 的 {len(quality.errors)} 项" if quality.errors else ""
         write_stdout(f"RESULT: FAIL   {summary}\n")
         write_stdout(
-            f"NEXT:   先修 L1 的 {len(static.errors)} 项（否则包无法加载）{tail}，然后重跑本脚本\n"
+            f"NEXT:   先修 L1 的 {len(static.errors)} 项{tail}，然后重跑本脚本\n"
         )
         return
     if quality.errors:
@@ -960,6 +972,7 @@ def main() -> int:
     parser.add_argument(
         "--no-hot-load", action="store_true", help="只跑 L0 + L1，跳过热加载"
     )
+    parser.add_argument("--for-upload", action="store_true", help="仅将通过后的操作提示切换为上传预览，校验规则相同")
     args = parser.parse_args()
 
     try:
@@ -971,7 +984,9 @@ def main() -> int:
     write_stdout(f"Validating plugin package: {pkg.name}\n")
     write_stdout(f"  Path: {pkg}\n\n")
 
-    quality, static = validate_static(pkg, normalize_encoding=args.normalize_encoding)
+    quality, static = validate_static(
+        pkg, normalize_encoding=args.normalize_encoding,
+    )
     if args.no_hot_load:
         hot = Layer(LAYER_HOT_LOAD)
         hot.skip("已通过 --no-hot-load 显式跳过", "去掉该参数即可执行热加载")
@@ -984,7 +999,7 @@ def main() -> int:
     for layer in (quality, static, hot):
         write_stdout(layer.render() + "\n")
         write_stdout("\n")
-    _print_summary(quality, static, hot)
+    _print_summary(quality, static, hot, for_upload=args.for_upload)
 
     ok = all(layer.status == "PASS" for layer in (quality, static, hot))
     return 0 if ok else 1
