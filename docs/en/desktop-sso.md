@@ -202,6 +202,8 @@ Plugin creation and upload are sibling capabilities under `workswarm-builtin`: u
 
 Creation, copying, editing and upload share the same plugin checks. Validation resolves MCP declarations offline and checks service names against bound tools. For upload only, run `validate_plugin.py <package-dir> --for-upload`. On PASS, preview without registering or bumping the version again. Preview and publication recheck the archive. Stop on FAIL or PARTIAL and preserve all capabilities. Verify connectivity, authorization and tool discovery at runtime.
 
+The hot-load check loads the plugin, verifies tool bindings and unloads the plugin without calling any tool's `invoke` method. Test tool behavior and return values separately. Module imports, tool constructors and Rail callbacks still run.
+
 For stdio services, specify a top-level `command`. Validation checks launch fields at both the top level and inside `params`. Values in `params` take precedence. Use nonblank strings for `command` and `cwd`, an array of strings for `args`, and an object with string keys and values for `env`. Both `params.env` and `params.cwd` also accept `null`. Explicit keys must be unique within each mapping in a referenced JSON or YAML file, including each source mapping in a YAML `<<` merge. You can still override inherited defaults explicitly.
 You can say “Publish this plugin to Course Baseline” or specify one or more catalog label IDs. Both new publications and updates submit only the labels you specify. If you omit labels, new packages default to Course Development and updates retain existing labels and include Course Development.
 

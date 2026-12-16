@@ -607,6 +607,7 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [B_20261214_1144_plugin-text-encoding](jiuwenswarm/server/runtime/B_20261214_1144_plugin-text-encoding.md) | B | 插件文本编码不一致导致校验和上传失败 | EagleZhou | 无独立 D：按用户确认的准备阶段自动转码、上传预览只检查方案修复现有插件流程。 |
+| [B_20261216_1808_plugin-preflight-tool-invocation](jiuwenswarm/resources/B_20261216_1808_plugin-preflight-tool-invocation.md) | B | 插件热加载预检使用空参数触发工具执行 | EagleZhou | 无独立 D：按已确认的插件预检行为修复，无独立设计。 |
 
 <a id="module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-plugin-uploader"></a>
 

@@ -793,12 +793,15 @@ def test_yaml_merge_defaults_are_not_duplicate_declarations(tmp_path, merge):
     assert load_plugin_package(path).mcps[0].args == ["report.py"]
 
 
-@pytest.mark.asyncio
-async def test_mcp_tool_collision_uses_bound_card_name(setup, tmp_path):
-    source, manifest, state, _, _ = setup
+@pytest.fixture
+def probe_tool(setup):
+    source, manifest, *_ = setup
     tool = source / "tools/example.py"
     tool.parent.mkdir()
-    tool.write_text("""from openjiuwen.core.foundation.tool import Tool, ToolCard
+    tool.write_text("""import os
+from pathlib import Path
+
+from openjiuwen.core.foundation.tool import Tool, ToolCard
 
 
 class Example(Tool):
@@ -807,6 +810,7 @@ class Example(Tool):
                                   input_params={"type": "object", "properties": {}}))
 
     async def invoke(self, inputs, **kwargs):
+        (Path(os.environ["JIUWENSWARM_SESSION_WORKSPACE"]) / "tool-invoked").touch()
         return {"success": True}
 
     async def stream(self, inputs, **kwargs):
@@ -814,6 +818,21 @@ class Example(Tool):
 """, encoding="utf-8")
     manifest["tools"] = [{"file": "tools/example.py", "class": "Example",
                           "display_name": manifest["display_name"], "display_description": manifest["display_description"]}]
+    return setup
+
+
+@pytest.mark.parametrize("upload", [False, True])
+def test_plugin_hot_load_binds_tool_without_invoking_it(probe_tool, tmp_path, upload):
+    source, manifest, *_ = probe_tool
+    _complete_manifest(source, manifest, [{"name": "unique", "command": "never-launch"}] if upload else [])
+    output = _validate_plugin(source, tmp_path, "--for-upload" if upload else "--normalize-encoding")
+    assert "RESULT: PASS" in output and "tool=1" in output, output
+    assert not (tmp_path / "tool-invoked").exists()
+
+
+@pytest.mark.asyncio
+async def test_mcp_tool_collision_uses_bound_card_name(probe_tool, tmp_path):
+    source, manifest, state, _, _ = probe_tool
     _complete_manifest(source, manifest, [{"name": "my_tool", "command": "never-launch"}])
     output = _validate_plugin(source, tmp_path, "--for-upload")
     assert "RESULT: FAIL" in output and "my_tool" in output, output

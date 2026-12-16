@@ -1013,6 +1013,7 @@ generated: true
 |---|---|---|---|---|
 | [F_20261209_1424_creator-edit-target](features/F_20261209_1424_creator-edit-target.md) | F | 插件创建 Skill 的作者归属和编辑目标准备 | EagleZhou | 无独立 D：用户在会话明确确认保留 create/update、由后台对其他作者准备副本，并要求作者 ID 和作者姓名取当前灵感登录信息；按最后确认方案实施。 |
 | [B_20261214_1144_plugin-text-encoding](bugfix/jiuwenswarm/server/runtime/B_20261214_1144_plugin-text-encoding.md) | B | 插件文本编码不一致导致校验和上传失败 | EagleZhou | 无独立 D：按用户确认的准备阶段自动转码、上传预览只检查方案修复现有插件流程。 |
+| [B_20261216_1808_plugin-preflight-tool-invocation](bugfix/jiuwenswarm/resources/B_20261216_1808_plugin-preflight-tool-invocation.md) | B | 插件热加载预检使用空参数触发工具执行 | EagleZhou | 无独立 D：按已确认的插件预检行为修复，无独立设计。 |
 
 <a id="module-jiuwenswarm-resources-agent-workspace-skills-workswarm-builtin-references-capabilities-plugin-uploader"></a>
 

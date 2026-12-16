@@ -2,6 +2,7 @@
 """L2 hot-load worker for plugin packages — runs in a dedicated subprocess.
 
 Owns all openjiuwen runtime side effects (Runner.resource_mgr, DeepAgent).
+Checks tool bindings without invoking tools. Rail callbacks are still exercised.
 Prints one JSON object on the last stdout line for the parent controller.
 
 Exit codes:
@@ -278,7 +279,7 @@ async def _hot_load(pkg: Path, *, bindings_only: bool = False) -> dict[str, Any]
 
         notes.append(f"已绑定 {len(record.refs)} 项：{_summarize_refs(record)}")
 
-        # 第三段：对已绑定 Tool / Rail 做最小运行时冒烟。
+        # Empty inputs can still start services or modify data. Only resolve tools.
         test_session = create_agent_session(
             session_id=f"validate_plugin_{uuid.uuid4().hex[:8]}",
             card=agent.card,
@@ -295,21 +296,8 @@ async def _hot_load(pkg: Path, *, bindings_only: bool = False) -> dict[str, Any]
                         errors.append(
                             [f"Tool 已绑定但无法取得实例: {ref.identity}", ""]
                         )
-                        continue
-                    try:
-                        result = await tool.invoke({}, session=test_session)
-                    except Exception as exc:
-                        errors.append(
-                            [f"Tool.invoke 冒烟失败: {ref.identity}: {exc}", ""]
-                        )
-                        continue
-                    if not isinstance(result, dict):
-                        errors.append(
-                            [
-                                f"Tool.invoke 必须返回 dict: {ref.identity}，实际 {type(result).__name__}",
-                                "",
-                            ]
-                        )
+                    elif not callable(getattr(tool, "invoke", None)):
+                        errors.append([f"Tool.invoke 不可调用: {ref.identity}", ""])
                 elif ref.kind.value == "rail":
                     rail = agent.find_rail_by_name(ref.identity)
                     if rail is None:
