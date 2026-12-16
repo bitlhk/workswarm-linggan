@@ -245,6 +245,51 @@ $script:registry | Add-Member ScriptMethod Dispose { }
     return run
 
 
+@pytest.mark.parametrize("layout", ["runtime/node-runtime", "resources/backend/runtime/node-runtime"])
+def test_upgrade_only_terminates_confirmed_process_identity(tmp_path, preservation_runner, layout):
+    app = tmp_path / "旧版 WorkSwarm"
+    runtime = app / layout
+    outside = app.with_name(app.name + "-other") / layout
+    for directory in (runtime, outside):
+        directory.mkdir(parents=True)
+        shutil.copyfile(Path(os.environ["SystemRoot"]) / "System32/ping.exe", directory / "node.exe")
+    script = preservation_runner.script
+    report = tmp_path / "process-list.txt"
+
+    def inspect(*options: str) -> list[str]:
+        subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+             "-File", str(script), "-Mode", "InspectProcesses", "-InstallDir", str(app),
+             "-ReportPath", str(report), *options],
+            check=True, timeout=30,
+        )
+        return report.read_text(encoding="utf-8").splitlines()
+
+    processes = []
+    try:
+        for directory in (runtime, outside):
+            processes.append(subprocess.Popen(
+                [str(directory / "node.exe"), "-t", "127.0.0.1"], stdout=subprocess.DEVNULL,
+            ))
+        owned, unrelated = processes
+        identity, = inspect("-RequestClose")
+        path, pid, created = identity.split("|")
+        assert path == str((runtime / "node.exe").relative_to(app))
+        assert int(pid) == owned.pid
+        assert inspect("-ApprovedProcesses", f"{path}|{pid}|{int(created) - 1}") == [identity]
+        assert inspect("-ApprovedProcesses", f"other.exe|{pid}|{created}") == [identity]
+        assert owned.poll() is None
+        assert inspect("-ApprovedProcesses", identity) == []
+        owned.wait(timeout=5)
+        assert inspect() == []
+        assert unrelated.poll() is None
+    finally:
+        for process in processes:
+            if process.poll() is None:
+                process.terminate()
+            process.wait(timeout=5)
+
+
 def _prefix(app, layout="runtime/node-runtime"):
     prefix = app / layout
     (prefix / "node_modules" / "npm" / "bin").mkdir(parents=True)

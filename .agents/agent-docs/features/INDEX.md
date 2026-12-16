@@ -26,6 +26,7 @@ generated: true
 | [jiuwenswarm/agents/harness/common/memory](#module-jiuwenswarm-agents-harness-common-memory) |
 | [jiuwenswarm/agents/harness/common/rails](#module-jiuwenswarm-agents-harness-common-rails) |
 | [jiuwenswarm/agents/harness/common/recommendation](#module-jiuwenswarm-agents-harness-common-recommendation) |
+| [jiuwenswarm/agents/harness/common/rsi](#module-jiuwenswarm-agents-harness-common-rsi) |
 | [jiuwenswarm/agents/harness/common/tools](#module-jiuwenswarm-agents-harness-common-tools) |
 | [jiuwenswarm/agents/harness/team](#module-jiuwenswarm-agents-harness-team) |
 | [jiuwenswarm/agents/harness/team/rails](#module-jiuwenswarm-agents-harness-team-rails) |
@@ -37,6 +38,7 @@ generated: true
 | [jiuwenswarm/channels/web/frontend](#module-jiuwenswarm-channels-web-frontend) |
 | [jiuwenswarm/channels/web/frontend/src/components/ConnectorMarket](#module-jiuwenswarm-channels-web-frontend-src-components-ConnectorMarket) |
 | [jiuwenswarm/channels/web/frontend/src/components/ui](#module-jiuwenswarm-channels-web-frontend-src-components-ui) |
+| [jiuwenswarm/channels/web/frontend/src/features/rsi](#module-jiuwenswarm-channels-web-frontend-src-features-rsi) |
 | [jiuwenswarm/channels/web/frontend/src/features/settings](#module-jiuwenswarm-channels-web-frontend-src-features-settings) |
 | [jiuwenswarm/channels/web/frontend/src/features/trajectory](#module-jiuwenswarm-channels-web-frontend-src-features-trajectory) |
 | [jiuwenswarm/common](#module-jiuwenswarm-common) |
@@ -69,6 +71,8 @@ generated: true
 | [jiuwenswarm/server/runtime/skill](#module-jiuwenswarm-server-runtime-skill) |
 | [scripts](#module-scripts) |
 | [tests](#module-tests) |
+| [tests/unit_tests](#module-tests-unit_tests) |
+| [tests/unit_tests/common](#module-tests-unit_tests-common) |
 
 <a id="module-agent-gateway-agent_gateway-channel_manager-web"></a>
 
@@ -178,6 +182,14 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [F_20261103_1124_sdk-web-retrieval](F_20261103_1124_sdk-web-retrieval.md) | F | 接入 SDK Web 质量控制与检索预算 | ShowHsiang | 无独立 D：用户在对话中确认实际搜索案例分析后的调整策略，无独立设计文档。 |
+
+<a id="module-jiuwenswarm-agents-harness-common-rsi"></a>
+
+## jiuwenswarm/agents/harness/common/rsi
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261216_1154_rsi-plugin-optimization](F_20261216_1154_rsi-plugin-optimization.md) | F | RSI 已安装插件单选与 MCP 评测 | EagleZhou | 无独立 D：用户在会话中确认单插件优化和真实 MCP 评测方案，沿用既有 Harness 优化入口，无独立设计文档。 |
 
 <a id="module-jiuwenswarm-agents-harness-common-tools"></a>
 
@@ -298,6 +310,14 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [F_20261209_0929_linggan-card-labels](F_20261209_0929_linggan-card-labels.md) | F | 灵感广场标题、分类与导航展示 | EagleZhou | 无独立 D：用户明确要求干净标题、版本优先的作用域标签、灵感默认入口及展示名和课程分类切换，最终分类顺序为全部、课程基线、课程开发、其他；无独立设计。 |
+
+<a id="module-jiuwenswarm-channels-web-frontend-src-features-rsi"></a>
+
+## jiuwenswarm/channels/web/frontend/src/features/rsi
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261216_1154_rsi-plugin-optimization](F_20261216_1154_rsi-plugin-optimization.md) | F | RSI 已安装插件单选与 MCP 评测 | EagleZhou | 无独立 D：用户在会话中确认单插件优化和真实 MCP 评测方案，沿用既有 Harness 优化入口，无独立设计文档。 |
 
 <a id="module-jiuwenswarm-channels-web-frontend-src-features-settings"></a>
 
@@ -518,6 +538,7 @@ generated: true
 |---|---|---|---|---|
 | [F_20261104_1225_npc-team-member-sessions](F_20261104_1225_npc-team-member-sessions.md) | F | NPC 主从会话与成员咨询 | kdgmpw | [D-20261104-1141-npc-team-member-sessions](../designs/active/D-20261104-1141-npc-team-member-sessions/design.md) |
 | [F_20261119_1624_beta3-extensions-develop-port](F_20261119_1624_beta3-extensions-develop-port.md) | F | beta3 扩展能力线性迁入 develop | lizhiyuan | 无独立 D：按用户明确确认的逐笔迁移、保留 develop 行为和 Gateway 跨仓边界执行；本次没有另立设计，原扩展契约沿用模块内规约。 |
+| [F_20261216_1154_rsi-plugin-optimization](F_20261216_1154_rsi-plugin-optimization.md) | F | RSI 已安装插件单选与 MCP 评测 | EagleZhou | 无独立 D：用户在会话中确认单插件优化和真实 MCP 评测方案，沿用既有 Harness 优化入口，无独立设计文档。 |
 
 <a id="module-jiuwenswarm-server-control"></a>
 
@@ -617,6 +638,7 @@ generated: true
 | [F_20261111_1528_unified-observability-config](F_20261111_1528_unified-observability-config.md) | F | Team 与单 Agent 可观测性配置统一为 observability 段 | alan_cheng | 无独立 D：用户在会话中确认的配置收敛改动，无独立设计编号。 |
 | [F_20261120_1707_multica_acp](F_20261120_1707_multica_acp.md) | F | Multica 本地 ACP 运行时接入 | alan_cheng | 无独立 D：DEV-3 的首版接入方案记录在事项讨论中。 |
 | [F_20261208_1907_linggan-0210-migration](F_20261208_1907_linggan-0210-migration.md) | F | 灵感能力迁移到 WorkSwarm 0.2.10 | EagleZhou | 无独立 D：用户在本次会话确认从指定上游提交建立独立分支，逐模块迁移、复用上游能力和测试；不建立额外审批门槛。 |
+| [F_20261216_1421_windows-upgrade-processes](F_20261216_1421_windows-upgrade-processes.md) | F | Windows 原位升级的进程确认与清理 | EagleZhou | 无独立 D：用户在对话中确认了检测、尝试正常关闭、显式确认强制关闭和复查的方案，未建独立设计。 |
 
 <a id="module-tests"></a>
 
@@ -625,3 +647,19 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [F_20261113_1040_del-ut-slim](F_20261113_1040_del-ut-slim.md) | F | develop 测试库瘦身第一批：删除 agent-gateway 镜像测试层与死代码副本 | kdgmpw | 无独立 D：基于会话内对 develop 测试库的两轮静态扫描（10 个分组深扫 + 17,316 个用例级 AST 指纹比对）与上游 agent-gateway 仓的逐字节校验，用户在会话中直接确认执行，无独立设计编号。 |
+
+<a id="module-tests-unit_tests"></a>
+
+## tests/unit_tests
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261216_1421_windows-upgrade-processes](F_20261216_1421_windows-upgrade-processes.md) | F | Windows 原位升级的进程确认与清理 | EagleZhou | 无独立 D：用户在对话中确认了检测、尝试正常关闭、显式确认强制关闭和复查的方案，未建独立设计。 |
+
+<a id="module-tests-unit_tests-common"></a>
+
+## tests/unit_tests/common
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261216_1421_windows-upgrade-processes](F_20261216_1421_windows-upgrade-processes.md) | F | Windows 原位升级的进程确认与清理 | EagleZhou | 无独立 D：用户在对话中确认了检测、尝试正常关闭、显式确认强制关闭和复查的方案，未建独立设计。 |

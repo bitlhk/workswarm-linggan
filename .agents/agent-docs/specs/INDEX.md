@@ -52,6 +52,7 @@ generated: true
 | [jiuwenswarm/server/control](#module-jiuwenswarm-server-control) |
 | [jiuwenswarm/server/ipc](#module-jiuwenswarm-server-ipc) |
 | [jiuwenswarm/server/jiuwenmate](#module-jiuwenswarm-server-jiuwenmate) |
+| [jiuwenswarm/server/rsi](#module-jiuwenswarm-server-rsi) |
 | [jiuwenswarm/server/runtime](#module-jiuwenswarm-server-runtime) |
 | [jiuwenswarm/server/runtime/agent_adapter](#module-jiuwenswarm-server-runtime-agent_adapter) |
 | [jiuwenswarm/server/runtime/marketplace](#module-jiuwenswarm-server-runtime-marketplace) |
@@ -137,6 +138,7 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [S_01_observation-projection](jiuwenswarm/agents/harness/common/rsi/S_01_observation-projection.md) | S | RSI 进度、报告与前端终态投影 | l_x_d | — |
+| [S_02_plugin-optimization](jiuwenswarm/agents/harness/common/rsi/S_02_plugin-optimization.md) | S | RSI 单插件优化与 MCP 依赖 | EagleZhou | — |
 
 <a id="module-jiuwenswarm-agents-harness-common-tools"></a>
 
@@ -233,6 +235,7 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [S_01_observation-projection](jiuwenswarm/agents/harness/common/rsi/S_01_observation-projection.md) | S | RSI 进度、报告与前端终态投影 | l_x_d | — |
+| [S_02_plugin-optimization](jiuwenswarm/agents/harness/common/rsi/S_02_plugin-optimization.md) | S | RSI 单插件优化与 MCP 依赖 | EagleZhou | — |
 
 <a id="module-jiuwenswarm-channels-web-frontend-src-features-settings"></a>
 
@@ -406,6 +409,14 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [S_02_colleague-swarmchat](jiuwenswarm/server/runtime/S_02_colleague-swarmchat.md) | S | SwarmChat AI 同事接入契约 | weichenhao | — |
+
+<a id="module-jiuwenswarm-server-rsi"></a>
+
+## jiuwenswarm/server/rsi
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [S_02_plugin-optimization](jiuwenswarm/agents/harness/common/rsi/S_02_plugin-optimization.md) | S | RSI 单插件优化与 MCP 依赖 | EagleZhou | — |
 
 <a id="module-jiuwenswarm-server-runtime"></a>
 

@@ -99,6 +99,7 @@ generated: true
 | [jiuwenswarm/server/ipc](#module-jiuwenswarm-server-ipc) |
 | [jiuwenswarm/server/jiuwenmate](#module-jiuwenswarm-server-jiuwenmate) |
 | [jiuwenswarm/server/personal_context](#module-jiuwenswarm-server-personal_context) |
+| [jiuwenswarm/server/rsi](#module-jiuwenswarm-server-rsi) |
 | [jiuwenswarm/server/runtime](#module-jiuwenswarm-server-runtime) |
 | [jiuwenswarm/server/runtime/agent_adapter](#module-jiuwenswarm-server-runtime-agent_adapter) |
 | [jiuwenswarm/server/runtime/assets](#module-jiuwenswarm-server-runtime-assets) |
@@ -114,6 +115,7 @@ generated: true
 | [scripts](#module-scripts) |
 | [tests](#module-tests) |
 | [tests/fixtures/ttse_plugin](#module-tests-fixtures-ttse_plugin) |
+| [tests/unit_tests](#module-tests-unit_tests) |
 | [tests/unit_tests/agentserver](#module-tests-unit_tests-agentserver) |
 | [tests/unit_tests/common](#module-tests-unit_tests-common) |
 | [tests/unit_tests/gateway](#module-tests-unit_tests-gateway) |
@@ -333,6 +335,7 @@ generated: true
 | [B_20261202_1418_cron-local-tool-calls](bugfix/jiuwenswarm/agents/harness/common/rails/B_20261202_1418_cron-local-tool-calls.md) | B | 恢复 LOCAL 定时任务会话的工具调用 | XinchenZzz | 无独立 D：恢复 LOCAL 会话已有的工具调用语义，延续原有沙箱保护。 |
 | [B_20261203_1126_symphony-beam-history](bugfix/jiuwenswarm/agents/harness/common/rails/B_20261203_1126_symphony-beam-history.md) | B | 恢复 Symphony Beam 编排卡片的历史回放 | lin-xiaoyu | 无独立 D：恢复现有工具结果和历史回放契约，修复方案在 Issue 排查中确认。 |
 | [B_20261215_0124_todo-stream-refresh](bugfix/jiuwenswarm/agents/harness/common/rails/B_20261215_0124_todo-stream-refresh.md) | B | 工具结果发出后待办刷新回调异常 | EagleZhou | 无独立 D：恢复现有 todo_write 工具和 todo.updated 事件契约，无独立设计。 |
+| [B_20261216_1209_ask-user-empty-prompt](bugfix/jiuwenswarm/agents/harness/common/rails/B_20261216_1209_ask-user-empty-prompt.md) | B | ask_user 缺少问题时误弹权限审批 | EagleZhou | 无独立 D：恢复提问与审批分离的既有行为，无独立设计。 |
 | [S_01_tool-discovery-language](specs/jiuwenswarm/agents/harness/common/tools/S_01_tool-discovery-language.md) | S | 渐进式工具发现语言与原始执行契约 | MengHan18 | — |
 | [S_02_web-retrieval](specs/jiuwenswarm/server/runtime/agent_adapter/S_02_web-retrieval.md) | S | SDK Web 检索接入与免费来源配置 | ShowHsiang | — |
 
@@ -359,9 +362,12 @@ generated: true
 
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
+| [F_20261216_1154_rsi-plugin-optimization](features/F_20261216_1154_rsi-plugin-optimization.md) | F | RSI 已安装插件单选与 MCP 评测 | EagleZhou | 无独立 D：用户在会话中确认单插件优化和真实 MCP 评测方案，沿用既有 Harness 优化入口，无独立设计文档。 |
 | [B_20261114_1302_terminal-metrics-and-model-errors](bugfix/jiuwenswarm/agents/harness/common/rsi/B_20261114_1302_terminal-metrics-and-model-errors.md) | B | RSI 终态统计、侧栏运行态和论文模型错误修复 | l_x_d | 无独立 D：按用户确认修复现有行为及 Issue 6558、6539、6532，无独立设计。 |
 | [B_20261119_1104_paper-snapshot-restart](bugfix/jiuwenswarm/agents/harness/common/rsi/B_20261119_1104_paper-snapshot-restart.md) | B | 论文优化历史快照的重启恢复 | l_x_d | 无独立 D：按确认的重启恢复用例修复既有行为，无独立设计。 |
+| [B_20261216_1342_rsi-plugin-bytecode](bugfix/jiuwenswarm/agents/harness/common/rsi/B_20261216_1342_rsi-plugin-bytecode.md) | B | RSI 加载 Python 工具后误判插件基线变更 | EagleZhou | 无独立 D：在验证已安装插件评测时复现。延续既有任务副本完整性契约，无独立设计。 |
 | [S_01_observation-projection](specs/jiuwenswarm/agents/harness/common/rsi/S_01_observation-projection.md) | S | RSI 进度、报告与前端终态投影 | l_x_d | — |
+| [S_02_plugin-optimization](specs/jiuwenswarm/agents/harness/common/rsi/S_02_plugin-optimization.md) | S | RSI 单插件优化与 MCP 依赖 | EagleZhou | — |
 
 <a id="module-jiuwenswarm-agents-harness-common-tools"></a>
 
@@ -665,8 +671,10 @@ generated: true
 
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
+| [F_20261216_1154_rsi-plugin-optimization](features/F_20261216_1154_rsi-plugin-optimization.md) | F | RSI 已安装插件单选与 MCP 评测 | EagleZhou | 无独立 D：用户在会话中确认单插件优化和真实 MCP 评测方案，沿用既有 Harness 优化入口，无独立设计文档。 |
 | [B_20261114_1302_terminal-metrics-and-model-errors](bugfix/jiuwenswarm/agents/harness/common/rsi/B_20261114_1302_terminal-metrics-and-model-errors.md) | B | RSI 终态统计、侧栏运行态和论文模型错误修复 | l_x_d | 无独立 D：按用户确认修复现有行为及 Issue 6558、6539、6532，无独立设计。 |
 | [S_01_observation-projection](specs/jiuwenswarm/agents/harness/common/rsi/S_01_observation-projection.md) | S | RSI 进度、报告与前端终态投影 | l_x_d | — |
+| [S_02_plugin-optimization](specs/jiuwenswarm/agents/harness/common/rsi/S_02_plugin-optimization.md) | S | RSI 单插件优化与 MCP 依赖 | EagleZhou | — |
 
 <a id="module-jiuwenswarm-channels-web-frontend-src-features-settings"></a>
 
@@ -1089,6 +1097,7 @@ generated: true
 | [D-20261104-1141-npc-team-member-sessions](designs/active/D-20261104-1141-npc-team-member-sessions/design.md) | D | NPC 主从会话与按需搜索工具 | kdgmpw | — |
 | [F_20261104_1225_npc-team-member-sessions](features/F_20261104_1225_npc-team-member-sessions.md) | F | NPC 主从会话与成员咨询 | kdgmpw | [D-20261104-1141-npc-team-member-sessions](designs/active/D-20261104-1141-npc-team-member-sessions/design.md) |
 | [F_20261119_1624_beta3-extensions-develop-port](features/F_20261119_1624_beta3-extensions-develop-port.md) | F | beta3 扩展能力线性迁入 develop | lizhiyuan | 无独立 D：按用户明确确认的逐笔迁移、保留 develop 行为和 Gateway 跨仓边界执行；本次没有另立设计，原扩展契约沿用模块内规约。 |
+| [F_20261216_1154_rsi-plugin-optimization](features/F_20261216_1154_rsi-plugin-optimization.md) | F | RSI 已安装插件单选与 MCP 评测 | EagleZhou | 无独立 D：用户在会话中确认单插件优化和真实 MCP 评测方案，沿用既有 Harness 优化入口，无独立设计文档。 |
 | [B_20261029_0927_missing-supervisor-entry](bugfix/jiuwenswarm/server/B_20261029_0927_missing-supervisor-entry.md) | B | 重启 AgentServer 时缺少 supervisor 启动函数 | xinyang_bali | 无独立 D：用户请求重启时发现当前工作区入口不完整，恢复既有 Front/Worker 启动契约。 |
 | [B_20261031_1042_pr9317-review](bugfix/jiuwenswarm/server/B_20261031_1042_pr9317-review.md) | B | PR 9317 插件模式校验与 Front 遗留启动链清理 | xinyang_bali | 无独立 D：根据 openJiuwen-bot 检视意见清理现有实现，不引入新接口或架构方案，无独立 D。 |
 | [B_20261116_1540_interrupt-intent-contract](bugfix/jiuwenswarm/server/B_20261116_1540_interrupt-intent-contract.md) | B | chat.interrupt 未知 intent 静默假成功：WS/HTTP 双入口统一契约校验 | ZHANGPP_ | 无独立 D：依据联调现场与 PR 检视意见定位，无独立设计文档；修复限定 intent 契约校验范围，并补回归测试。 |
@@ -1152,6 +1161,14 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [B_20261202_1050_personal-context-model-factory-compat](bugfix/jiuwenswarm/server/personal_context/B_20261202_1050_personal-context-model-factory-compat.md) | B | PersonalContext model_factory 与 releases/0.2.10 固定 Core 不兼容 | zhongxiaotian | 无独立 D：无独立 D；本次只为固定 Core 版本补齐构造兼容，不改变 PersonalContext 配置或运行契约。 |
+
+<a id="module-jiuwenswarm-server-rsi"></a>
+
+## jiuwenswarm/server/rsi
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [S_02_plugin-optimization](specs/jiuwenswarm/agents/harness/common/rsi/S_02_plugin-optimization.md) | S | RSI 单插件优化与 MCP 依赖 | EagleZhou | — |
 
 <a id="module-jiuwenswarm-server-runtime"></a>
 
@@ -1387,6 +1404,7 @@ generated: true
 | [F_20261111_1528_unified-observability-config](features/F_20261111_1528_unified-observability-config.md) | F | Team 与单 Agent 可观测性配置统一为 observability 段 | alan_cheng | 无独立 D：用户在会话中确认的配置收敛改动，无独立设计编号。 |
 | [F_20261120_1707_multica_acp](features/F_20261120_1707_multica_acp.md) | F | Multica 本地 ACP 运行时接入 | alan_cheng | 无独立 D：DEV-3 的首版接入方案记录在事项讨论中。 |
 | [F_20261208_1907_linggan-0210-migration](features/F_20261208_1907_linggan-0210-migration.md) | F | 灵感能力迁移到 WorkSwarm 0.2.10 | EagleZhou | 无独立 D：用户在本次会话确认从指定上游提交建立独立分支，逐模块迁移、复用上游能力和测试；不建立额外审批门槛。 |
+| [F_20261216_1421_windows-upgrade-processes](features/F_20261216_1421_windows-upgrade-processes.md) | F | Windows 原位升级的进程确认与清理 | EagleZhou | 无独立 D：用户在对话中确认了检测、尝试正常关闭、显式确认强制关闭和复查的方案，未建独立设计。 |
 | [B_20261031_1006_ttse-runtime-fixture](bugfix/tests/unit_tests/agentserver/B_20261031_1006_ttse-runtime-fixture.md) | B | TTSE runtime UT 使用版本化夹具修复整批 setup error | xinyang_bali | 无独立 D：修复用户报告的 CI 测试数据缺失，保持现有 plugin_runtime v1 与生产默认打包路径，无独立 D。 |
 | [B_20261118_1150_memory-frozen-registration](bugfix/scripts/B_20261118_1150_memory-frozen-registration.md) | B | 修复冻结后端中 JiuwenMemory 动态实现漏包 | ToNy_St4rk | 无独立 D：按已确认的发布包故障进行局部打包修复，不改变 Memory 的公共接口或运行时配置契约。 |
 | [B_20261130_2035_native-image-input-sdk-context](bugfix/jiuwenswarm/server/runtime/agent_adapter/B_20261130_2035_native-image-input-sdk-context.md) | B | 原生图片输入在 SDK 常驻任务交接时丢失 | 刘瑜 | 无独立 D：恢复已有原生图片输入契约，使用当前 SDK 的公开 RunContext 传递本轮资源，不新增配置、协议或独立设计。 |
@@ -1414,6 +1432,14 @@ generated: true
 |---|---|---|---|---|
 | [B_20261031_1006_ttse-runtime-fixture](bugfix/tests/unit_tests/agentserver/B_20261031_1006_ttse-runtime-fixture.md) | B | TTSE runtime UT 使用版本化夹具修复整批 setup error | xinyang_bali | 无独立 D：修复用户报告的 CI 测试数据缺失，保持现有 plugin_runtime v1 与生产默认打包路径，无独立 D。 |
 
+<a id="module-tests-unit_tests"></a>
+
+## tests/unit_tests
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261216_1421_windows-upgrade-processes](features/F_20261216_1421_windows-upgrade-processes.md) | F | Windows 原位升级的进程确认与清理 | EagleZhou | 无独立 D：用户在对话中确认了检测、尝试正常关闭、显式确认强制关闭和复查的方案，未建独立设计。 |
+
 <a id="module-tests-unit_tests-agentserver"></a>
 
 ## tests/unit_tests/agentserver
@@ -1432,6 +1458,7 @@ generated: true
 
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
+| [F_20261216_1421_windows-upgrade-processes](features/F_20261216_1421_windows-upgrade-processes.md) | F | Windows 原位升级的进程确认与清理 | EagleZhou | 无独立 D：用户在对话中确认了检测、尝试正常关闭、显式确认强制关闭和复查的方案，未建独立设计。 |
 | [B_20261124_1812_auth-callback-ut-race](bugfix/tests/unit_tests/common/B_20261124_1812_auth-callback-ut-race.md) | B | 登录回调 UT 的后台轮询时序竞态 | 刘瑜 | 无独立 D：修复既有异步登录测试的时序假设，保持认证接口和实现不变，无独立设计。 |
 
 <a id="module-tests-unit_tests-gateway"></a>

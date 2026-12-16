@@ -4,7 +4,6 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import threading
@@ -14,6 +13,17 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _progress_helper() -> str:
+    # Both real installers provide this forward declaration's implementation.
+    # The isolated progress fixtures have no legacy admin installation.
+    return (ROOT / "scripts/windows-cli-preservation.iss").read_text(encoding="utf-8") + """
+function GetLegacyAdminUninstaller(var ExePath: String): Boolean;
+begin
+  Result := False;
+end;
+"""
 
 
 def _inno_setup_compiler() -> Path | None:
@@ -33,7 +43,7 @@ def _run_edge_installer(tmp_path, monkeypatch, body, *, visible=False):
     if compiler is None:
         pytest.skip("Inno Setup is not installed")
     monkeypatch.setenv("PROCESSOR_ARCHITECTURE", "AMD64")
-    shutil.copyfile(ROOT / "scripts/windows-cli-preservation.iss", tmp_path / "windows-cli-preservation.iss")
+    (tmp_path / "windows-cli-preservation.iss").write_text(_progress_helper(), encoding="utf-8")
     source = tmp_path / "edge.iss"
     source.write_text(r'''
 [Setup]
@@ -226,7 +236,7 @@ def test_installer_wait_tracks_process_exit_and_preserves_total_progress(tmp_pat
     if compiler is None:
         pytest.skip("Inno Setup is not installed")
     monkeypatch.setenv("PROCESSOR_ARCHITECTURE", "AMD64")
-    shutil.copyfile(ROOT / "scripts/windows-cli-preservation.iss", tmp_path / "windows-cli-preservation.iss")
+    (tmp_path / "windows-cli-preservation.iss").write_text(_progress_helper(), encoding="utf-8")
     (tmp_path / "helper.ps1").write_text(
         'param([string]$ProgressPath)\n'
         '[IO.File]::WriteAllText($ProgressPath,"40`nVerifying CLI files...`n4 / 10 files")\n'
@@ -313,7 +323,7 @@ def test_common_progress_window_survives_native_stage_transitions(tmp_path, monk
     monkeypatch.setenv("PROCESSOR_ARCHITECTURE", "AMD64")
     # Observe actual native window handles/visibility/position, rather than
     # treating the helper's monotonic counter as evidence of continuous UI.
-    helper = (ROOT / "scripts/windows-cli-preservation.iss").read_text(encoding="utf-8")
+    helper = _progress_helper()
     helper = helper.replace("while CliPeekMessage(Msg, 0, 0, 0, 1) do", "RecordPresentation;\n  while CliPeekMessage(Msg, 0, 0, 0, 1) do")
     (tmp_path / "windows-cli-preservation.iss").write_text(helper, encoding="utf-8")
     (tmp_path / "helper.ps1").write_text(

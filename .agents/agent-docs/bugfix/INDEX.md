@@ -199,6 +199,7 @@ generated: true
 | [B_20261202_1418_cron-local-tool-calls](jiuwenswarm/agents/harness/common/rails/B_20261202_1418_cron-local-tool-calls.md) | B | 恢复 LOCAL 定时任务会话的工具调用 | XinchenZzz | 无独立 D：恢复 LOCAL 会话已有的工具调用语义，延续原有沙箱保护。 |
 | [B_20261203_1126_symphony-beam-history](jiuwenswarm/agents/harness/common/rails/B_20261203_1126_symphony-beam-history.md) | B | 恢复 Symphony Beam 编排卡片的历史回放 | lin-xiaoyu | 无独立 D：恢复现有工具结果和历史回放契约，修复方案在 Issue 排查中确认。 |
 | [B_20261215_0124_todo-stream-refresh](jiuwenswarm/agents/harness/common/rails/B_20261215_0124_todo-stream-refresh.md) | B | 工具结果发出后待办刷新回调异常 | EagleZhou | 无独立 D：恢复现有 todo_write 工具和 todo.updated 事件契约，无独立设计。 |
+| [B_20261216_1209_ask-user-empty-prompt](jiuwenswarm/agents/harness/common/rails/B_20261216_1209_ask-user-empty-prompt.md) | B | ask_user 缺少问题时误弹权限审批 | EagleZhou | 无独立 D：恢复提问与审批分离的既有行为，无独立设计。 |
 
 <a id="module-jiuwenswarm-agents-harness-common-rails-eternal_conversation"></a>
 
@@ -216,6 +217,7 @@ generated: true
 |---|---|---|---|---|
 | [B_20261114_1302_terminal-metrics-and-model-errors](jiuwenswarm/agents/harness/common/rsi/B_20261114_1302_terminal-metrics-and-model-errors.md) | B | RSI 终态统计、侧栏运行态和论文模型错误修复 | l_x_d | 无独立 D：按用户确认修复现有行为及 Issue 6558、6539、6532，无独立设计。 |
 | [B_20261119_1104_paper-snapshot-restart](jiuwenswarm/agents/harness/common/rsi/B_20261119_1104_paper-snapshot-restart.md) | B | 论文优化历史快照的重启恢复 | l_x_d | 无独立 D：按确认的重启恢复用例修复既有行为，无独立设计。 |
+| [B_20261216_1342_rsi-plugin-bytecode](jiuwenswarm/agents/harness/common/rsi/B_20261216_1342_rsi-plugin-bytecode.md) | B | RSI 加载 Python 工具后误判插件基线变更 | EagleZhou | 无独立 D：在验证已安装插件评测时复现。延续既有任务副本完整性契约，无独立设计。 |
 
 <a id="module-jiuwenswarm-agents-harness-common-tools-cron"></a>
 

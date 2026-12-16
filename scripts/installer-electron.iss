@@ -304,6 +304,87 @@ begin
   Result := True;
 end;
 
+function CheckUpgradeProcesses(): String;
+var
+  ScriptPath, ReportPath, Params, Approved, Details, Entry: String;
+  Lines: TArrayOfString;
+  Code, Choice, I, Separator: Integer;
+  RequestClose: Boolean;
+begin
+  Result := '';
+  if not IsExistingPerUserInstallDir() then Exit;
+  ScriptPath := ExpandConstant('{tmp}\preserve-windows-cli.ps1');
+  if not FileExists(ScriptPath) then ExtractTemporaryFile('preserve-windows-cli.ps1');
+  ReportPath := ExpandConstant('{tmp}\upgrade-processes.txt');
+  Approved := '';
+  RequestClose := not WizardSilent;
+  repeat
+    ShowWindowsCliStatus('Checking for running processes...');
+    Params := '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+      ScriptPath + '" -InstallDir "' + RemoveBackslashUnlessRoot(ExpandConstant('{app}')) +
+      '" -Mode InspectProcesses -ReportPath "' + ReportPath + '"';
+    if RequestClose then Params := Params + ' -RequestClose';
+    if Approved <> '' then Params := Params + ' -ApprovedProcesses "' + Approved + '"';
+    DeleteFile(ReportPath);
+    if not RunCliProcess(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      Params, '', 0, 0, Code) then
+    begin
+      Result := '无法检查或关闭旧版进程，请退出相关程序后重试。';
+      if LoadStringsFromFile(ReportPath, Lines) and (GetArrayLength(Lines) > 0) then
+        Result := Result + #13#10 + Lines[0];
+      Log(Result);
+      Exit;
+    end;
+    // Never reuse an approval on retry.
+    Approved := '';
+    RequestClose := False;
+    if not LoadStringsFromFile(ReportPath, Lines) then
+    begin
+      Result := '无法读取进程检查结果，请重试。';
+      Exit;
+    end;
+    if GetArrayLength(Lines) = 0 then Exit;
+    Details := '';
+    for I := 0 to GetArrayLength(Lines) - 1 do
+    begin
+      // Only the visible batch can be confirmed.
+      if I = 8 then
+      begin
+        Details := Details + '其余进程将在下一次检查时列出。' + #13#10;
+        Break;
+      end;
+      Entry := Lines[I];
+      Separator := Pos('|', Entry);
+      if (Separator < 2) or (Pos('"', Entry) <> 0) or (Pos(';', Entry) <> 0) then
+      begin
+        Result := '进程检查结果无效，请重试。';
+        Exit;
+      end;
+      Log('[Upgrade] Running: ' + Entry);
+      if Approved <> '' then Approved := Approved + ';';
+      Approved := Approved + Entry;
+      Details := Details + Copy(Entry, 1, Separator - 1) + '  (PID ';
+      Delete(Entry, 1, Separator);
+      Details := Details + Copy(Entry, 1, Pos('|', Entry) - 1) + ')' + #13#10;
+    end;
+    if WizardSilent then
+    begin
+      Result := '静默升级已停止，请先退出以下进程。' + #13#10 + Details;
+      Exit;
+    end;
+    Choice := TaskDialogMsgBox('检测到旧版 {#DesktopDisplayName} 仍有进程在运行',
+      Details + #13#10 + '请先保存工作并退出相关程序。强制关闭可能中断任务并丢失未保存的数据。',
+      mbConfirmation, MB_YESNOCANCEL, ['重新检测', '强制关闭上述进程并继续'], 0);
+    if Choice = IDYES then Approved := ''
+    else if Choice = IDNO then Log('[Upgrade] User confirmed closing: ' + Approved)
+    else
+    begin
+      Result := '升级已暂停。请退出以下进程后返回上一步重试，或取消安装。' + #13#10 + Details;
+      Exit;
+    end;
+  until False;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   AdminUninstaller: String;
@@ -320,6 +401,12 @@ begin
       Exit;
     end;
   #endif
+  Result := CheckUpgradeProcesses();
+  if Result <> '' then
+  begin
+    AbortCliProgress;
+    Exit;
+  end;
   if not PreserveWindowsCli(ExpandConstant('{app}'), 'Preserve') then
   begin
     Result := 'External CLI preservation failed; installation stopped before cleanup.';

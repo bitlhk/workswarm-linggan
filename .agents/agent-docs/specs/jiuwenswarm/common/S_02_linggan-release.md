@@ -15,6 +15,7 @@ files:
   - scripts/build-electron-exe.ps1
   - scripts/build-electron-exe.sh
   - scripts/installer-electron.iss
+  - scripts/preserve-windows-cli.ps1
   - scripts/jiuwenswarm_exe_entry.py
   - jiuwenswarm/channels/desktop/electron/package.json
   - jiuwenswarm/channels/desktop/electron/main.cjs
@@ -38,6 +39,7 @@ files:
 - 读取版本必须完整匹配三段主线号-linggan-三段灵感号，主线优先再比较灵感数字，不接受 prerelease/pre/draft。公开状态不含凭证。
 - 更新面板通过 open_app_link 打开系统浏览器；网页使用新标签。浏览器 GitCode 登录不向 Swarm 后台提供授权。
 - 灵感桌面的 `desktop_product_name` 为 `WorkSwarm-Linggan`，用于 Electron 的 `productName`、Windows 默认安装目录名、安装互斥锁和 macOS 应用包名。Windows 安装版与便携版均启动 `WorkSwarm-Linggan.exe`。安装器不自动沿用上次的安装目录。`desktop_display_name` 为「WorkSwarm 灵感版」，用于 Electron 的 `displayName`、窗口标题、托盘、快捷方式和 macOS 的 `CFBundleDisplayName`。
+- Windows Electron 原位升级只在当前用户同一 AppId 的注册安装目录处理当前 Windows 会话的已知程序。保留主程序互斥锁和 CLI 保全检查。交互模式可请求主窗口正常退出，强制关闭前必须展示相对路径和 PID，经用户确认后复核路径、PID 和启动时间，重新扫描新增占用。取消、静默模式遇到占用或检查失败均停止升级，保留旧版文件。
 - 正式包名包含发行版本和平台架构。应用显示为「WorkSwarm 灵感版」，macOS 使用独立 bundle identifier，Windows Electron 安装使用独立 AppId。默认工作区为 `~/.jiuwenswarm-linggan`，首次启动从发行模板初始化，原 `~/.jiuwenswarm` 保留原位。显式指定 `JIUWENSWARM_DATA_DIR` 时沿用指定目录。
 - GitHub 两端构建仅生成 Artifact。统一发布入口校验 tag/源码，要求 Windows 安装包、便携包、Mac arm64 DMG 来自相同 SHA，摘要和大小一致才上传 GitCode pre。目标 GitCode tag 必须已同步到该 SHA。没有自动推广 latest；同版本禁止覆盖。
 - CI 发行凭证只从受保护环境取得，不能嵌入安装包或日志；上传对象存储仅使用 API 返回的上传请求头，不能转发 GitCode 私人 Token；私人 API 不跟随重定向。

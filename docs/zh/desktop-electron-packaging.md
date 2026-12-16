@@ -84,6 +84,12 @@ Electron 启动时 `findAvailablePorts()` 按组扫描（最多 20 组），整�
 
 ### Windows 升级时保全用户安装的 CLI 和 SDK
 
+Windows Electron 原位升级前，请先保存任务并退出应用。如果插件仍在使用旧版内置 Node 等运行时，向导会列出可执行文件相对路径和 PID。建议先让任务正常结束，再选「重新检测」。确认任务可以中断后，可以选择「强制关闭上述进程并继续」。取消会暂停升级并保留旧版。静默安装遇到占用会停止，需退出相关进程后再运行。
+
+清理范围限于同一 AppId 已注册的当前用户安装目录和当前 Windows 会话。安装器只处理已知程序，重新核对可执行文件路径、PID 和启动时间。系统 Node、其他安装目录及仅在命令行中引用旧目录的程序需自行关闭。安装器保留原有的应用互斥锁和 CLI 占用检查。
+
+Before an in-place Windows Electron upgrade, save your work and quit the app. If a plugin still uses a bundled runtime, the wizard lists its relative executable path and PID. Let tasks finish and select **重新检测** (check again). Select **强制关闭上述进程并继续** (force close listed processes and continue) only if you can interrupt those tasks. Cancel pauses the upgrade. Silent setup stops on a conflict. Only recognized programs in the current Windows session and registered installation qualify. Setup checks the executable path, PID and start time again before termination. Existing application and CLI safeguards still apply.
+
 两套 Windows 安装器在清理安装目录或调用旧管理员版卸载器前，使用内嵌的 `preserve-windows-cli.ps1` 保全旧 `runtime/node-runtime` 和 `resources/backend/runtime/node-runtime`。整个 Node 前缀连同依赖、入口和未知文件进行离线复制与 SHA256 校验；源文件变化、运行中的 CLI、链接目录或复制失败会停止后续清理。恢复副本位于用户数据目录的 `runtime/npm/preserved`，运行副本位于 `runtime/npm/installed`，二者均不随应用卸载删除，也不会自动清除。完整复制会增加磁盘占用，空间不足会报错并保留原文件。
 
 安装后初始化独立的 `runtime/npm/global` 前缀，冻结进程中的 npm/npx 使用该前缀及固定的 Node。该前缀在保全副本之前查找命令，避免安装新版后仍运行旧版；浏览器工具继续优先使用随应用交付的 Node，现有外部自定义 npm prefix 保持不变。源内容变化会创建新的运行副本，并在已有迁移路径前加入新入口；旧运行副本保留作为独立安装及自更新包的后备。用户 PATH 的其他项目及顺序保持不变，缺失的旧 `cli_path` 和 Codex manifest 的 `codex_bin` 在使用时映射到运行副本。固定 Node 不随应用升级自动替换，需单独维护；安装器不会联网重装包或执行包脚本。

@@ -4,7 +4,9 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$InstallDir,
-    [ValidateSet('Preserve','Initialize','PreserveConfig','DescribeBundle')][string]$Mode = 'Preserve',
+    [ValidateSet('Preserve','Initialize','PreserveConfig','DescribeBundle','InspectProcesses')][string]$Mode = 'Preserve',
+    [switch]$RequestClose,
+    [string]$ApprovedProcesses = '',
     [Parameter(Mandatory=$true)][string]$ReportPath,
     [ValidateSet('.jiuwenswarm','.jiuwenswarm-linggan')][string]$WorkspaceDirName = '.jiuwenswarm',
     [string]$ProgressPath = ''
@@ -214,6 +216,48 @@ function Copy-TreeEntries([string]$Source, [string]$Target) {
         else { [IO.File]::Copy($entry,(Long-Path $destination),$false) }
     }
 }
+function Get-UpgradeProcesses([string[]]$Approved, [switch]$TryClose, [ref]$CloseAttempted) {
+    # Only known binaries in the registered installation. Command lines can
+    # refer to the bundle without the caller being owned by the application.
+    $session=[Diagnostics.Process]::GetCurrentProcess().SessionId
+    $prefix=$InstallDir+'\'
+    foreach ($item in Get-CimInstance -ClassName Win32_Process -Filter "SessionId=$session") {
+        $image=[string]$item.ExecutablePath
+        if (-not $image.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { continue }
+        $relative=$image.Substring($prefix.Length)
+        $desktop=$relative -match '^(WorkSwarm(-Linggan)?|JiuwenSwarm)\.exe$'
+        $backend=$relative -match '^resources\\backend\\(workswarm|openjiuwen-team-mcp)\.exe$'
+        $runtime=$relative -match '^(resources\\backend\\)?runtime\\(node-runtime\\node|uv-runtime\\uvx?|python-runtime\\pythonw?)\.exe$'
+        if (-not ($desktop -or $backend -or $runtime)) { continue }
+        Check-Parents $image
+        try { $process=[Diagnostics.Process]::GetProcessById($item.ProcessId) }
+        catch [ArgumentException] { continue }
+        try {
+            if ($process.HasExited) { continue }
+            $identity="$relative|$($item.ProcessId)|$($process.StartTime.ToFileTimeUtc())"
+            $force=$Approved -contains $identity
+            if ($force -or ($TryClose -and ($desktop -or $backend))) {
+                # Retain the handle across verification and termination. CIM
+                # can read x64 image paths even from 32-bit Windows PowerShell.
+                $null=$process.Handle
+                $current=Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$($item.ProcessId)"
+                if ($process.HasExited -or $current.ExecutablePath -ne $image -or
+                    $current.CreationDate -ne $item.CreationDate) { continue }
+                $CloseAttempted.Value=$true
+                if ($force) {
+                    $process.Kill()
+                    if (-not $process.WaitForExit(3000)) { throw "Timed out closing $relative (PID $($item.ProcessId))." }
+                    continue
+                }
+                if ($process.CloseMainWindow() -and $process.WaitForExit(3000)) { continue }
+            }
+            $identity
+        } catch {
+            if (-not $process.HasExited) { throw "Cannot check or close $relative (PID $($item.ProcessId)): $($_.Exception.Message)" }
+        } finally { $process.Dispose() }
+    }
+}
+
 function Assert-PrefixIdle([string]$Source, [switch]$ExecutableOnly) {
     # Match a path argument or descendant, not a sibling such as node-runtime-backup.
     $reference='(?i)(?:^|[\s"''=])'+[regex]::Escape($Source)+'(?=$|[\\\s"''])'
@@ -423,6 +467,20 @@ function Add-UserPaths($Mappings, $Additional) {
     } finally { if ($key) { $key.Dispose() } }
 }
 try {
+    if ($Mode -eq 'InspectProcesses') {
+        # Treat the registry-verified directory literally, including % in names.
+        $InstallDir=[IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
+        Check-Parents $InstallDir
+        $attempted=$false
+        $remaining=@(Get-UpgradeProcesses -Approved $ApprovedProcesses.Split(';') -TryClose:$RequestClose -CloseAttempted ([ref]$attempted))
+        # Re-enumerate after a close attempt. Processes started while the
+        # dialog was open or during shutdown need their own confirmation.
+        if ($attempted -or $ApprovedProcesses) {
+            $remaining=@(Get-UpgradeProcesses)
+        }
+        [IO.File]::WriteAllLines($ReportPath,[string[]]$remaining,$utf8)
+        exit 0
+    }
     $InstallDir=Full-Path $InstallDir
     if ($Mode -eq 'DescribeBundle') {
         Check-Parents $InstallDir
