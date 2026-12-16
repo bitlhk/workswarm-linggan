@@ -468,6 +468,16 @@ class StructuredAskUserRail(AskUserRail):
                 )
 
         if user_input is None:
+            # An empty prompt would fall through to the generic permission card.
+            query = args.get("query")
+            if not questions_data and (not isinstance(query, str) or not query.strip()):
+                return self.reject(
+                    tool_result=(
+                        "[INVALID_ARGUMENT] ask_user needs a non-empty question. "
+                        'Send {"query": "Which option do you prefer?"} for free text '
+                        'or add a "questions" array for structured choices.'
+                    )
+                )
             return self.interrupt(self._build_ask_request(tool_call))
 
         # Detect if this was a structured questions call by checking tool_args

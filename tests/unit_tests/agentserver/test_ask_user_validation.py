@@ -5,13 +5,18 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 from openjiuwen.core.foundation.llm.schema.tool_call import ToolCall
+from openjiuwen.core.single_agent.interrupt import ToolCallInterruptRequest
 from openjiuwen.harness.rails.interrupt.interrupt_base import InterruptResult, RejectResult
 
 from jiuwenswarm.agents.harness.common.rails.ask_user_rail import StructuredAskUserRail
+from jiuwenswarm.agents.harness.common.rails.interrupt.interrupt_helpers import (
+    convert_interactions_to_ask_user_question,
+)
 
 
 def _make_tool_call(arguments: dict) -> ToolCall:
@@ -21,6 +26,42 @@ def _make_tool_call(arguments: dict) -> ToolCall:
         name="ask_user",
         arguments=json.dumps(arguments),
     )
+
+
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.asyncio
+async def test_empty_prompt_returns_tool_error_without_pausing(strict):
+    rail = StructuredAskUserRail(strict_continuation_contract=strict)
+    call = _make_tool_call({})
+    inputs = SimpleNamespace(tool_name=call.name, tool_call=call)
+    ctx = SimpleNamespace(inputs=inputs, extra={}, session=None)
+
+    await rail.before_tool_call(ctx)
+
+    assert ctx.extra["_skip_tool"] is True
+    assert inputs.tool_msg.tool_call_id == call.id
+    assert inputs.tool_msg.content.startswith("[INVALID_ARGUMENT]")
+    assert '"query"' in inputs.tool_msg.content
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"query": "Which one?"},
+        {"query": "Which one?", "questions": []},
+        {"questions": [{"question": "Which one?"}]},
+    ],
+)
+@pytest.mark.asyncio
+async def test_valid_prompt_reaches_question_card(arguments):
+    rail = StructuredAskUserRail()
+    call = _make_tool_call(arguments)
+    decision = await rail.resolve_interrupt(MagicMock(), call, None)
+    assert isinstance(decision, InterruptResult)
+    value = ToolCallInterruptRequest.from_tool_call(decision.request, call)
+    payload = convert_interactions_to_ask_user_question([SimpleNamespace(id=call.id, value=value)])
+    assert payload["source"] == "ask_user_interrupt"
+    assert payload["questions"][0]["question"] == "Which one?"
 
 
 @pytest.mark.asyncio
@@ -107,6 +148,11 @@ async def test_empty_structured_answers_are_rejected():
 # each message must also name what to send instead, which in practice means
 # quoting a shape.
 _REJECTION_CASES = [
+    ("empty_arguments", {}),
+    ("wrong_query_key", {"question": "Which one?"}),
+    ("blank_query_empty_questions", {"query": "  \n", "questions": []}),
+    ("null_query", {"query": None}),
+    ("non_string_query", {"query": 42}),
     ("questions_not_array", {"query": "Q", "questions": "a,b"}),
     (
         "too_many_questions",

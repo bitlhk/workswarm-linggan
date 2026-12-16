@@ -83,6 +83,8 @@ For better execution quality, include the following elements when describing req
 
 Scroll up in the message area, click the question header, or press Esc to collapse the card. Scrolling inside the options keeps it open. Click **Expand** to return to the same question with your selections and draft intact. Collapsing the card does not submit or skip the question. Permission prompts stay visible.
 
+If the agent calls `ask_user` without a valid question, the system asks the agent to supply one. You won't see a permission prompt for the missing question.
+
 During task execution, you can perform the following operations at any time:
 
 **Dynamic Adjustment Actions**
