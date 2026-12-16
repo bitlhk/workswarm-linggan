@@ -10,6 +10,9 @@ modules:
   - jiuwenswarm/channels/web/frontend/src/features/rsi
 files:
   - jiuwenswarm/agents/harness/common/rsi/plugin_mcp.py
+  - jiuwenswarm/agents/harness/common/rsi/host_tools.py
+  - tests/unit_tests/rsi/test_host_tools.py
+  - tests/unit_tests/rsi/test_harness_provider.py
   - jiuwenswarm/channels/web/frontend/src/features/rsi/components/PluginTarget.tsx
   - tests/unit_tests/rsi/test_plugin_mcp.py
   - docs/en/RSI.md
@@ -68,3 +71,9 @@ design_note: 用户在会话中确认单插件优化和真实 MCP 评测方案�
 2026-12-16，灵感版已安装两款同名插件，本次使用 frc-report 1.0.2。测试通过 AgentServer 的插件选择入口创建任务副本，使用 deepseek-v4.1-flash 与 Node 26 报告引擎。用虚构主体检验财务开题预审、缺主体澄清、两份不同口径模拟数据的交卷。首次评分未识别受限条件下的年报查询尝试，工具未返回有效证据。给用例增加独立的外部检索禁止行为后，在测试进程阻断年报外查，并逐项检查实际调用。
 
 同一道离线素材交卷题，原版 0.50。RSI 诊断出技能的检索要求缺少来源条件，生成了根据任务要求选择取材方式的技能正文。候选验证还检测到原包内置的网络与进程依赖，自动修复改写工具后报告引擎不再可用，候选得分 0.29。保持安全检查与采纳门槛不变。另取独立临时副本，仅应用候选技能正文并保留原技能元数据、原工具与引擎，三题各 1.0，交卷后收到 derive，未触发年报查询。该对照是单次实测，不是自动发布结果。未安装任何候选。导入缓存及恢复校验修复见 B_20261216_1342_rsi-plugin-bytecode。
+
+## 评测智能体使用宿主工具
+
+2026-12-16，单 Harness 后端自行创建智能体，未走聊天适配器的注册入口。复用现有用例工厂包装，在插件加载后通过 load_plugin_ability 绑定网页读取、已配置搜索和六个只读文件工具。普通评测与 MCP 声明解耦。文件工具使用独立卡片和当前工作区路径检查，避免用例之间共享注册或改写宿主工具。创建页提示可能多次计费。优化目标仍为插件副本，不给优化器、裁判和容器专用用例额外挂载这组工具。
+
+后端 pytest 沿用上述参数，增加灵感版博查回归，607 项通过，1 项因 Windows 符号链接权限跳过。前端 node --test tests/rsi*.test.mjs 共 50 项通过。使用真实用例后端、固定工具调用和模拟 HTTP 验证基线与候选的 CSV 读取、差异比较、越界拒绝、用例清理、博查网关请求头、凭据轮换、服务变更和非信任域拒绝。stdio MCP 与宿主工具可同时使用。独立加载本机配置确认可选择博查且免费搜索关闭。真实 frc-report 1.0.2 临时副本保留 19 个工具，调用 fetch_webpage 读取微软 2024 年报返回 HTTP 200。未在本次回归重复发起实际付费请求，未替换运行中任务或安装新插件。

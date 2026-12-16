@@ -13,6 +13,7 @@ files:
   - jiuwenswarm/agents/harness/common/rsi/services.py
   - jiuwenswarm/agents/harness/common/rsi/materializer.py
   - jiuwenswarm/agents/harness/common/rsi/plugin_mcp.py
+  - jiuwenswarm/agents/harness/common/rsi/host_tools.py
   - jiuwenswarm/agents/harness/common/rsi/harness_provider.py
   - jiuwenswarm/agents/harness/common/rsi/harness_activation.py
   - jiuwenswarm/channels/web/frontend/src/features/rsi/components/PluginTarget.tsx
@@ -34,3 +35,10 @@ files:
 - 用例同步构造 Python 工具或 Rail 时暂停写入字节码缓存，成功或异常均恢复解释器原设置。任务副本的文件哈希仍覆盖所有文件。插件运行时生成的业务数据须存到包外。修改工具导入流程时需验证实际调用后基线哈希稳定、修改源文件仍能检出。
 - 开始和恢复时验证任务材料。有 MCP 的基线与候选使用相同依赖，禁止更换声明。安装前再次检查摘要与就绪状态，通过后沿用既有 RSI 版本安装、激活及回滚逻辑。
 - 验证入口见 `tests/unit_tests/rsi/test_plugin_mcp.py`、`test_rsi_regressions.py` 和前端 `tests/rsiJudgeSelection.test.mjs`。
+
+## 评测时的宿主能力
+
+- 每次开始或恢复单 Harness 评测时读取免费搜索启用状态和付费服务名称。基线和候选使用同一组开关。普通用例在加载插件后追加 fetch_webpage、已启用的 free_search 和已配置的 paid_search，插件同名能力优先。旧 YAML 同样适用。容器专用用例不追加。网页内容和搜索结果可能随时间变化。
+- 灵感桌面版博查沿用 apply_uag_bocha_patch，校验可信网关和租户，按请求获取桌面身份和服务密钥。指定未配置的服务或运行中付费服务集合发生变化时拒绝该调用。搜索可能多次计费，创建页明确提示。宿主工具代码和搜索凭据不作为候选材料。
+- read_pdf、read_docx、read_spreadsheet、read_pptx、inspect_archive、diff_files 使用用例独立的工具卡片，文件参数解析到当前用例工作区内的已有文件。此范围仅约束新增文件工具。用例结束由后端清理独立注册。未新增解压、消息发送或定时任务能力。
+- 回归入口包括 tests/unit_tests/rsi/test_host_tools.py、test_harness_provider.py、test_plugin_mcp.py 和前端 tests/rsiJudgeSelection.test.mjs。

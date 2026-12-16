@@ -57,6 +57,7 @@ from jiuwenswarm.agents.harness.common.rsi.errors import (
     RsiResumeMismatch,
 )
 from jiuwenswarm.agents.harness.common.rsi.harness_adapter import HarnessEngineRequest
+from jiuwenswarm.agents.harness.common.rsi.host_tools import HostTools
 from jiuwenswarm.agents.harness.common.rsi.plugin_mcp import PluginMcps, evaluation_mcps, plugin_mcps
 from jiuwenswarm.agents.harness.common.rsi.validation_dataset import (
     normalize_validation_suite,
@@ -237,7 +238,7 @@ class HarnessProvider:
                 "[RSI] 引擎编排器不支持 on_event，事件流降级为空: task=%s", request.task_id
             )
         try:
-            with evaluation_mcps(dependencies):
+            with evaluation_mcps(dependencies, host_tools=HostTools.from_runtime()):
                 await orchestrator.run(engine_request, **kwargs)
         except ValueError as exc:
             # 引擎侧 resume fingerprint/task_id 冲突以 ValueError 上抛，映射 4xx 语义。

@@ -117,9 +117,12 @@ test('only installed plugins are offered and a pending MCP blocks submission unt
       open: true, onClose() {}, onCreated() {},
     })));
     const click = async selector => act(async () => document.querySelector(selector).click());
+    const hostNotice = () => document.querySelector('[data-testid="rsi-host-tools-notice"]').textContent;
+    assert.equal(hostNotice(), 'rsi.createDialog.hostToolsNotice');
     await click('[data-testid="rsi-plugin-select"]');
     assert.equal(document.querySelector('[data-variant="other"]'), null);
     await click('[data-variant="hub-asset"]');
+    assert.equal(hostNotice(), 'rsi.createDialog.hostToolsNotice');
     const submit = document.querySelector('[data-testid="rsi-create-submit"]');
     assert.equal(submit.disabled, true);
     await click('[data-testid="rsi-plugin-connect"]');

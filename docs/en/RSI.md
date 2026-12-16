@@ -13,6 +13,12 @@ For example, sign in to the Linggan desktop app before evaluating Wealth Assista
 
 When importing Python tools or rails for evaluation, RSI temporarily disables bytecode writes so the baseline stays unchanged. Plugins should keep their own runtime files outside the package directory. RSI still checks every file in the task copy on resume.
 
+### Using host tools during evaluation
+
+When a single-Harness task starts or resumes, RSI reads the host's search settings. Both baseline and candidate solvers in local cases can fetch webpages. They get `free_search` when a free search engine is enabled and `paid_search` when a provider key is configured. On Linggan desktop, Bocha uses the host UAG gateway and the current sign-in. **Repeated searches can incur charges in every evaluation round.** Use public search terms suitable for sharing with the provider. Start a new task after changing providers to measure a fresh baseline.
+
+Solvers can read PDFs, Word documents, spreadsheets and PowerPoint files, inspect archives and compare files in the case workspace. RSI binds these tools at runtime and keeps existing plugin tools on name conflicts. Host implementations and search credentials stay outside the optimization copy. Container-only benchmarks do not receive these tools.
+
 ## Review progress and results
 
 The iteration count in optimization details represents completed progress reported by the engine. A node for round N may appear before that round finishes. Local candidate attempts within a Harness round do not each advance the round count. An early discarded program candidate is also distinct from a completed evaluation.

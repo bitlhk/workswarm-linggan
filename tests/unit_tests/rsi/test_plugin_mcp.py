@@ -15,6 +15,7 @@ from openjiuwen.rsi.harness_rsi.evaluator import case_backend
 from openjiuwen.rsi.harness_rsi.evaluator.errors import EvaluationInfrastructureError
 
 from jiuwenswarm.agents.harness.common.rsi.errors import RsiInvalidHarness
+from jiuwenswarm.agents.harness.common.rsi.host_tools import HostTools
 from jiuwenswarm.agents.harness.common.rsi.materializer import RsiTaskMaterializer
 from jiuwenswarm.agents.harness.common.rsi.plugin_catalog import register_harness_plugin
 from jiuwenswarm.agents.harness.common.rsi.plugin_mcp import evaluation_mcps, plugin_mcps
@@ -75,6 +76,7 @@ async def test_solver_can_call_mcp_and_releases_its_server(tmp_path: Path, monke
         server_ids.append(server.server_id)
         schemas = await agent.ability_manager.list_tool_info()
         assert any(info.name.endswith("double") for info in schemas)
+        assert {"read_pdf", "fetch_webpage"} <= {info.name for info in schemas}
         [tool] = await Runner.resource_mgr.get_mcp_tool(name="double", server_id=server.server_id)
         result = await tool.invoke({"value": 21})
         return {"output": str(result)}
@@ -82,7 +84,7 @@ async def test_solver_can_call_mcp_and_releases_its_server(tmp_path: Path, monke
     monkeypatch.setattr(case_backend, "run_agent_with_empty_response_recovery", invoke_double)
     backend = case_backend.SingleHarnessExecutionBackend(case_backend.EvaluatorConfig())
     try:
-        with evaluation_mcps(plugin_mcps(package)):
+        with evaluation_mcps(plugin_mcps(package), host_tools=HostTools(False, ())):
             result = await backend.execute(
                 case={"case_id": "double", "input": "Double 21"}, output_dir=str(tmp_path / "run"),
                 session_id="test-calculator", harness_refs={"solver": str(package)},

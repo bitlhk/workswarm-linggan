@@ -144,6 +144,9 @@ export function PluginTarget({ disabled, onChange, onAuthorize }: PluginTargetPr
           </>
         ) : !plugins.length ? t('rsi.createDialog.pluginEmpty') : null}
       </div>
+      <div className="rsi-plugin-status" data-testid="rsi-host-tools-notice">
+        {t('rsi.createDialog.hostToolsNotice')}
+      </div>
       <PendingConnectorModals flow={flow} />
     </div>
   );

@@ -6682,6 +6682,7 @@
       "pluginConnected": "Connected",
       "pluginBundled": "Bundled",
       "pluginNotice": "Allow repeated calls to these MCP services during evaluation. Calls may change external data. Use a test account.",
+      "hostToolsNotice": "Both baseline and candidate versions can read webpages and case documents and use search services enabled on the host. Paid searches may incur repeated charges.",
       "typeArtifact": "Artifact Optimization",
       "artifactSubtypeLabel": "Artifact subtype",
       "artifactTypeLabel": "Artifact type",

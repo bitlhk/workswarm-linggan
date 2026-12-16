@@ -1,4 +1,4 @@
-"""Validate plugin MCP declarations and bind them only to RSI case agents."""
+"""Validate plugin MCP declarations and bind dependencies only to RSI case agents."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from typing import Any
 from uuid import uuid4
 
 from jiuwenswarm.agents.harness.common.rsi.errors import RsiInvalidHarness
+from jiuwenswarm.agents.harness.common.rsi.host_tools import HostTools, bind_host_tools
 
 
 @dataclass(frozen=True)
@@ -164,25 +165,28 @@ async def _load_case_plugin(agent: Any, path: str, expected: PluginMcps, native_
 
 # The pinned core case backend has no solver-factory parameter. Scope its
 # imported factory to active evaluations; other contexts keep the native agent.
-_case_mcps: ContextVar[PluginMcps | None] = ContextVar("rsi_case_mcps", default=None)
+_case_tools: ContextVar[tuple[PluginMcps | None, HostTools | None]] = ContextVar(
+    "rsi_case_tools", default=(None, None),
+)
 _factory_lock = Lock()
 _users = 0
 
 
 @contextmanager
-def evaluation_mcps(expected: PluginMcps | None) -> Iterator[None]:
+def evaluation_mcps(expected: PluginMcps | None, *, host_tools: HostTools | None = None) -> Iterator[None]:
     """Bind only the current evaluation's solver, including concurrent cases."""
     global _users
-    if expected is None:
-        token = _case_mcps.set(None)
+    if expected is None and host_tools is None:
+        token = _case_tools.set((None, None))
         try:
             yield
         finally:
-            _case_mcps.reset(token)
+            _case_tools.reset(token)
         return
     from openjiuwen.rsi.harness_rsi.evaluator import case_backend
 
-    expected.check_ready()
+    if expected is not None:
+        expected.check_ready()
     with _factory_lock:
         if not _users:
             original = case_backend.create_deep_agent
@@ -190,23 +194,32 @@ def evaluation_mcps(expected: PluginMcps | None) -> Iterator[None]:
             @wraps(original)
             def create_solver(*args: Any, **kwargs: Any) -> Any:
                 agent = original(*args, **kwargs)
-                policy = _case_mcps.get()
-                if policy is not None:
+                policy, host = _case_tools.get()
+                # Container-only benchmarks must not gain local host tools.
+                if kwargs.get("sys_operation") is not None:
+                    host = None
+                if policy is not None or host is not None:
                     native_load = agent.load_plugin
 
                     async def load_plugin(path: str) -> Any:
-                        return await _load_case_plugin(agent, path, policy, native_load)
+                        if policy is None:
+                            record = await native_load(path)
+                        else:
+                            record = await _load_case_plugin(agent, path, policy, native_load)
+                        if host is not None:
+                            await bind_host_tools(agent, host)
+                        return record
 
                     agent.load_plugin = load_plugin
                 return agent
 
             case_backend.create_deep_agent = create_solver
         _users += 1
-    token = _case_mcps.set(expected)
+    token = _case_tools.set((expected, host_tools))
     try:
         yield
     finally:
-        _case_mcps.reset(token)
+        _case_tools.reset(token)
         with _factory_lock:
             _users -= 1
             if not _users:

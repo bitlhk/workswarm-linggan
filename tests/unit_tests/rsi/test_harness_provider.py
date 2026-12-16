@@ -188,6 +188,37 @@ def test_resume_preserves_baseline_protocol(tmp_path: Path, fingerprint: dict) -
     assert stub.requests[0].auto_full_baseline is fingerprint.get("auto_full_baseline", False)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resume", [False, True])
+async def test_provider_scopes_host_tools_to_solver(tmp_path: Path, monkeypatch, resume: bool) -> None:
+    from unittest.mock import AsyncMock, Mock
+
+    from openjiuwen.rsi.harness_rsi.evaluator import case_backend
+
+    from jiuwenswarm.agents.harness.common.rsi import plugin_mcp
+    from jiuwenswarm.agents.harness.common.rsi.host_tools import HostTools
+
+    factory = Mock()
+    factory.return_value.load_plugin = AsyncMock()
+    monkeypatch.setattr(case_backend, "create_deep_agent", factory)
+    bind = AsyncMock()
+    monkeypatch.setattr(plugin_mcp, "bind_host_tools", bind)
+    monkeypatch.setenv("FREE_SEARCH_BING_ENABLED", "true")
+    expected = HostTools.from_runtime()
+
+    class SolverOrchestrator(_StubOrchestrator):
+        async def run(self, request: Any, *, on_event: Any = None) -> None:
+            monkeypatch.setenv("FREE_SEARCH_BING_ENABLED", "false")
+            await case_backend.create_deep_agent().load_plugin("legacy.yaml")
+            await super().run(request, on_event=on_event)
+
+    provider = HarnessProvider(tmp_path, orchestrator=SolverOrchestrator(_state_dict()))
+    run = provider.resume if resume else provider.run
+    await run(_request(tmp_path, resume=resume))
+    bind.assert_awaited_once_with(factory.return_value, expected)
+    assert case_backend.create_deep_agent is factory
+
+
 def test_baseline_progress_does_not_consume_an_epoch(tmp_path: Path) -> None:
     _write_state(tmp_path, "rsi-test0001", {
         **_state_dict(), "max_iteration": 5, "epoch_checkpoints": [], "status": "running",

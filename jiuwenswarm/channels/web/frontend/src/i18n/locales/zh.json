@@ -6679,6 +6679,7 @@
       "pluginConnected": "已连接",
       "pluginBundled": "插件自带",
       "pluginNotice": "允许评测多次调用这些 MCP 服务。调用可能修改外部数据，建议使用测试账号。",
+      "hostToolsNotice": "基线和候选版本均可读取网页和用例文档，并使用宿主已启用的搜索服务。付费搜索可能多次计费。",
       "typeArtifact": "产物优化",
       "artifactSubtypeLabel": "产物子类型",
       "artifactTypeLabel": "产物类型",
