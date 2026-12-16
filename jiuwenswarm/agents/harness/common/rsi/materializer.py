@@ -55,6 +55,7 @@ class RsiTaskMaterialization:
                 "files": deepcopy(self.dataset.get("files", {})),
             },
             "harness_snapshot": {
+                **self.harness.get("plugin", {}),
                 "source_path": self.harness.get("source_path"),
                 "package_path": self.harness.get("package_path"),
                 "refs_path": self.harness.get("path"),
@@ -185,8 +186,9 @@ class RsiTaskMaterializer:
         source = _resolve_harness_source(requested_source, self.harness_root, role=role)
         config_path = _harness_config_path(source)
         try:
-            source_data = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, yaml.YAMLError) as exc:
+            raw = config_path.read_text(encoding="utf-8")
+            source_data = json.loads(raw) if config_path.name == "manifest.json" else yaml.safe_load(raw)
+        except (OSError, UnicodeError, yaml.YAMLError, json.JSONDecodeError) as exc:
             raise RsiInvalidHarness(f"Harness 配置不可读: {config_path}") from exc
         if not isinstance(source_data, dict) or not source_data:
             raise RsiInvalidHarness(f"Harness 配置必须是非空 mapping: {config_path}")
@@ -228,6 +230,21 @@ class RsiTaskMaterializer:
             _copy_harness_source(source, package)
             if _path_sha256(package) != source_sha256:
                 raise RsiInvalidHarness(f"Harness task-local copy hash 不一致: {source}")
+        plugin = {}
+        if config_path.name == "manifest.json":
+            from jiuwenswarm.agents.harness.common.rsi.plugin_mcp import plugin_mcps
+
+            mcps = plugin_mcps(package)
+            mcps.check_ready()
+            display = source_data.get("display_name") or source_data.get("name")
+            if isinstance(display, dict):
+                display = {key: value for key, value in display.items() if key in {"zh", "en"} and isinstance(value, str)}
+            plugin = {
+                "package_name": display if isinstance(display, (str, dict)) else None,
+                "package_version": str(source_data.get("version") or ""),
+                "mcp_names": [*mcps.connectors, *mcps.servers],
+                "mcp_digest": mcps.digest,
+            }
         target = target_dir / "harness_refs.yaml"
         payload = {"harness_refs": {role_name: str(package.resolve())}}
         target.write_text(
@@ -236,6 +253,7 @@ class RsiTaskMaterializer:
         )
         return {
             "source_path": str(package.resolve()),
+            "plugin": plugin,
             "package_path": str(package.resolve()),
             "path": str(target.resolve()),
             "sha256": _sha256(target),

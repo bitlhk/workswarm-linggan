@@ -15092,9 +15092,9 @@ class AgentWebSocketServer:
                 if not equipment.is_plugin_allowed(requested_id):
                     raise ValueError(f"Plugin is not installed: {requested_id}")
                 package = equipment.resolve_plugin_dir(requested_id)
-                manifest = json.loads((package / "manifest.json").read_text(encoding="utf-8"))
-                if manifest.get("mcps"):
-                    raise ValueError("RSI isolated evaluation does not yet support Plugin MCP dependencies")
+                from jiuwenswarm.agents.harness.common.rsi.plugin_mcp import plugin_mcps
+
+                plugin_mcps(package).check_ready()
                 return str(package.resolve())
             except (ValueError, OSError) as exc:
                 raise RsiInvalidHarness(str(exc)) from exc

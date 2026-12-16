@@ -32,7 +32,7 @@ def test_harness_snapshot_lists_package_files_without_changing_task_state(tmp_pa
         package.writestr("PRIMARY_package/tools/helper.py", "answer = 42\n")
     service = RsiArtifactFilesService(SimpleNamespace(tasks_root=tmp_path))
     listed = service.list_files({"task_id": task_id, "artifact_id": artifact_id})
-    assert listed["initial_path"].endswith("PRIMARY_package/harness_config.yaml")
+    assert Path(listed["initial_path"]).parts[-2:] == ("PRIMARY_package", "harness_config.yaml")
     assert {f["name"] for f in listed["files"]} >= {"harness_config.yaml", "identity.md", "helper.py"}
     config = service.read_file({"task_id": task_id, "path": listed["initial_path"]})
     assert config["encoding"] == "text" and config["type"].startswith("text/")

@@ -73,7 +73,7 @@ export interface PluginPackageDetail extends PluginPackageSummary {
   skills: PluginCapabilityRef[];
   tools: PluginCapabilityRef[];
   rails: PluginCapabilityRef[];
-  mcps: PluginCapabilityRef[];
+  mcps: Array<PluginCapabilityRef & { kind?: 'connector' | 'package' }>;
   /**
    * 未就绪（非 connected）的待连 MCP 名单；仅 show 有（v2 §3.2）。§1.6.4"已装重连"首选这份
    * 名单串行走 mcp.connect，不要自己猜 MCP 名。

@@ -16,6 +16,7 @@ import { useSessionStore } from '../../../stores/sessionStore';
 import { ModelProviderIcon } from '../../../components/ModelProviderIcon';
 import TipIcon from '../../../assets/tip.svg?react';
 import type { ModelEntry } from '../../../types';
+import { PluginTarget } from './PluginTarget';
 
 const RSI_DATASET_FIELD_SCHEMA = `{
   "cases": [
@@ -70,9 +71,9 @@ interface CreateExperimentDialogProps {
 
 type Branch = 'HARNESS' | 'PAPER' | 'PROGRAM';
 
-const DEFAULT_RSI_PACKAGE_ID = '';
-
 interface FormState {
+  packageId: string;
+  pluginReady: boolean;
   name: string;
   scenario: RsiScenario;
   artifactType: RsiArtifactType; // paper | program
@@ -88,6 +89,8 @@ interface FormState {
 
 function defaultForm(): FormState {
   return {
+    packageId: '',
+    pluginReady: true,
     name: '',
     scenario: 'HARNESS',
     artifactType: 'PAPER',
@@ -110,6 +113,11 @@ export function CreateExperimentDialog({ open, onClose, onCreated }: CreateExper
   const [submitting, setSubmitting] = useState(false);
   const [datasetValid, setDatasetValid] = useState<null | { valid: boolean; count: number | null }>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [authorizing, setAuthorizing] = useState(false);
+  const selectPlugin = useCallback((packageId: string, pluginReady: boolean) => {
+    setForm((current) => ({ ...current, packageId, pluginReady }));
+    setSubmitError('');
+  }, []);
 
   const branch: Branch = form.scenario === 'HARNESS' ? 'HARNESS' : form.artifactType;
 
@@ -159,9 +167,10 @@ export function CreateExperimentDialog({ open, onClose, onCreated }: CreateExper
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
+    // Connector authorization portals live on document.body, outside the modal's active subtree.
+    if (open && !authorizing && !dialog.open) dialog.showModal();
+    if ((!open || authorizing) && dialog.open) dialog.close();
+  }, [open, authorizing]);
 
   // Reset form and error state when the dialog is closed.
   useEffect(() => {
@@ -188,7 +197,7 @@ export function CreateExperimentDialog({ open, onClose, onCreated }: CreateExper
           webProxy: '',
         };
       // 产物优化默认选论文
-      return { ...f, scenario: 'ARTIFACT', artifactType: 'PAPER', tester: '' };
+      return { ...f, scenario: 'ARTIFACT', artifactType: 'PAPER', tester: '', packageId: '', pluginReady: true };
     });
   }, []);
 
@@ -241,7 +250,7 @@ export function CreateExperimentDialog({ open, onClose, onCreated }: CreateExper
   const handleSubmit = useCallback(async () => {
     setShowErrors(true);
     setSubmitError('');
-    if (hasValidationErrors) return;
+    if (hasValidationErrors || !form.pluginReady) return;
     setSubmitting(true);
     try {
       const createParams: RsiTaskCreateParams =
@@ -249,7 +258,7 @@ export function CreateExperimentDialog({ open, onClose, onCreated }: CreateExper
           ? {
               scenario: 'HARNESS',
               input_file: form.datasetFile,
-              package_id: DEFAULT_RSI_PACKAGE_ID,
+              package_id: form.packageId || undefined,
               name: form.name.trim(),
               model_refs: {
                 optimizer: form.optimizer,
@@ -377,6 +386,12 @@ export function CreateExperimentDialog({ open, onClose, onCreated }: CreateExper
             />
           </div>
         </Field>
+
+        {open && branch === 'HARNESS' && (
+          <Field label={t('rsi.createDialog.pluginLabel')}>
+            <PluginTarget disabled={submitting} onChange={selectPlugin} onAuthorize={setAuthorizing} />
+          </Field>
+        )}
 
         {isArtifact && (
           <Field label={t('rsi.createDialog.artifactSubtypeLabel')}>
@@ -525,7 +540,8 @@ export function CreateExperimentDialog({ open, onClose, onCreated }: CreateExper
             type="button"
             className="rsi-btn rsi-btn--primary rsi-create-dialog__submit"
             onClick={handleSubmit}
-            disabled={submitting}
+            data-testid="rsi-create-submit"
+            disabled={submitting || !form.pluginReady}
           >
             {t('rsi.createDialog.submit')}
           </button>

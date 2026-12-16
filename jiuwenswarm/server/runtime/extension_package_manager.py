@@ -607,7 +607,12 @@ def _map_mcps_with_reader(manifest: dict, read_text: Any) -> list[dict]:
         try:
             data = json.loads(text)
         except ValueError:
-            return
+            try:
+                data = yaml.safe_load(text)
+            except yaml.YAMLError:
+                return
+        if isinstance(data, list):
+            data = {"servers": data}
         if not isinstance(data, dict):
             return
         mcp_servers = data.get("mcpServers")
@@ -616,12 +621,12 @@ def _map_mcps_with_reader(manifest: dict, read_text: Any) -> list[dict]:
                 if isinstance(name, str) and name.strip():
                     _add(name.strip(), name.strip())
             return
-        servers = data.get("servers")
+        servers = data.get("servers", data.get("mcps"))
         if isinstance(servers, list):
             for server in servers:
                 if not isinstance(server, dict):
                     continue
-                mcp_id = server.get("server_id") or server.get("name")
+                mcp_id = server.get("server_id") or server.get("name") or server.get("server_name")
                 if isinstance(mcp_id, str) and mcp_id.strip():
                     _add(mcp_id.strip(), mcp_id.strip(), server.get("description"))
 
@@ -643,7 +648,7 @@ def _map_mcps_with_reader(manifest: dict, read_text: Any) -> list[dict]:
                 dd = override_desc
             _add(name, dn, dd, kind="connector")
             continue
-        mcp_id = spec.get("id") or spec.get("server_id") or spec.get("name")
+        mcp_id = spec.get("id") or spec.get("server_id") or spec.get("name") or spec.get("server_name")
         if isinstance(mcp_id, str) and mcp_id.strip():
             _add(
                 mcp_id.strip(),
@@ -658,7 +663,7 @@ def _map_mcps_with_reader(manifest: dict, read_text: Any) -> list[dict]:
         dir_ref = spec.get("dir")
         if isinstance(dir_ref, str) and dir_ref.strip():
             prefix = dir_ref.strip().replace("\\", "/").rstrip("/")
-            for filename in ("mcp.json", "mcps.json"):
+            for filename in ("mcp.json", "mcps.json", "mcps.yaml"):
                 text = read_text(f"{prefix}/{filename}")
                 if text is not None:
                     _add_from_mcp_text(text)

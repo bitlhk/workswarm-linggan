@@ -739,6 +739,14 @@ class RsiHarnessInstaller:
             raise RsiHarnessNotPublished(f"published harness refs 不存在: {refs_path}")
         try:
             parsed = parse_published_harness_refs(refs_path, task_run_root=run_root)
+            snapshot = ((task.config or {}).get("rsi_materials") or {}).get("harness_snapshot") or {}
+            if snapshot.get("mcp_digest"):
+                from jiuwenswarm.agents.harness.common.rsi.plugin_mcp import plugin_mcps
+
+                dependencies = plugin_mcps(parsed.package_path)
+                if dependencies.digest != snapshot["mcp_digest"]:
+                    raise RsiHarnessInvalid("发布插件的 MCP 依赖与任务基线不一致")
+                dependencies.check_ready()
             extension_name, _ = _read_manifest_extension_name(parsed.package_path)
             package_sha256 = hash_harness_package(parsed.package_path)
         except RsiHarnessInvalid:

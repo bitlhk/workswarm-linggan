@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { RsiTaskGetResult } from '../types';
 import { scenarioLabel, artifactTypeLabel } from '../rsiPresentation';
+import { localizedText } from '../../../types/localized';
 
 interface ConfigInfoDialogProps {
   open: boolean;
@@ -13,7 +14,7 @@ interface ConfigInfoDialogProps {
 }
 
 export function ConfigInfoDialog({ open, task, onClose }: ConfigInfoDialogProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -35,6 +36,16 @@ export function ConfigInfoDialog({ open, task, onClose }: ConfigInfoDialogProps)
   ];
   if (task.artifact_type) {
     rows.push({ label: t('rsi.createDialog.artifactTypeLabel'), value: artifactTypeLabel(task.artifact_type) });
+  }
+  if (task.scenario === 'HARNESS' && cfg.package_id) {
+    rows.push({
+      label: t('rsi.createDialog.pluginLabel'),
+      value: [localizedText(cfg.package_name, i18n.language) || cfg.package_id, cfg.package_version]
+        .filter(Boolean).join(' · '),
+    });
+    if (cfg.mcp_names?.length) {
+      rows.push({ label: t('rsi.createDialog.pluginMcps'), value: cfg.mcp_names.join(', ') });
+    }
   }
   rows.push({ label: t('rsi.createDialog.optimizerModelLabel'), value: cfg.model.optimizer });
   if (task.scenario === 'HARNESS' && cfg.model.tester) {

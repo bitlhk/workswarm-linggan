@@ -57,6 +57,7 @@ from jiuwenswarm.agents.harness.common.rsi.errors import (
     RsiResumeMismatch,
 )
 from jiuwenswarm.agents.harness.common.rsi.harness_adapter import HarnessEngineRequest
+from jiuwenswarm.agents.harness.common.rsi.plugin_mcp import PluginMcps, evaluation_mcps, plugin_mcps
 from jiuwenswarm.agents.harness.common.rsi.validation_dataset import (
     normalize_validation_suite,
 )
@@ -209,7 +210,7 @@ class HarnessProvider:
         resume: bool,
     ) -> EngineResult:
         self._validate_materialized_paths(request)
-        self._verify_task_materials(request, resume=resume)
+        dependencies = self._verify_task_materials(request, resume=resume)
         orchestrator = self._resolve_orchestrator(request)
         # New tasks measure H0 first; resumes retain their original protocol.
         previous_state = self._read_state_dict(request.task_id) if resume else {}
@@ -236,7 +237,8 @@ class HarnessProvider:
                 "[RSI] 引擎编排器不支持 on_event，事件流降级为空: task=%s", request.task_id
             )
         try:
-            await orchestrator.run(engine_request, **kwargs)
+            with evaluation_mcps(dependencies):
+                await orchestrator.run(engine_request, **kwargs)
         except ValueError as exc:
             # 引擎侧 resume fingerprint/task_id 冲突以 ValueError 上抛，映射 4xx 语义。
             raise RsiResumeMismatch(str(exc)) if resume else RsiBadRequest(str(exc)) from exc
@@ -498,7 +500,7 @@ class HarnessProvider:
         request: HarnessEngineRequest,
         *,
         resume: bool,
-    ) -> None:
+    ) -> PluginMcps | None:
         """Verify task snapshots and the target referenced by ``harness_refs``.
 
         The wrapper file can remain byte-for-byte identical while its target
@@ -589,6 +591,12 @@ class HarnessProvider:
                 path = Path(str(manifest.get("path") or "")).expanduser()
                 if expected_hash and (not path.is_file() or _sha256(path) != expected_hash):
                     self._raise_material_error(resume, f"model({role}) 材料已变化")
+        if isinstance(harness_snapshot, dict) and harness_snapshot.get("mcp_digest"):
+            dependencies = plugin_mcps(Path(harness_snapshot["package_path"]))
+            if dependencies.digest != harness_snapshot["mcp_digest"]:
+                self._raise_material_error(resume, "MCP 依赖已变化")
+            return dependencies
+        return None
 
     def _verify_harness_refs_target(
         self,

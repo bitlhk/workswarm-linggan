@@ -130,6 +130,15 @@ class RsiTaskService:
             artifact_type_required=(scenario_raw == Scenario.ARTIFACT.value),
         )
         name = str(params.get("name") or "").strip()
+        package_id = params.get("package_id", "")
+        if not isinstance(package_id, str):
+            raise RsiBadRequest("package_id 必须为单个插件标识")
+        package_id = package_id.strip()
+        if package_id:
+            if scenario is not Scenario.HARNESS or params.get("harness_path"):
+                raise RsiBadRequest("package_id 仅支持单插件 Harness 优化")
+            if self.harness_refs_provider is None or not self._harness_materialization_enabled:
+                raise RsiInvalidHarness("当前运行模式不支持指定插件")
         if not name or len(name) > 100:
             raise RsiBadRequest("实验名称必填且 1–100 字符")
         model_refs = params.get("model_refs")
@@ -219,7 +228,7 @@ class RsiTaskService:
             allow_missing_harness = bool(
                 getattr(self.harness_materializer, "allow_missing_harness", False)
             )
-            if not source_harness and not allow_missing_harness:
+            if not source_harness and (package_id or not allow_missing_harness):
                 raise RsiInvalidHarness("当前没有可用的活动 Harness 配置")
 
             validator = None
@@ -276,6 +285,8 @@ class RsiTaskService:
             # boundary for all private model/config files).
             "active_ref_released": materialization is not None,
         }
+        if package_id:
+            config["package_id"] = package_id
         if web_proxy:
             # Keep the URL task-private.  The public ``task.get`` projection
             # exposes only a boolean so credentials cannot leak to the UI.
@@ -344,10 +355,13 @@ class RsiTaskService:
         provider = self.harness_refs_provider
         if provider is None:
             return None
-        try:
+        if params.get("package_id"):
             value = provider(params)
-        except TypeError:
-            value = provider()
+        else:
+            try:
+                value = provider(params)
+            except TypeError:
+                value = provider()
         if isinstance(value, Mapping):
             value = value.get("config_path") or value.get("harness_path")
         return str(value or "").strip() or None

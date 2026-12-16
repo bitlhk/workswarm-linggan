@@ -81,6 +81,50 @@ def _request(params: dict) -> SimpleNamespace:
         session_id=None,
     )
 
+
+@pytest.mark.asyncio
+async def test_create_plugin_task_pins_private_package_and_mcp_dependencies(tmp_path, monkeypatch):
+    from jiuwenswarm.server.agent_ws_server import AgentWebSocketServer
+    from jiuwenswarm.server.runtime import extension_package_manager as catalog
+
+    source = tmp_path / "finance"
+    source.mkdir()
+    manifest = source / "manifest.json"
+    manifest.write_text(json.dumps({
+        "id": "finance", "package_type": "plugin", "version": "2.1", "mcps": [{"connector": "prices"}],
+    }))
+    dataset = tmp_path / "cases.json"
+    dataset.write_text('{"cases":[{"case_id":"a","input":"Check the quote"}]}')
+    monkeypatch.setattr(catalog, "is_plugin_allowed", lambda name: name == source.name)
+    monkeypatch.setattr(catalog, "resolve_plugin_dir", lambda name: source)
+    monkeypatch.setattr(catalog, "get_mcp_record", lambda name: {"state": "connected"})
+    context = build_rsi_service_context(
+        tmp_path / "tasks", enable_harness_materialization=True, model_resolver=_model_resolver(),
+    )
+    handlers = RsiAgentServerHandlers(context, harness_refs_provider=AgentWebSocketServer._rsi_harness_refs_provider)
+    params = {
+        "scenario": "HARNESS", "package_id": "finance", "name": "quotes", "input_file": str(dataset),
+        "model_refs": {"optimizer": "smoke-model", "tester": "smoke-model"},
+    }
+    result = await handlers.handle_async(_request(params))
+    assert result["ok"], result
+    task = context.store.get(result["payload"]["task_id"])
+    config = task.get_projection()["config"]
+    assert config["package_id"] == "finance"
+    assert config["package_version"] == "2.1"
+    assert config["mcp_names"] == ["prices"]
+    snapshot = task.config["rsi_materials"]["harness_snapshot"]
+    assert "package_path" not in config
+    private = Path(snapshot["package_path"]) / "manifest.json"
+    assert private.read_bytes() == manifest.read_bytes()
+    assert private.resolve() != manifest.resolve()
+    monkeypatch.setattr(catalog, "get_mcp_record", lambda name: {"state": "disconnected"})
+    assert not (await handlers.handle_async(_request(params)))["ok"]
+    assert not (await handlers.handle_async(_request(dict(params, package_id=["finance"]))))["ok"]
+    assert not (await handlers.handle_async(_request(dict(params, harness_path=str(source)))))["ok"]
+    assert len(context.task_service.list({})) == 1
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "repair_options, expected_repair_rounds",

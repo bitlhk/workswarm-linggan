@@ -184,6 +184,14 @@ class RsiTask:
             # task-scoped proxy was configured.
             "web_proxy_configured": bool((self.config or {}).get("web_proxy")),
         }
+        if (self.config or {}).get("package_id"):
+            snapshot = (self.config.get("rsi_materials") or {}).get("harness_snapshot") or {}
+            config.update({
+                "package_id": self.config["package_id"],
+                "package_name": snapshot.get("package_name"),
+                "package_version": snapshot.get("package_version"),
+                "mcp_names": snapshot.get("mcp_names", []),
+            })
         payload: dict[str, Any] = {
             "task_id": self.task_id,
             "name": self.name,

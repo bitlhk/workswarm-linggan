@@ -302,6 +302,7 @@ function normalizeTask(value: unknown): RsiTaskGetResult {
   const raw = asRecord(value) ?? {};
   const config = asRecord(raw.config) ?? {};
   const model = asRecord(config.model) ?? {};
+  const packageName = asRecord(config.package_name);
   const progress = normalizeProgress(raw.progress, { total: asNumber(config.max_iterations) });
   return {
     task_id: asString(raw.task_id),
@@ -310,6 +311,12 @@ function normalizeTask(value: unknown): RsiTaskGetResult {
     artifact_type: normalizeRsiArtifactType(raw.artifact_type),
     status: normalizeRsiStatus(raw.status),
     config: {
+      package_id: asString(config.package_id),
+      package_name: packageName
+        ? { zh: asString(packageName.zh), en: asString(packageName.en) }
+        : asString(config.package_name),
+      package_version: asString(config.package_version),
+      mcp_names: Array.isArray(config.mcp_names) ? config.mcp_names.filter((v): v is string => typeof v === 'string') : [],
       model: {
         optimizer: asString(model.optimizer),
         tester: asNullableString(model.tester),

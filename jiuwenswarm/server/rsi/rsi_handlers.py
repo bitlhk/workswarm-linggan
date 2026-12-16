@@ -144,6 +144,11 @@ class RsiAgentServerHandlers:
         )
 
     def _do_task_create(self, params: dict[str, Any]) -> dict[str, Any]:
+        # Controlled callers may use paths confined to an explicit Harness root.
+        if "harness_path" in params and not getattr(self.context.task_service.harness_materializer, "harness_root", None):
+            from jiuwenswarm.agents.harness.common.rsi.errors import RsiBadRequest
+
+            raise RsiBadRequest("请通过 package_id 选择已安装的插件")
         result = self.context.task_service.create(params)
         task_id = result["task_id"]
         self.context.ensure_root(task_id)

@@ -109,6 +109,10 @@ export interface RsiTaskGetResult {
   artifact_type: RsiArtifactType | null;
   status: RsiTaskStatus;
   config: {
+    package_id?: string;
+    package_name?: string | { zh: string; en: string };
+    package_version?: string;
+    mcp_names?: string[];
     model: { optimizer: string; tester: string | null };
     input_file: string | null;
     max_iterations: number;
